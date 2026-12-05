@@ -141,6 +141,36 @@ export interface Faction {
 /** Alive / lost / deceased status for encyclopedia characters. */
 export type CharacterStatus = "alive" | "lost" | "deceased";
 
+/** Experience tier shown on character datasheets. */
+export type CharacterExperienceLevel =
+  | "green"
+  | "regular"
+  | "veteran"
+  | "elite"
+  | "heroic"
+  | "legendary";
+
+export const CHARACTER_EXPERIENCE_LEVELS: readonly CharacterExperienceLevel[] = [
+  "green",
+  "regular",
+  "veteran",
+  "elite",
+  "heroic",
+  "legendary",
+] as const;
+
+export const CHARACTER_EXPERIENCE_LEVEL_LABELS: Record<
+  CharacterExperienceLevel,
+  string
+> = {
+  green: "Green",
+  regular: "Regular",
+  veteran: "Veteran",
+  elite: "Elite",
+  heroic: "Heroic",
+  legendary: "Legendary",
+};
+
 /**
  * Where a character currently is (or was last known to be).
  * Fleet / detachment take precedence over bare system / planet.
@@ -179,6 +209,8 @@ export interface CampaignCharacter {
    */
   affiliation?: string;
   status: CharacterStatus;
+  /** Combat / campaign experience tier on the datasheet. */
+  experienceLevel?: CharacterExperienceLevel;
   /** Structured map placement (system → planet → fleet / detachment). */
   placement?: CharacterPlacement;
   /** Display / last-known location (derived from placement when set). */
@@ -394,9 +426,6 @@ export const BATTLE_THEATER_LABELS: Record<BattleTheater, string> = {
  * Legacy chassis ids are migrated on load.
  */
 export type ShipRole = "flagship" | "line" | "escort" | "transport";
-
-/** @deprecated Use ShipRole — kept as an alias for older imports. */
-export type ShipChassis = ShipRole;
 
 export interface Ship {
   id: string;
@@ -876,18 +905,12 @@ export const SHIP_ROLE_LABELS: Record<ShipRole, string> = {
   transport: "Transport",
 };
 
-/** @deprecated Use SHIP_ROLE_LABELS. */
-export const SHIP_CHASSIS_LABELS = SHIP_ROLE_LABELS;
-
 export const SHIP_ROLE_ORDER: ShipRole[] = [
   "flagship",
   "line",
   "escort",
   "transport",
 ];
-
-/** @deprecated Use SHIP_ROLE_ORDER. */
-export const SHIP_CHASSIS_ORDER = SHIP_ROLE_ORDER;
 
 export const GALAXY_SIZE = 16000;
 export const GALAXY_WIDTH = GALAXY_SIZE;

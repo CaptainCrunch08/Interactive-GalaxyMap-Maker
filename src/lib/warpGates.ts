@@ -62,16 +62,6 @@ export function linkedWarpGate(
   );
 }
 
-/** Warp gate planets in a system (usually 0–1). */
-export function warpGatesInSystem(
-  campaign: Campaign,
-  systemId: string,
-): Planet[] {
-  return campaign.planets.filter(
-    (p) => p.systemId === systemId && p.type === "warp_gate",
-  );
-}
-
 /** System ids that already host a warp gate (unique). */
 export function warpGateSystemIds(
   planets: Planet[],
@@ -179,14 +169,6 @@ export function fleetAtWarpGate(
   return planet;
 }
 
-/** Whether this fleet may transit the gate (unclaimed = open to all). */
-export function canFleetUseWarpGate(fleet: Fleet, gate: Planet): boolean {
-  if (gate.type !== "warp_gate") return false;
-  const owner = warpGateController(gate);
-  if (!owner) return true;
-  return fleet.factionId === owner;
-}
-
 export function warpTravelBlockedReason(
   fleet: Fleet,
   gate: Planet,
@@ -197,15 +179,6 @@ export function warpTravelBlockedReason(
     return "Enemy controls the relay crown — board the station and seize it";
   }
   return null;
-}
-
-/** Destination system for a transit (linked gate, or null → caller picks random). */
-export function warpDestinationSystemId(
-  campaign: Campaign,
-  gate: Planet,
-): string | null {
-  const linked = linkedWarpGate(campaign, gate);
-  return linked?.systemId ?? null;
 }
 
 /**
@@ -303,27 +276,8 @@ export function warpLaneSystemPairs(
   return pairs;
 }
 
-export function armyStationTile(
-  armyDir: SphereDir,
-  planetId?: string,
-  stationMazeId?: number,
-): number {
-  const walkable = planetId
-    ? buildStationMaze(planetId, stationMazeId).walkable
-    : null;
-  return nearestStationTile(armyDir, STATION_HEX_RADIUS, walkable);
-}
-
 export function placeArmyOnStationTile(tileIndex: number): SphereDir {
   return stationDirFromTile(tileIndex, STATION_HEX_RADIUS);
-}
-
-export function stationCenterTile(
-  planetId?: string,
-  stationMazeId?: number,
-): number {
-  if (planetId) return buildStationMaze(planetId, stationMazeId).crownTile;
-  return 0;
 }
 
 /** Boarding locks / entrances of the station maze. */

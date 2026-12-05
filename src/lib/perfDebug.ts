@@ -31,11 +31,6 @@ export function isPerfDebugEnabled(): boolean {
   return false;
 }
 
-/** Force-refresh the cached flag (e.g. after toggling localStorage). */
-export function refreshPerfDebugFlag(): void {
-  cachedEnabled = null;
-}
-
 export function perfMark(name: string): void {
   if (!isPerfDebugEnabled()) return;
   try {
@@ -102,5 +97,3 @@ export function utf8ByteLength(text: string): number {
   }
   return text.length * 2;
 }
-
-export { PERSIST_WARN_BYTES };

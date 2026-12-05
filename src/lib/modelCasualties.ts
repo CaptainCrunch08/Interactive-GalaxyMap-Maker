@@ -5,7 +5,6 @@ import type {
   Campaign,
   Faction,
   ModelCategoryId,
-  ModelCategoryCasualty,
 } from "../types/campaign";
 import { ensureCampaignBattleLog } from "./battleLog";
 import { sideParticipants } from "./battleSides";
@@ -31,10 +30,6 @@ export const DEFAULT_MODEL_CATEGORY: Record<
   titans: { label: "Titans", multiplier: 1 },
 };
 
-export function isModelCategoryId(value: string): value is ModelCategoryId {
-  return (MODEL_CATEGORY_IDS as readonly string[]).includes(value);
-}
-
 /** Resolved display name + lore multiplier for a faction (defaults when unset). */
 export function resolveModelCategory(
   faction: Pick<Faction, "modelCategories"> | null | undefined,
@@ -55,17 +50,6 @@ export function loreFromModels(models: number, multiplier: number): number {
   const m = Math.max(0, Math.round(models));
   const mult = Math.max(0, Math.round(multiplier));
   return m * mult;
-}
-
-export function emptyModelCountRecord(): Record<ModelCategoryId, number> {
-  return {
-    swarm: 0,
-    troops: 0,
-    elites: 0,
-    beasts: 0,
-    monsters_vehicles: 0,
-    titans: 0,
-  };
 }
 
 /** Build a persisted breakdown from tabletop model counts + faction config. */
@@ -218,31 +202,6 @@ export function buildSideParticipant(
   };
 }
 
-export function categoryRowsForDisplay(
-  breakdown: BattleCasualtyBreakdown | undefined | null,
-  faction?: Pick<Faction, "modelCategories"> | null,
-): { id: ModelCategoryId; label: string; models: number; lore: number }[] {
-  const rows: {
-    id: ModelCategoryId;
-    label: string;
-    models: number;
-    lore: number;
-  }[] = [];
-  if (!breakdown) return rows;
-  for (const id of MODEL_CATEGORY_IDS) {
-    const row = breakdown[id];
-    if (!row || row.models <= 0) continue;
-    const resolved = resolveModelCategory(faction, id);
-    rows.push({
-      id,
-      label: row.label?.trim() || resolved.label,
-      models: row.models,
-      lore: row.lore,
-    });
-  }
-  return rows;
-}
-
 export type FactionCasualtyTotals = {
   factionId: string;
   byCategory: Record<ModelCategoryId, number>;
@@ -347,30 +306,3 @@ export function aggregateFactionLoreCasualties(
   }
   return rows;
 }
-
-export function summarizeBreakdownLine(
-  breakdown: BattleCasualtyBreakdown | undefined,
-  faction?: Pick<Faction, "modelCategories"> | null,
-): string {
-  const rows = categoryRowsForDisplay(breakdown, faction);
-  if (rows.length === 0) return "";
-  return rows
-    .map((r) => `${r.label} ${formatLoreCount(r.lore)}`)
-    .join(", ");
-}
-
-/** Recompute lore fields when multipliers change mid-edit (keeps model counts). */
-export function refreshBreakdownLore(
-  breakdown: BattleCasualtyBreakdown | undefined,
-  faction: Pick<Faction, "modelCategories"> | null | undefined,
-): BattleCasualtyBreakdown | undefined {
-  if (!breakdown) return undefined;
-  const models: Partial<Record<ModelCategoryId, number>> = {};
-  for (const id of MODEL_CATEGORY_IDS) {
-    const row = breakdown[id];
-    if (row && row.models > 0) models[id] = row.models;
-  }
-  return buildCasualtyBreakdown(models, faction);
-}
-
-export type { ModelCategoryCasualty };

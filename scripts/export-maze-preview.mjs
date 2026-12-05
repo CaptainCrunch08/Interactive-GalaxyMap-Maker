@@ -70,7 +70,3 @@ const outSvg = "public/station-mazes-preview.svg";
 fs.mkdirSync("public", { recursive: true });
 fs.writeFileSync(outSvg, svg);
 console.log("wrote", outSvg);
-
-// Also copy next to scripts for easy find.
-fs.writeFileSync("scripts/station-mazes-preview.svg", svg);
-console.log("wrote scripts/station-mazes-preview.svg");

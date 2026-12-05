@@ -13,8 +13,8 @@ import {
   fleetCargoBp,
   fleetCargoCapacity,
   shipCargoBp,
-  TRANSPORT_BP_CAPACITY,
 } from "../lib/buildingPoints";
+import { TRANSPORT_BP_CAPACITY } from "../lib/fleets";
 import {
   fleetPower,
   fleetPowerCap,

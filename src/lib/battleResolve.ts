@@ -491,17 +491,6 @@ export function totalBattleCasualties(campaign: Campaign): number {
   return n;
 }
 
-export function rivalArmiesOnPlanet(
-  armies: Army[] | undefined,
-  armyId: string,
-): Army[] {
-  const self = (armies ?? []).find((a) => a.id === armyId);
-  if (!self) return [];
-  return (armies ?? []).filter(
-    (a) => a.id !== armyId && a.factionId !== self.factionId,
-  );
-}
-
 function asVec3(dir: { x: number; y: number; z: number }): Vec3 {
   return { x: dir.x, y: dir.y, z: dir.z };
 }

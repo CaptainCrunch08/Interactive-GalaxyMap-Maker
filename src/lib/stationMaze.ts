@@ -8,7 +8,6 @@ import {
 import {
   clampStationMazeId,
   STATION_MAZE_ASCII,
-  STATION_MAZE_CATALOG_COUNT,
   stationMazeIdFromPlanetId,
 } from "./stationMazeCatalog";
 
@@ -197,5 +196,3 @@ export function buildStationMaze(
 export function clearStationMazeCache() {
   mazeCache.clear();
 }
-
-export { STATION_MAZE_CATALOG_COUNT };

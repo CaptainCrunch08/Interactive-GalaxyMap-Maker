@@ -3,7 +3,7 @@ import type {
   CampaignCharacter,
   CharacterPlacement,
 } from "../types/campaign";
-import { fleetsInOrbit, fleetsInSystem, locationLabel } from "./fleets";
+import { locationLabel } from "./fleets";
 
 /** Build a display string for a character's structured placement. */
 export function characterPlacementLabel(
@@ -67,7 +67,7 @@ export function placementFromDraft(args: {
   return { kind: "system", systemId };
 }
 
-export function draftFromPlacement(placement: CharacterPlacement | undefined): {
+function draftFromPlacement(placement: CharacterPlacement | undefined): {
   systemId: string;
   planetId: string;
   fleetId: string;
@@ -145,29 +145,6 @@ export function resolvePlacementDraft(
   return base;
 }
 
-/** Fleets relevant to the current system / planet selection. */
-export function fleetsForLocationDraft(
-  campaign: Campaign,
-  systemId: string,
-  planetId: string,
-  factionId?: string,
-) {
-  if (!systemId || !factionId) return [];
-  const sameFaction = (campaign.fleets ?? []).filter(
-    (f) => f.factionId === factionId,
-  );
-  if (planetId) {
-    const inOrbit = fleetsInOrbit(sameFaction, systemId, planetId);
-    const atStar = sameFaction.filter(
-      (f) =>
-        f.location.kind === "system" && f.location.systemId === systemId,
-    );
-    const seen = new Set(inOrbit.map((f) => f.id));
-    return [...inOrbit, ...atStar.filter((f) => !seen.has(f.id))];
-  }
-  return fleetsInSystem(sameFaction, systemId);
-}
-
 /** Characters assigned to a fleet (any status). */
 export function charactersOnFleet(
   characters: CampaignCharacter[] | undefined,
@@ -204,18 +181,6 @@ export function charactersOnArmies(
       c.placement?.kind === "army" &&
       c.placement.planetId === planetId &&
       ids.has(c.placement.armyId),
-  );
-}
-
-/** Mark selected characters deceased (battle casualties). */
-export function markCharactersDeceased(
-  characters: CampaignCharacter[],
-  killedIds: Iterable<string>,
-): CampaignCharacter[] {
-  const killed = new Set(killedIds);
-  if (killed.size === 0) return characters;
-  return characters.map((c) =>
-    killed.has(c.id) ? { ...c, status: "deceased" as const } : c,
   );
 }
 

@@ -6377,6 +6377,7 @@ export const useCampaignStore = create<CampaignState>()(
           factionId: seed?.factionId,
           affiliation: seed?.affiliation,
           status: seed?.status ?? "alive",
+          experienceLevel: seed?.experienceLevel ?? "regular",
           placement: seed?.placement ?? { kind: "unknown" },
           location: seed?.location ?? "",
           background: seed?.background?.trim() || undefined,

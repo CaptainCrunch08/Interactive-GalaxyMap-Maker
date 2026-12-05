@@ -12,7 +12,7 @@ import {
   formatBattleDate,
   VICTORY_KIND_LABELS,
 } from "./battleResolve";
-import { fleetPower, hasFlagship } from "./fleetPower";
+import { fleetPower } from "./fleetPower";
 import { fleetsShareOrbit } from "./fleets";
 import { buildHexSphere } from "./hexSphere";
 import {
@@ -297,14 +297,3 @@ export function crashLandArmy(
   };
 }
 
-export function fleetsCanEngage(
-  a: Fleet,
-  b: Fleet,
-  factions?: Faction[],
-): boolean {
-  return canFleetsSpaceBattle(a, b, factions) == null;
-}
-
-export function fleetHasFlagshipForBattle(fleet: Fleet): boolean {
-  return hasFlagship(fleet);
-}

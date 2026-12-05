@@ -1,5 +1,4 @@
 import type {
-  City,
   District,
   Planet,
   PlanetStructure,
@@ -332,11 +331,3 @@ export function planetFactionContribution(
   };
 }
 
-/** @internal helper export for tests / call sites that already have a city. */
-export function cityHasApGenerators(city: City, planet: Planet): boolean {
-  return city.districts.some(
-    (d) =>
-      isApGenerator(d.kind) &&
-      generatorApContribution(planet, city.id, d) > 0,
-  );
-}

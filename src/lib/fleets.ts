@@ -11,24 +11,15 @@ import type {
 } from "../types/campaign";
 import { SHIP_ROLE_LABELS, SHIP_ROLE_ORDER } from "../types/campaign";
 import { buildHyperlanes, getCampaignHyperlanes } from "./hyperlanes";
-import {
-  normalizeShipRole,
-  shipRole,
-  shipsSortedByRole,
-} from "./fleetPower";
+import { normalizeShipRole, shipRole } from "./fleetPower";
 
-export { shipsSortedByRole, roleSortIndex } from "./fleetPower";
+export { shipsSortedByRole } from "./fleetPower";
 
 /** Max BP a single transport hull can carry in its hold. */
 export const TRANSPORT_BP_CAPACITY = 1000;
 
 /** Max detachments embarked on one escort. */
 export const ESCORT_ARMY_CAPACITY = 1;
-
-/** Map legacy hull ids onto the current role set. */
-export function normalizeShipChassis(chassis: string): ShipRole {
-  return normalizeShipRole(chassis);
-}
 
 export function fleetStatus(fleet: Fleet): FleetStatus {
   return fleet.status === "lost" || fleet.status === "dead"
@@ -42,7 +33,7 @@ export function isActiveFleet(fleet: Fleet): boolean {
 }
 
 /** Fleets that appear on the map / can act. */
-export function activeFleets(fleets: Fleet[] | undefined): Fleet[] {
+function activeFleets(fleets: Fleet[] | undefined): Fleet[] {
   return (fleets ?? []).filter(isActiveFleet);
 }
 
@@ -190,7 +181,7 @@ export function chassisSummary(fleet: Fleet): string {
     .join(", ");
 }
 
-export function defaultShipName(role: ShipRole, index: number): string {
+function defaultShipName(role: ShipRole, index: number): string {
   return `${SHIP_ROLE_LABELS[role]} ${index}`;
 }
 
@@ -271,14 +262,6 @@ export function normalizeShipCargo(ship: Ship): Ship {
   return next;
 }
 
-export function normalizeFleetShips(fleet: Fleet): Fleet {
-  return {
-    ...fleet,
-    status: fleetStatus(fleet),
-    ships: shipsSortedByRole(fleet.ships.map((s) => normalizeShip(s))),
-  };
-}
-
 /** Adjacent system ids via hyperlanes. */
 export function adjacentSystemIds(
   systems: StarSystem[],
@@ -294,7 +277,7 @@ export function adjacentSystemIds(
   return next;
 }
 
-export function canMoveFleetInterSystem(
+function canMoveFleetInterSystem(
   systems: StarSystem[],
   fromSystemId: string,
   toSystemId: string,
@@ -304,7 +287,7 @@ export function canMoveFleetInterSystem(
   return adjacentSystemIds(systems, fromSystemId, lanes).has(toSystemId);
 }
 
-export function canMoveFleetIntraSystem(
+function canMoveFleetIntraSystem(
   from: FleetLocation,
   to: FleetLocation,
 ): boolean {

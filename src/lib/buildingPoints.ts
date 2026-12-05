@@ -8,7 +8,7 @@ import type {
   Ship,
   ShipRole,
 } from "../types/campaign";
-import { normalizeCampaignPlay, SHIP_ROLE_ORDER } from "../types/campaign";
+import { normalizeCampaignPlay } from "../types/campaign";
 import { buildHexSphere } from "./hexSphere";
 import {
   normalizeTerrainKind,
@@ -94,9 +94,6 @@ export function demolishBpCost(
   return Math.ceil(full / 2);
 }
 
-/** Re-export transport hold capacity. */
-export { TRANSPORT_BP_CAPACITY };
-
 /** Escort hull BP cost (0 fleet power). */
 export const UTILITY_SHIP_BP_COST = 500;
 /** Transport hull BP cost (0 fleet power). */
@@ -116,10 +113,6 @@ export const SHIP_BP_COST: Record<ShipRole, number> = {
 export function shipBpCost(role: ShipRole): number {
   return SHIP_BP_COST[role] ?? UTILITY_SHIP_BP_COST;
 }
-
-/** @deprecated */
-export const ESCORT_BP_COST = UTILITY_SHIP_BP_COST;
-export const SHIP_CHASSIS_ORDER_BP = SHIP_ROLE_ORDER;
 
 export function districtOwnedBy(district: District, factionId: string): boolean {
   return district.controllingFactionId === factionId;
@@ -740,17 +733,6 @@ export function canDemolishAtTile(
   return { ok: true, target };
 }
 
-/** True when the active (or any) controller may rename this feature. */
-export function canRenameControlled(
-  campaign: Campaign,
-  controllingFactionId: string | undefined,
-): boolean {
-  const play = normalizeCampaignPlay(campaign.play);
-  if (!play.active) return true; // edit / setup
-  if (!controllingFactionId) return false;
-  return activePlayerControlsFaction(campaign, controllingFactionId);
-}
-
 export function ownedCamps(
   planet: Planet,
   factionId: string,
@@ -1011,15 +993,6 @@ export function canRecruitShip(
   return { ok: true, ownerFactionId: payer };
 }
 
-/** @deprecated Use canRecruitShip — kept for older call sites. */
-export function canRecruitFleet(
-  campaign: Campaign,
-  planet: Planet,
-  factionId: string,
-): { ok: true } | { ok: false; reason: RecruitBlockReason; message: string } {
-  return canRecruitShip(campaign, planet, factionId, "line", "new");
-}
-
 export function spendBuildingPoints(
   planet: Planet,
   factionId: string,
@@ -1125,55 +1098,6 @@ export type TransportDeployBlockReason =
   | "no_orbit"
   | "no_transport"
   | "insufficient_cargo";
-
-/**
- * Deploy a detachment from orbiting transport cargo — no War Camp required.
- * Fleet must be in orbit of the target planet (including warp gates).
- */
-export function canDeployFromTransport(
-  campaign: Campaign,
-  fleet: Fleet,
-  planet: Planet,
-):
-  | { ok: true }
-  | { ok: false; reason: TransportDeployBlockReason; message: string } {
-  const play = normalizeCampaignPlay(campaign.play);
-  if (!play.active) {
-    return { ok: false, reason: "not_play", message: "Start Play to deploy" };
-  }
-  if (!activePlayerControlsFaction(campaign, fleet.factionId)) {
-    return {
-      ok: false,
-      reason: "wrong_faction",
-      message: "Only the active federation can deploy from this fleet",
-    };
-  }
-  if (
-    fleet.location.kind !== "orbit" ||
-    fleet.location.planetId !== planet.id
-  ) {
-    return {
-      ok: false,
-      reason: "no_orbit",
-      message: "Fleet must be in orbit of this world to deploy",
-    };
-  }
-  if (fleetCargoCapacity(fleet) <= 0) {
-    return {
-      ok: false,
-      reason: "no_transport",
-      message: "Need a transport ship to carry deployment BP",
-    };
-  }
-  if (fleetCargoBp(fleet) < DETACHMENT_BP_COST) {
-    return {
-      ok: false,
-      reason: "insufficient_cargo",
-      message: `Need ${DETACHMENT_BP_COST} BP in transport holds (have ${fleetCargoBp(fleet)})`,
-    };
-  }
-  return { ok: true };
-}
 
 /** Load planet BP into orbiting transport holds. */
 export function canLoadTransportCargo(

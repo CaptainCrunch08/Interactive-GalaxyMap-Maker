@@ -65,11 +65,6 @@ export function buildStationGrid(
   return cached;
 }
 
-/** Accept legacy `(radius)` calls — ignored; square grid is fixed. */
-export function stationTileCount(_radius?: number): number {
-  return buildStationGrid().tileCount;
-}
-
 export function stationTilePixelX(tileIndex: number, tileSize = 1): number {
   const { x } = stationTileCoord(tileIndex);
   const { cols } = buildStationGrid();

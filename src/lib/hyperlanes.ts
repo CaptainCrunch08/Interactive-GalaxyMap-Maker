@@ -414,25 +414,6 @@ export function hasHyperlaneEdits(
 }
 
 /**
- * Convert a legacy full `hyperlanes` bake into incremental edits vs current auto.
- * Prefer baking sticky graphs instead; kept for older saves.
- */
-export function migrateLegacyHyperlanes(
-  systems: StarSystem[],
-  baked: Hyperlane[],
-): HyperlaneEdits {
-  const auto = buildHyperlanes(systems);
-  const autoKeys = new Set(auto.map((l) => laneKey(l.a, l.b)));
-  const bakedNorm = filterLanesToSystems(baked, systems);
-  const bakedKeys = new Set(bakedNorm.map((l) => l.id));
-  const added = bakedNorm.filter((l) => !autoKeys.has(l.id));
-  const removed = auto
-    .map((l) => laneKey(l.a, l.b))
-    .filter((k) => !bakedKeys.has(k));
-  return pruneEdits({ added, removed }, systems);
-}
-
-/**
  * Sticky network: baked `hyperlanes` when present, else live auto.
  * Optional `hyperlaneEdits` still layer on top for older incremental saves.
  */

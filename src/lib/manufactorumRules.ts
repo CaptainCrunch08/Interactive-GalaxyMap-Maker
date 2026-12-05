@@ -13,7 +13,7 @@ import { SETTLEMENT_HEX_FREQUENCY } from "./settlements";
 /**
  * Effective terrain under a tile (painted override or procedural).
  */
-export function terrainKindAtPlanetTile(
+function terrainKindAtPlanetTile(
   planet: Planet,
   tileIndex: number,
 ): TerrainKind | null {
@@ -76,12 +76,4 @@ export function settlementTerrainBlockReason(
   const terrainLabel =
     terrain ? TERRAIN_KIND_LABELS[terrain] : "forbidden terrain";
   return `${label} cannot be on ${terrainLabel}`;
-}
-
-/** @deprecated Use {@link settlementTerrainBlockReason}. */
-export function cityHubTerrainBlockReason(
-  planet: Planet,
-  tileIndex: number,
-): string | null {
-  return settlementTerrainBlockReason(planet, tileIndex, "Cities");
 }

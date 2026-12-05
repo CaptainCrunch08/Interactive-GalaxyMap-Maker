@@ -100,6 +100,9 @@ const characterSchema = z.object({
   factionId: z.string().optional(),
   affiliation: z.string().optional(),
   status: z.enum(["alive", "lost", "deceased"]).default("alive"),
+  experienceLevel: z
+    .enum(["green", "regular", "veteran", "elite", "heroic", "legendary"])
+    .optional(),
   placement: characterPlacementSchema.optional(),
   location: z.string().default(""),
   background: z.string().optional(),
@@ -589,7 +592,7 @@ export function downloadCampaign(campaign: Campaign, filename?: string) {
   a.href = url;
   a.download =
     filename ??
-    `${campaign.name.replace(/[^\w\-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "galaxy"}.json`;
+    `${campaign.name.replace(/[^\w-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "galaxy"}.json`;
   // Must stay in the user-gesture stack: append + click (not just a.click()).
   a.style.display = "none";
   document.body.appendChild(a);
@@ -602,17 +605,4 @@ export function downloadCampaign(campaign: Campaign, filename?: string) {
 export async function readCampaignFile(file: File): Promise<Campaign> {
   const text = await file.text();
   return parseCampaignJson(text);
-}
-
-/** Read an image file into a data URL for the symbol library. */
-export function readImageAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("Failed to read image"));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("Read failed"));
-    reader.readAsDataURL(file);
-  });
 }

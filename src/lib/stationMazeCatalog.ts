@@ -7,8 +7,6 @@
 
 export const STATION_MAZE_COLS = 17;
 export const STATION_MAZE_ROWS = 15;
-/** @deprecated Prefer STATION_MAZE_COLS — kept for older imports. */
-export const STATION_MAZE_SIZE = STATION_MAZE_COLS;
 export const STATION_MAZE_CATALOG_COUNT = 12;
 
 /**

@@ -12,7 +12,6 @@ export const SHIP_ROLE_FP: Record<ShipRole, number> = {
 export const FLEET_POWER_CAP_WITH_FLAGSHIP = 1200;
 export const FLEET_POWER_CAP_WITHOUT_FLAGSHIP = 1000;
 export const LINE_FP = 100;
-export const FLAGSHIP_FP = 200;
 
 export function shipRole(ship: Ship | { role?: ShipRole; chassis?: string }): ShipRole {
   const raw =
@@ -77,20 +76,6 @@ export function fleetPowerCap(fleet: Pick<Fleet, "ships">): number {
   return hasFlagship(fleet)
     ? FLEET_POWER_CAP_WITH_FLAGSHIP
     : FLEET_POWER_CAP_WITHOUT_FLAGSHIP;
-}
-
-export function isUtilityRole(role: ShipRole): boolean {
-  return role === "escort" || role === "transport";
-}
-
-export function isCombatRole(role: ShipRole): boolean {
-  return role === "flagship" || role === "line";
-}
-
-/** Fleet has no combat FP ships (escort/transport only, or empty). */
-export function isStandaloneUtilityFleet(fleet: Pick<Fleet, "ships">): boolean {
-  if (fleet.ships.length === 0) return false;
-  return fleet.ships.every((s) => isUtilityRole(shipRole(s)));
 }
 
 export function isStandaloneTransportFleet(fleet: Pick<Fleet, "ships">): boolean {

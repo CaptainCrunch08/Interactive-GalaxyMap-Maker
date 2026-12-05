@@ -400,7 +400,7 @@ function rawMomentum(campaign: Campaign, bannerId: string): number {
   return Math.max(0, score);
 }
 
-export function computeGalacticStats(campaign: Campaign): StrategicOverviewStats {
+function computeGalacticStats(campaign: Campaign): StrategicOverviewStats {
   const planets = campaign.planets ?? [];
   const worlds = planets.filter((p) => p.type !== "asteroid_belt");
   let battles = 0;

@@ -3,9 +3,14 @@ import { useCampaignStore } from "../../store/useCampaignStore";
 import type {
   Campaign,
   CampaignCharacter,
+  CharacterExperienceLevel,
   CharacterFeat,
   CharacterStatus,
   Faction,
+} from "../../types/campaign";
+import {
+  CHARACTER_EXPERIENCE_LEVEL_LABELS,
+  CHARACTER_EXPERIENCE_LEVELS,
 } from "../../types/campaign";
 import { compareByLabel, sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName, getFactionById } from "../../lib/territory";
@@ -17,6 +22,16 @@ import {
 } from "../../lib/characterLocation";
 import { locationLabel } from "../../lib/fleets";
 import { AutoGrowTextarea } from "../AutoGrowTextarea";
+
+function normalizeExperienceLevel(
+  value: string | undefined,
+): CharacterExperienceLevel {
+  return (CHARACTER_EXPERIENCE_LEVELS as readonly string[]).includes(
+    value ?? "",
+  )
+    ? (value as CharacterExperienceLevel)
+    : "regular";
+}
 
 const STATUS_STYLE: Record<
   CharacterStatus,
@@ -45,6 +60,16 @@ const STATUS_STYLE: Record<
   },
 };
 
+/** Text-only colors so experience tags don't read like status pills. */
+const EXPERIENCE_COLOR: Record<CharacterExperienceLevel, string> = {
+  green: "#5fd68a",
+  regular: "#5ca8e8",
+  veteran: "#e85a4f",
+  elite: "#f2f4f7",
+  heroic: "#e0b84a",
+  legendary: "#b47af0",
+};
+
 type StatusFilter = "all" | CharacterStatus;
 type SortMode = "name_asc" | "name_desc" | "faction_asc";
 
@@ -61,6 +86,7 @@ type Draft = {
   factionId: string;
   affiliation: string;
   status: CharacterStatus;
+  experienceLevel: CharacterExperienceLevel;
   systemId: string;
   planetId: string;
   fleetId: string;
@@ -79,6 +105,7 @@ const emptyDraft = (): Draft => ({
   factionId: "",
   affiliation: "",
   status: "alive",
+  experienceLevel: "regular",
   systemId: "",
   planetId: "",
   fleetId: "",
@@ -126,6 +153,7 @@ function draftFromCharacter(
     factionId: c.factionId ?? "",
     affiliation: c.affiliation ?? "",
     status: c.status,
+    experienceLevel: normalizeExperienceLevel(c.experienceLevel),
     ...place,
     locationNote: note,
     background: c.background ?? c.notes ?? "",
@@ -180,6 +208,7 @@ function CharacterCard({
   onDelete: () => void;
 }) {
   const style = STATUS_STYLE[character.status] ?? STATUS_STYLE.alive;
+  const experienceLevel = normalizeExperienceLevel(character.experienceLevel);
   const locationPrefix =
     character.status === "lost" ? "Last known" : "Location";
   const outline = factionColor ?? style.border;
@@ -249,6 +278,12 @@ function CharacterCard({
             {style.label}
           </span>
         </div>
+        <p
+          className="mt-1.5 text-[10px] font-display uppercase tracking-wider"
+          style={{ color: EXPERIENCE_COLOR[experienceLevel] }}
+        >
+          {CHARACTER_EXPERIENCE_LEVEL_LABELS[experienceLevel]}
+        </p>
 
         <p className="mt-3 text-[11px] text-muted truncate">
           ◆ {locationPrefix}: {locationLabel || "Unknown"}
@@ -577,7 +612,7 @@ function CharacterForm({
             ))}
           </select>
         </label>
-        <label className="block text-[10px] uppercase tracking-wider text-muted sm:col-span-2">
+        <label className="block text-[10px] uppercase tracking-wider text-muted">
           Status
           <select
             className="hud-input mt-1 w-full"
@@ -595,6 +630,24 @@ function CharacterForm({
               Not confirmed dead or alive — placement is treated as last known.
             </span>
           )}
+        </label>
+        <label className="block text-[10px] uppercase tracking-wider text-muted">
+          Experience Level
+          <select
+            className="hud-input mt-1 w-full"
+            value={draft.experienceLevel}
+            onChange={(e) =>
+              onChange({
+                experienceLevel: e.target.value as CharacterExperienceLevel,
+              })
+            }
+          >
+            {CHARACTER_EXPERIENCE_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {CHARACTER_EXPERIENCE_LEVEL_LABELS[level]}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 
@@ -797,6 +850,7 @@ function payloadFromDraft(campaign: Campaign, draft: Draft) {
     factionId: draft.factionId || undefined,
     affiliation: draft.affiliation.trim() || undefined,
     status: draft.status,
+    experienceLevel: draft.experienceLevel,
     placement,
     location,
     background: draft.background.trim() || undefined,
@@ -839,6 +893,10 @@ export function CharactersOverviewPanel() {
       const faction = getFactionById(campaign, c.factionId)?.name ?? "";
       const loc = characterLocationDisplay(campaign, c);
       const style = STATUS_STYLE[c.status] ?? STATUS_STYLE.alive;
+      const experienceLabel =
+        CHARACTER_EXPERIENCE_LEVEL_LABELS[
+          normalizeExperienceLevel(c.experienceLevel)
+        ];
       const hay = [
         c.name,
         c.nickname ?? "",
@@ -851,6 +909,7 @@ export function CharactersOverviewPanel() {
         c.location,
         faction,
         style.label,
+        experienceLabel,
       ]
         .join(" ")
         .toLowerCase();

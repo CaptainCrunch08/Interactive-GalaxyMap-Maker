@@ -1,6 +1,5 @@
 import type { PlanetClassification, PlanetType } from "../types/campaign";
 import { normalizePlanetClassification } from "./planetClass";
-import { hexNoise, type HexCoord } from "./hex";
 import { buildHexSphere } from "./hexSphere";
 import { SETTLEMENT_HEX_FREQUENCY } from "./settlements";
 
@@ -20,19 +19,6 @@ export type TerrainKind =
   | "tundra"
   | "savanna"
   | "jungle";
-
-export type TerrainCell = {
-  q: number;
-  r: number;
-  kind: TerrainKind;
-  /** 0–1 elevation / intensity for shading. */
-  height: number;
-  fill: string;
-  stroke: string;
-  glow?: string;
-  /** Soft cloud / smog overlay opacity for this cell. */
-  haze: number;
-};
 
 type Palette = {
   low: string;
@@ -616,38 +602,6 @@ function paletteFor(
   return CLASS_PALETTES[normalizePlanetClassification(classification)];
 }
 
-function sampleFields(
-  q: number,
-  r: number,
-  seed: number,
-  classification?: PlanetClassification,
-): { elev: number; moist: number; urban: number; detail: number } {
-  const cls = classification
-    ? normalizePlanetClassification(classification)
-    : "earthlike";
-  let elev: number;
-  if (usesContinentalScale(cls)) {
-    // Low-frequency landmasses + lighter high-frequency relief
-    const continent =
-      fbm(q * 0.11, r * 0.11, seed) * 0.55 +
-      fbm(q * 0.18 + 9, r * 0.18 - 5, seed + 2) * 0.45;
-    const relief = fbm(q * 0.4, r * 0.4, seed + 7);
-    elev = continent * 0.78 + relief * 0.22;
-    // Water worlds: bias elevation downward so seas dominate
-    if (cls === "water") elev = elev * 0.72 + 0.08;
-    // Island worlds: slightly more ocean
-    if (cls === "islands") elev = elev * 0.88 + 0.04;
-  } else {
-    elev = fbm(q * 0.35, r * 0.35, seed);
-  }
-  return {
-    elev,
-    moist: fbm(q * 0.22 + 40, r * 0.22 - 12, seed + 3),
-    urban: fbm(q * 0.45 - 8, r * 0.45 + 5, seed + 9),
-    detail: hexNoise(q + seed, r - seed),
-  };
-}
-
 const GREENERY: ReadonlySet<TerrainKind> = new Set([
   "forest",
   "jungle",
@@ -717,70 +671,6 @@ function resolveKind(
     kind = detail > 0.55 ? "jungle" : "agri";
   }
   return kind;
-}
-
-function typeHazeBoost(type: PlanetType, moist: number): number {
-  if (type === "forge" || type === "hive") return 0.08 + moist * 0.22;
-  if (type === "trade") return 0.06 + moist * 0.18;
-  if (type === "agri") return 0.05 + moist * 0.15;
-  return 0.04 + moist * 0.12;
-}
-
-/**
- * Procedural terrain for a planet hex disk, stable per planet id.
- * Biome from classification; world type adds structure/urban bias.
- */
-export function generatePlanetTerrain(
-  cells: HexCoord[],
-  planetId: string,
-  classification: PlanetClassification,
-  type: PlanetType,
-): TerrainCell[] {
-  const seed = seedFromId(planetId);
-  const cls = normalizePlanetClassification(classification);
-
-  const marsLike =
-    (cls === "arid" || cls === "desert") &&
-    isMarsLikeFromPlanetId(planetId, cls);
-
-  const greenBelt =
-    cls === "tundra" && isTundraGreenBeltFromPlanetId(planetId);
-  const tidalContrast =
-    cls === "tidally_locked" ? tidalContrastFromPlanetId(planetId) : undefined;
-
-  return cells.map(({ q, r }) => {
-    const { elev, moist, urban, detail } = sampleFields(q, r, seed, cls);
-    const dayFac =
-      cls === "tidally_locked"
-        ? Math.max(0, Math.min(1, 0.5 + Math.tanh(q * 0.14) * 0.5))
-        : 0.5;
-    // Disk map: |r| as a rough latitude stand-in for green-belt thaw.
-    const latAbs = Math.min(1, Math.abs(r) / 12);
-    const kind = resolveKind(
-      cls,
-      type,
-      elev,
-      moist,
-      urban,
-      detail,
-      dayFac,
-      marsLike,
-      greenBelt,
-      latAbs,
-      tidalContrast,
-    );
-    const { fill, stroke, glow } = colorFor(kind, elev);
-    return {
-      q,
-      r,
-      kind,
-      height: elev,
-      fill,
-      stroke,
-      glow,
-      haze: typeHazeBoost(type, moist),
-    };
-  });
 }
 
 /** Climate + world-type preferred labels for legend entries (uncapped). */
@@ -1001,19 +891,6 @@ function preferredTerrainLabels(
   return labels;
 }
 
-export function terrainLegend(
-  classification: PlanetClassification,
-  type: PlanetType,
-): { kind: TerrainKind; label: string }[] {
-  const labels = preferredTerrainLabels(classification, type);
-  const out: { kind: TerrainKind; label: string }[] = [];
-  for (const [kind, label] of labels) {
-    out.push({ kind, label });
-    if (out.length >= 5) break;
-  }
-  return out;
-}
-
 /**
  * Legend of biome kinds that actually appear on this planet's hexes
  * (procedural sample + painted overrides), with climate/type labels and swatch colors.
@@ -1103,17 +980,11 @@ export function isManufactorumTerrain(kind: TerrainKind | null | undefined): boo
 export const SETTLEMENT_FORBIDDEN_TERRAIN_KINDS: ReadonlySet<TerrainKind> =
   new Set(["ocean", "lava"]);
 
-/** @deprecated Use {@link SETTLEMENT_FORBIDDEN_TERRAIN_KINDS}. */
-export const CITY_FORBIDDEN_TERRAIN_KINDS = SETTLEMENT_FORBIDDEN_TERRAIN_KINDS;
-
 export function isSettlementForbiddenTerrain(
   kind: TerrainKind | null | undefined,
 ): boolean {
   return kind != null && SETTLEMENT_FORBIDDEN_TERRAIN_KINDS.has(kind);
 }
-
-/** @deprecated Use {@link isSettlementForbiddenTerrain}. */
-export const isCityForbiddenTerrain = isSettlementForbiddenTerrain;
 
 export const TERRAIN_KIND_ORDER: TerrainKind[] = [
   "ocean",
@@ -1284,10 +1155,4 @@ export function coreColorForPlanet(
   _type?: PlanetType,
 ): string {
   return paletteFor(classification).low;
-}
-
-/** @deprecated Use coreColorForPlanet */
-export function coreColorForType(type: PlanetType): string {
-  void type;
-  return CLASS_PALETTES.earthlike.low;
 }

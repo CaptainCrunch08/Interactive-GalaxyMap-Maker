@@ -31,7 +31,7 @@ function loreFromBreakdown(
   return n;
 }
 
-export function participantLore(p: BattleSideParticipant): number {
+function participantLore(p: BattleSideParticipant): number {
   if (p.casualtyBreakdown && Object.keys(p.casualtyBreakdown).length > 0) {
     return loreFromBreakdown(p.casualtyBreakdown);
   }

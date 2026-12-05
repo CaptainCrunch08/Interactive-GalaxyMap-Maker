@@ -486,9 +486,6 @@ export function settlementForbiddenTileSet(
   return blocked;
 }
 
-/** @deprecated Use {@link settlementForbiddenTileSet}. */
-export const cityForbiddenTileSet = settlementForbiddenTileSet;
-
 /**
  * Place cities on unique hub tiles; each district gets its own adjacent tile.
  * No two settlements share a tile.
@@ -1066,17 +1063,6 @@ export function reassignDistrictsToCities(
     })),
     independentDistricts: independents,
   };
-}
-
-/** Re-run closest-city assignment on a planet's current districts. */
-export function applyDistrictCityAssignment<
-  T extends Pick<Planet, "cities" | "independentDistricts">,
->(planet: T): T {
-  const { cities, independentDistricts } = reassignDistrictsToCities(
-    planet.cities ?? [],
-    planet.independentDistricts ?? [],
-  );
-  return { ...planet, cities, independentDistricts };
 }
 
 /** Map tile index set for cities, districts, and structures. */

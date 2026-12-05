@@ -6,21 +6,7 @@ import type {
 } from "../types/campaign";
 import { getSystemOwnership } from "./territory";
 
-export function emptyTimeline(): { frames: GalaxyHistoryFrame[]; events: [] } {
-  return { frames: [], events: [] };
-}
-
-export function ensureTimeline(campaign: Campaign): Campaign {
-  return {
-    ...campaign,
-    timeline: {
-      frames: campaign.timeline?.frames ?? [],
-      events: campaign.timeline?.events ?? [],
-    },
-  };
-}
-
-export function nextFrameTimeSec(frames: GalaxyHistoryFrame[]): number {
+function nextFrameTimeSec(frames: GalaxyHistoryFrame[]): number {
   if (frames.length === 0) return 0;
   let max = 0;
   for (const f of frames) max = Math.max(max, f.timeSec);
@@ -85,7 +71,7 @@ function fleetKey(f: GalaxyHistoryFleet): string {
 }
 
 /** Compare ownership + fleet poses (ignore id, timeSec, label). */
-export function framesEqual(
+function framesEqual(
   a: GalaxyHistoryFrame,
   b: GalaxyHistoryFrame,
 ): boolean {

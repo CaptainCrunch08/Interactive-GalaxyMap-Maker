@@ -23,7 +23,7 @@ export function normalizePlanetClassification(
 /**
  * Climate classes that can host Hive Spires / Underhives (strictly habitable).
  */
-export const HABITABLE_SPIRE_CLASSIFICATIONS: readonly PlanetClassification[] = [
+const HABITABLE_SPIRE_CLASSIFICATIONS: readonly PlanetClassification[] = [
   "arid",
   "desert",
   "earthlike",

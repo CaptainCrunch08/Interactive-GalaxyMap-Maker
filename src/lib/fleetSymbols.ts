@@ -1,7 +1,7 @@
 import type { ArmySymbol, Faction, Fleet } from "../types/campaign";
 
 /** Fleet emblem: explicit pick, else faction primary. */
-export function resolveFleetSymbolId(
+function resolveFleetSymbolId(
   fleet: Fleet,
   faction: Faction | undefined,
 ): string | undefined {
