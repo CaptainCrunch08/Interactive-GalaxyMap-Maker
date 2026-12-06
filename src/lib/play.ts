@@ -7,24 +7,59 @@ import {
   areFederated,
   federationMemberIds,
   federationTurnOrder,
+  interleavedPlayerTurnOrder,
 } from "./federation";
 
 /**
+ * Local actor identity for Play command checks (guest id / Access email).
+ * Set from CloudBootstrap / setCloudUserEmail — used so the GM cannot move
+ * another player's fleets/detachments on their turn.
+ */
+let playActorIdentity: string | null = null;
+
+export function setPlayActorIdentity(identity: string | null): void {
+  playActorIdentity = identity?.trim().toLowerCase() || null;
+}
+
+export function getPlayActorIdentity(): string | null {
+  return playActorIdentity;
+}
+
+/** True when a seated turn belongs to `identity` (or the seat is open). */
+export function isUsersPlayTurn(
+  campaign: Campaign,
+  identity?: string | null,
+): boolean {
+  const play = normalizeCampaignPlay(campaign.play);
+  if (!play.active || !play.activeFactionId) return !play.active;
+  const seat =
+    play.playerEmailsByFactionId?.[play.activeFactionId]?.trim().toLowerCase() ||
+    null;
+  if (!seat) return true;
+  const actor = (identity ?? playActorIdentity)?.trim().toLowerCase() || null;
+  return Boolean(actor && actor === seat);
+}
+
+/**
  * True when the active Play faction may command / spend for `unitFactionId`
- * (same faction or federation head controlling a member).
+ * (same faction or federation head controlling a member), AND the local user
+ * is the seated player for that turn when a seat is assigned.
+ * Owner/GM gets no bypass — only the seated player moves ships/detachments.
  */
 export function activePlayerControlsFaction(
   campaign: Campaign,
   unitFactionId: string | undefined | null,
+  actorIdentity?: string | null,
 ): boolean {
   const play = normalizeCampaignPlay(campaign.play);
   if (!play.active) return true;
   if (!play.activeFactionId || !unitFactionId) return false;
-  return areFederated(
-    campaign.factions,
-    play.activeFactionId,
-    unitFactionId,
-  );
+  if (
+    !areFederated(campaign.factions, play.activeFactionId, unitFactionId)
+  ) {
+    return false;
+  }
+  return isUsersPlayTurn(campaign, actorIdentity ?? playActorIdentity);
 }
 
 /** Faction ids the active player may move / spend for this turn. */
@@ -168,6 +203,9 @@ export function playMoveBlockReason(
   const play = normalizeCampaignPlay(campaign.play);
   if (!play.active) return null;
   if (!activePlayerControlsFaction(campaign, unitFactionId)) {
+    if (!isUsersPlayTurn(campaign)) {
+      return "Waiting for the seated player — you can't move their units";
+    }
     return "Only the active federation can move these units";
   }
   if (kind === "fleet") {
@@ -218,7 +256,23 @@ export function sanitizePlayFederationTurn(
   campaign: Campaign,
 ): CampaignPlay {
   const play = normalizeCampaignPlay(campaign.play);
-  const turnOrder = federationTurnOrder(campaign.factions, play.turnOrder);
+  // Prefer preserving an interleaved order already stored in turnOrder.
+  // Rebuild from seats when the saved order is empty or stale.
+  let turnOrder = federationTurnOrder(campaign.factions, play.turnOrder);
+  const assignedCount = Object.keys(play.playerEmailsByFactionId ?? {}).length;
+  if (assignedCount > 0) {
+    const rebuilt = interleavedPlayerTurnOrder(
+      campaign.factions,
+      play.playerEmailsByFactionId,
+      play.playerOrder,
+      play.turnOrder,
+    );
+    // Keep saved order if it still lists the same set of roots.
+    const sameSet =
+      turnOrder.length === rebuilt.length &&
+      turnOrder.every((id) => rebuilt.includes(id));
+    turnOrder = sameSet && play.turnOrder.length > 0 ? turnOrder : rebuilt;
+  }
   let activeFactionId = play.activeFactionId;
   if (activeFactionId) {
     const banner =
@@ -237,4 +291,39 @@ export function sanitizePlayFederationTurn(
   };
 }
 
-export { federationTurnOrder };
+export { federationTurnOrder, interleavedPlayerTurnOrder };
+
+/** Unique seated players (by identity) who have at least one root faction. */
+export function seatedPlayerIds(
+  play: CampaignPlay,
+  factions: Campaign["factions"],
+): string[] {
+  const roots = new Set(
+    federationTurnOrder(factions).map((id) => id),
+  );
+  const order: string[] = [];
+  for (const id of play.playerOrder ?? []) {
+    const key = id.trim().toLowerCase();
+    if (!key || order.includes(key)) continue;
+    const hasFaction = Object.entries(play.playerEmailsByFactionId ?? {}).some(
+      ([fid, email]) => roots.has(fid) && email === key,
+    );
+    if (hasFaction) order.push(key);
+  }
+  for (const [fid, email] of Object.entries(play.playerEmailsByFactionId ?? {})) {
+    if (!roots.has(fid)) continue;
+    const key = email.trim().toLowerCase();
+    if (key && !order.includes(key)) order.push(key);
+  }
+  return order;
+}
+
+export function playerDisplayName(
+  play: CampaignPlay,
+  identity: string | null | undefined,
+): string | null {
+  if (!identity) return null;
+  const key = identity.trim().toLowerCase();
+  const named = play.playerDisplayNamesById?.[key]?.trim();
+  return named || null;
+}

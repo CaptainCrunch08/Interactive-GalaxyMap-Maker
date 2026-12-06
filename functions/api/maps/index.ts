@@ -3,16 +3,16 @@ import { requireUserEmail } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
 import {
   getMapBlob,
-  listMaps,
+  insertMapMeta,
+  listMapsForUser,
   putMapBlob,
   r2KeyFor,
-  upsertMapMeta,
 } from "../../_shared/mapsDb";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
     const email = await requireUserEmail(context.request, context.env);
-    const maps = await listMaps(context.env, email);
+    const maps = await listMapsForUser(context.env, email);
     return json({ maps });
   } catch (err) {
     return handleError(err);
@@ -44,7 +44,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const campaignJson = JSON.stringify(body.campaign ?? { version: 1, name });
 
     await putMapBlob(context.env, r2Key, campaignJson);
-    await upsertMapMeta(context.env, {
+    const meta = await insertMapMeta(context.env, {
       id,
       ownerEmail: email,
       name,
@@ -53,16 +53,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       createdAt: now,
     });
 
-    // Confirm blob readable (helps catch R2 misconfig early).
     const check = await getMapBlob(context.env, r2Key);
     if (!check) {
       return json({ error: "Failed to store map blob" }, 500);
     }
 
-    return json(
-      { id, name, updatedAt: now, createdAt: now },
-      201,
-    );
+    return json(meta, 201);
   } catch (err) {
     return handleError(err);
   }

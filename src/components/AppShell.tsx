@@ -29,6 +29,24 @@ export function AppShell() {
     (s) => Boolean(s.campaign.play?.active),
   );
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
+  const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);
+  const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
+  const play = useCampaignStore((s) => s.campaign.play);
+  const seatEmail = (() => {
+    if (!play?.active || !play.activeFactionId) return null;
+    const email = play.playerEmailsByFactionId?.[play.activeFactionId];
+    return email?.trim().toLowerCase() || null;
+  })();
+  const seatLabel = (() => {
+    if (!seatEmail) return null;
+    const named = play?.playerDisplayNamesById?.[seatEmail]?.trim();
+    return named || seatEmail;
+  })();
+  const waitingForOther =
+    playActive &&
+    Boolean(seatEmail) &&
+    Boolean(cloudUserEmail) &&
+    seatEmail !== cloudUserEmail;
   // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
 
@@ -82,14 +100,24 @@ export function AppShell() {
         </button>
       </header>
 
-      {playActive && (
+      {(playActive || cloudSyncHint) && (
         <div className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3">
-          <span>
-            Play mode — only this faction&apos;s fleets and armies can move (one
-            move each per turn). Select a detachment to see fightable hexes,
-            then click a red hex (or rival there) to battle. Edit Galaxy stays
-            free for GM edits.
-          </span>
+          {waitingForOther ? (
+            <span className="text-brass">
+              Waiting for {seatLabel} — this map will refresh when they end
+              their turn. You can still look around.
+            </span>
+          ) : playActive ? (
+            <span>
+              Play mode — only this faction&apos;s fleets and armies can move
+              (one move each per turn). Select a detachment to see fightable
+              hexes, then click a red hex (or rival there) to battle. Edit
+              Galaxy stays free for GM edits.
+            </span>
+          ) : null}
+          {cloudSyncHint && (
+            <span className="text-cyan truncate">{cloudSyncHint}</span>
+          )}
           {playMoveHint && (
             <span className="text-brass md:hidden truncate">{playMoveHint}</span>
           )}

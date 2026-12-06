@@ -234,9 +234,10 @@ import {
 import {
   ARMY_MOVE_RANGE,
   activePlayerControlsFaction,
+  setPlayActorIdentity,
   armyMovementRemaining,
   armyMovementUsed,
-  federationTurnOrder,
+  interleavedPlayerTurnOrder,
   fleetHasBattled,
   fleetLandingsRemaining,
   fleetMovementRemaining,
@@ -645,6 +646,12 @@ interface CampaignState {
   editMode: boolean;
   /** True when the active galaxy has changes since last Save. */
   isDirty: boolean;
+  /** Cloud ACL role per map id (owner / editor / viewer). */
+  mapRoles: Record<string, "owner" | "editor" | "viewer">;
+  /** Signed-in Access email (from CloudBootstrap). */
+  cloudUserEmail: string | null;
+  /** Ephemeral cloud sync / turn-wait message. */
+  cloudSyncHint: string | null;
   /** Ephemeral hint when a Play-mode unit move is blocked. */
   playMoveHint: string | null;
   /** Pending tabletop battle resolve dialog (Play mode). */
@@ -1057,10 +1064,21 @@ interface CampaignState {
   deleteBattleLogEntry: (battleId: string) => void;
 
   /** Start hotseat Play mode (returns false if no factions). */
-  startPlayCampaign: (order?: string[]) => boolean;
+  startPlayCampaign: (
+    order?: string[],
+    playerEmailsByFactionId?: Record<string, string>,
+  ) => boolean;
   stopPlayCampaign: () => void;
   endTurn: () => void;
   clearPlayMoveHint: () => void;
+  /** Assign a human Access email to a federation head for multi-device hotseat. */
+  setPlayerEmailForFaction: (factionId: string, email: string | null) => void;
+  /** Sync roster order + display names from Maps → Multiplayer. */
+  syncPlayerRoster: (args: {
+    playerOrder: string[];
+    displayNames: Record<string, string>;
+  }) => void;
+  setCloudUserEmail: (email: string | null) => void;
   /** Spend planet BP at an owned War Camp to spawn a detachment. */
   recruitDetachment: (planetId: string) => string | null;
   /** Merge source detachment into an adjacent target (costs 1 movement in Play). */
@@ -1158,6 +1176,9 @@ export const useCampaignStore = create<CampaignState>()(
       playBuildMode: null,
       editMode: false,
       isDirty: false,
+      mapRoles: {},
+      cloudUserEmail: null,
+      cloudSyncHint: null,
       playMoveHint: null,
       battleResolve: null,
       spaceBattleResolve: null,
@@ -6620,10 +6641,28 @@ export const useCampaignStore = create<CampaignState>()(
           }),
         ),
 
-      startPlayCampaign: (order) => {
+      startPlayCampaign: (order, playerEmailsByFactionId) => {
         const campaign = get().campaign;
-        // Only federation heads (roots) get turns — members act on the head's turn.
-        const turnOrder = federationTurnOrder(campaign.factions, order);
+        const playNorm = normalizeCampaignPlay(campaign.play);
+        const emails: Record<string, string> = {
+          ...(playNorm.playerEmailsByFactionId ?? {}),
+        };
+        if (playerEmailsByFactionId) {
+          for (const [fid, email] of Object.entries(playerEmailsByFactionId)) {
+            if (email.trim().includes("@")) {
+              emails[fid] = email.trim().toLowerCase();
+            } else {
+              delete emails[fid];
+            }
+          }
+        }
+        // Interleave by player (one faction each pass); fall back to federation order.
+        const turnOrder = interleavedPlayerTurnOrder(
+          campaign.factions,
+          emails,
+          playNorm.playerOrder,
+          order,
+        );
         if (turnOrder.length === 0) {
           set({
             playMoveHint:
@@ -6655,6 +6694,9 @@ export const useCampaignStore = create<CampaignState>()(
             incomePaidThroughRound: alreadyBanked
               ? { [activeFactionId]: 1 }
               : {},
+            playerEmailsByFactionId: emails,
+            playerOrder: playNorm.playerOrder,
+            playerDisplayNamesById: playNorm.playerDisplayNamesById,
           });
           const withIncome = alreadyBanked
             ? withPlayState
@@ -6669,6 +6711,51 @@ export const useCampaignStore = create<CampaignState>()(
           };
         });
         return true;
+      },
+
+      setPlayerEmailForFaction: (factionId, email) =>
+        set((s) => {
+          const play = normalizeCampaignPlay(s.campaign.play);
+          const next = { ...(play.playerEmailsByFactionId ?? {}) };
+          if (email && email.trim().includes("@")) {
+            next[factionId] = email.trim().toLowerCase();
+          } else {
+            delete next[factionId];
+          }
+          return withCampaign(
+            s,
+            withPlay(s.campaign, { playerEmailsByFactionId: next }),
+          );
+        }),
+
+      syncPlayerRoster: ({ playerOrder, displayNames }) =>
+        set((s) => {
+          const play = normalizeCampaignPlay(s.campaign.play);
+          const order: string[] = [];
+          for (const id of playerOrder) {
+            const key = id.trim().toLowerCase();
+            if (key && !order.includes(key)) order.push(key);
+          }
+          const names = { ...(play.playerDisplayNamesById ?? {}) };
+          for (const [id, name] of Object.entries(displayNames)) {
+            const key = id.trim().toLowerCase();
+            const trimmed = name.trim().slice(0, 48);
+            if (!key) continue;
+            if (trimmed) names[key] = trimmed;
+          }
+          return withCampaign(
+            s,
+            withPlay(s.campaign, {
+              playerOrder: order,
+              playerDisplayNamesById: names,
+            }),
+          );
+        }),
+
+      setCloudUserEmail: (email) => {
+        const normalized = email?.trim().toLowerCase() || null;
+        setPlayActorIdentity(normalized);
+        set({ cloudUserEmail: normalized });
       },
 
       stopPlayCampaign: () =>

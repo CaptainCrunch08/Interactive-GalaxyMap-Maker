@@ -308,7 +308,8 @@ export function canBuildOutpost(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can build",
+      message:
+        "Only the seated player for this turn can build / command units",
     };
   }
   if (getBuildingPoints(planet, factionId) < OUTPOST_BP_COST) {
@@ -425,7 +426,8 @@ function canBuildCityAdjacentDistrict(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can build",
+      message:
+        "Only the seated player for this turn can build / command units",
     };
   }
   const cities = ownedCitiesForController(campaign, planet, factionId);
@@ -522,7 +524,7 @@ export function canBuildTrenchLine(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can dig trenches",
+      message: "Only the seated player for this turn can dig trenches",
     };
   }
   if (!armyId) {
@@ -605,7 +607,8 @@ export function canBuildOreMine(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can build",
+      message:
+        "Only the seated player for this turn can build / command units",
     };
   }
   if (getBuildingPoints(planet, factionId) < ORE_MINE_BP_COST) {
@@ -703,7 +706,7 @@ export function canDemolishAtTile(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can demolish",
+      message: "Only the seated player for this turn can demolish",
     };
   }
   let target: DemolishTarget | null = null;
@@ -897,7 +900,7 @@ export function canRecruitDetachment(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can recruit",
+      message: "Only the seated player for this turn can recruit",
     };
   }
   const camps = ownedCampsForController(campaign, planet, factionId);
@@ -943,7 +946,7 @@ export function canUseSpacePort(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can recruit",
+      message: "Only the seated player for this turn can recruit",
     };
   }
   if (!federationHasSpacePort(campaign, planet, factionId)) {
@@ -1147,7 +1150,7 @@ export function canLoadTransportCargo(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can load this fleet",
+      message: "Only the seated player for this turn can load this fleet",
     };
   }
   if (
@@ -1220,7 +1223,7 @@ export function canUnloadTransportCargo(
     return {
       ok: false,
       reason: "wrong_faction",
-      message: "Only the active federation can unload this fleet",
+      message: "Only the seated player for this turn can unload this fleet",
     };
   }
   if (

@@ -12,6 +12,7 @@ Interactive sector map for narrative wargame campaigns. Pan and zoom a galaxy vi
 
 - **Private login** — Cloudflare Access OTP / IdP; unauthenticated visitors never reach the app
 - **Cloud saves** — galaxy maps stored per allowlisted email (D1 metadata + R2 JSON blobs)
+- **Share-link multiplayer** — copy an invite URL (Maps → Multiplayer); guests join with a display name (no Access required). Assign federation turn seats, then hotseat across devices. Autosave uses revision locks; off-turn editors wait and poll until the active seat saves. Access email invites still work as a parallel path.
 - **Galaxy view** — pan/zoom (mouse wheel, drag), click a star to open its system
 - **System view** — planets on orbital rings; click a planet for details
 - **Planet / strategic view** — settlements, armies, and battle logs
@@ -42,7 +43,7 @@ npm run db:migrate:local   # once: apply D1 schema to local DB
 npm run pages:dev          # Pages Functions + local D1/R2 on :8788
 ```
 
-Vite proxies `/api/*` to port `8788`. Open [http://localhost:5173](http://localhost:5173). Auth uses `VITE_DEV_AUTH_EMAIL` (`.env.development`) and the matching `DEV_AUTH_EMAIL` binding on Wrangler — no Access JWT required locally.
+Vite proxies `/api/*` to port `8788`. Open [http://localhost:5173](http://localhost:5173). Auth uses a durable browser **guest id** (`X-Guest-Id`) so two browsers are two different players. Optional `VITE_FORCE_DEV_EMAIL=1` + `VITE_DEV_AUTH_EMAIL` forces one shared identity (avoid for multiplayer tests).
 
 ```bash
 npm run build          # production build → dist/
@@ -107,20 +108,45 @@ npm run workers:deploy   # same SPA path as Git Workers Builds
 1. Incognito → `https://galaxymapmaker.com` → Access login (email OTP or IdP), not the public SPA
 2. After login, app shows your email (corner) and loads maps from `/api/maps`
 3. Edit a galaxy → wait ~1s → reload → changes persist
-4. Second allowlisted email sees only their own maps
+4. Second allowlisted email sees only their own maps (until invited / share-joined)
+5. Local share-link test: see **Share-link multiplayer** below
+
+### Share-link multiplayer (local test, no Access)
+
+1. `npm run db:migrate:local` (applies `0003_share_links.sql`)
+2. Run Vite + `npm run pages:dev`
+3. **Browser A:** open the app → **Maps → Multiplayer → Copy invite link**
+4. **Browser B** (incognito / other profile): open the invite URL → enter a display name → Join
+5. On A, assign turn seats to each player → **Start campaign**
+6. Only the seated player can cloud-save on their turn; the other browser polls and reloads when the revision advances
+
+**Note:** galaxymapmaker.com Access still blocks anonymous browsers. Share-link testing is local (or a deploy with Access disabled). Guest ids (`g_<uuid>@guest.local`) are designed to be replaced by real accounts later without changing turn/revision logic.
+
+### Access email invites (optional)
+
+1. Both players on the Cloudflare Access allowlist.
+2. Owner uses **Invite by Access email…** under Maps → Multiplayer.
+3. Same turn-seat + Start campaign flow as above.
 
 ## API
 
-Authenticated via Cloudflare Access JWT (`Cf-Access-Jwt-Assertion` / `CF_Authorization` cookie). Locally: `X-Dev-Email` / `DEV_AUTH_EMAIL` when Access env vars are unset.
+Auth: Cloudflare Access JWT when configured; otherwise `X-Guest-Id` (share-link guests) or optional `X-Dev-Email` / `DEV_AUTH_EMAIL`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/me` | Signed-in email |
-| `GET` | `/api/maps` | List map metadata for current user |
-| `GET` | `/api/maps/:id` | Full campaign JSON |
-| `PUT` | `/api/maps/:id` | Upsert metadata + body |
+| `GET` | `/api/me` | Identity (`email` / `id`, guest or Access) |
+| `GET` | `/api/maps` | List owned + shared map metadata |
+| `GET` | `/api/maps/:id` | Full campaign JSON (+ revision, role) |
+| `PUT` | `/api/maps/:id` | Revisioned upsert (`If-Match` / `expectedRevision`); turn-gated when Play is active |
 | `POST` | `/api/maps` | Create map |
-| `DELETE` | `/api/maps/:id` | Delete metadata + R2 object |
+| `DELETE` | `/api/maps/:id` | Delete metadata + R2 object (owner) |
+| `GET` | `/api/maps/:id/members` | Owner + member list |
+| `POST` | `/api/maps/:id/members` | Invite member by email (owner) |
+| `DELETE` | `/api/maps/:id/members?email=` | Remove member / leave |
+| `GET` | `/api/maps/:id/share-link` | Current invite link (owner) |
+| `POST` | `/api/maps/:id/share-link` | Create / rotate invite link (owner) |
+| `GET` | `/api/share/:token` | Public peek (map name + role) |
+| `POST` | `/api/share/join` | Join map via token + display name |
 
 ## Campaign JSON format
 

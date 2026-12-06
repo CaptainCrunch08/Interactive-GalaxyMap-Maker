@@ -697,6 +697,18 @@ export interface CampaignPlay {
    * granted. Prevents double BP payouts for the same round.
    */
   incomePaidThroughRound?: Record<string, number>;
+  /**
+   * Banner faction id → player identity (Access email or guest id).
+   * When set, only that identity (or the map owner) may save during that turn.
+   */
+  playerEmailsByFactionId?: Record<string, string>;
+  /**
+   * Preferred rotation order of player identities for interleaved turns.
+   * Owner first, then join order — used when building turnOrder on Start.
+   */
+  playerOrder?: string[];
+  /** Player identity → custom display name (synced in the campaign JSON). */
+  playerDisplayNamesById?: Record<string, string>;
 }
 
 export interface Campaign {
@@ -964,6 +976,9 @@ export function inactivePlayState(): CampaignPlay {
     armyMovementUsed: {},
     armyCampEnteredRound: {},
     incomePaidThroughRound: {},
+    playerEmailsByFactionId: {},
+    playerOrder: [],
+    playerDisplayNamesById: {},
   };
 }
 
@@ -1018,6 +1033,36 @@ export function normalizeCampaignPlay(
       }
     }
   }
+  const playerEmailsByFactionId: Record<string, string> = {};
+  if (
+    play.playerEmailsByFactionId &&
+    typeof play.playerEmailsByFactionId === "object"
+  ) {
+    for (const [id, email] of Object.entries(play.playerEmailsByFactionId)) {
+      if (typeof email === "string" && email.trim().includes("@")) {
+        playerEmailsByFactionId[id] = email.trim().toLowerCase();
+      }
+    }
+  }
+  const playerOrder: string[] = [];
+  if (Array.isArray(play.playerOrder)) {
+    for (const id of play.playerOrder) {
+      if (typeof id !== "string") continue;
+      const key = id.trim().toLowerCase();
+      if (key && !playerOrder.includes(key)) playerOrder.push(key);
+    }
+  }
+  const playerDisplayNamesById: Record<string, string> = {};
+  if (
+    play.playerDisplayNamesById &&
+    typeof play.playerDisplayNamesById === "object"
+  ) {
+    for (const [id, name] of Object.entries(play.playerDisplayNamesById)) {
+      if (typeof name === "string" && name.trim()) {
+        playerDisplayNamesById[id.trim().toLowerCase()] = name.trim().slice(0, 48);
+      }
+    }
+  }
   // Legacy binary "already moved" → full spend for that fleet.
   if (Array.isArray(play.movedFleetIds)) {
     for (const id of play.movedFleetIds) {
@@ -1048,5 +1093,8 @@ export function normalizeCampaignPlay(
     armyMovementUsed,
     armyCampEnteredRound,
     incomePaidThroughRound,
+    playerEmailsByFactionId,
+    playerOrder,
+    playerDisplayNamesById,
   };
 }

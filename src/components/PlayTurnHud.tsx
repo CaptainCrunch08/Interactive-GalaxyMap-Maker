@@ -1,6 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { formatPlayerLabel } from "../lib/guestIdentity";
+import {
+  isUsersPlayTurn,
+  playerDisplayName,
+  seatedPlayerIds,
+} from "../lib/play";
+
+function activeTurnEmail(
+  play: ReturnType<typeof normalizeCampaignPlay>,
+): string | null {
+  if (!play.active || !play.activeFactionId) return null;
+  const email = play.playerEmailsByFactionId?.[play.activeFactionId];
+  return email?.trim().toLowerCase() || null;
+}
 
 export function PlayTurnHud() {
   const campaign = useCampaignStore((s) => s.campaign);
@@ -9,6 +23,10 @@ export function PlayTurnHud() {
   const stopPlayCampaign = useCampaignStore((s) => s.stopPlayCampaign);
   const endTurn = useCampaignStore((s) => s.endTurn);
   const clearPlayMoveHint = useCampaignStore((s) => s.clearPlayMoveHint);
+  const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
+  const activeMapId = useCampaignStore((s) => s.activeMapId);
+  const mapRoles = useCampaignStore((s) => s.mapRoles);
+  const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);
   const [confirmEnd, setConfirmEnd] = useState(false);
 
   const play = normalizeCampaignPlay(campaign.play);
@@ -16,6 +34,27 @@ export function PlayTurnHud() {
   const activeFaction = play.activeFactionId
     ? campaign.factions.find((f) => f.id === play.activeFactionId)
     : undefined;
+  const role = mapRoles[activeMapId] ?? "owner";
+  const seatEmail = activeTurnEmail(play);
+  const seatName = seatEmail
+    ? formatPlayerLabel(seatEmail, playerDisplayName(play, seatEmail))
+    : null;
+  const myTurn = play.active && isUsersPlayTurn(campaign, cloudUserEmail);
+  // Seated turns: only the seated player commands units (owner/GM included).
+  const waitingForOther =
+    play.active &&
+    Boolean(seatEmail) &&
+    !myTurn &&
+    role !== "viewer";
+  const isViewer = role === "viewer";
+  const mySeat = myTurn && Boolean(seatEmail);
+
+  const playerCount = useMemo(() => {
+    const seated = seatedPlayerIds(play, campaign.factions);
+    if (seated.length > 0) return seated.length;
+    const roster = play.playerOrder?.length ?? 0;
+    return roster;
+  }, [play, campaign.factions]);
 
   useEffect(() => {
     if (!playMoveHint) return;
@@ -33,11 +72,13 @@ export function PlayTurnHud() {
         <button
           type="button"
           className="hud-btn"
-          disabled={!hasFactions}
+          disabled={!hasFactions || isViewer}
           title={
-            hasFactions
-              ? "Start hotseat campaign — federation heads take turns; they command all member fleets and detachments"
-              : "Add factions in Maps → Edit Galaxy first"
+            isViewer
+              ? "View-only — ask the owner to start the campaign"
+              : hasFactions
+                ? "Start hotseat — turns rotate across players one faction at a time (assign under Maps → Multiplayer)"
+                : "Add factions in Maps → Edit Galaxy first"
           }
           onClick={() => startPlayCampaign()}
         >
@@ -54,19 +95,54 @@ export function PlayTurnHud() {
             <span className="text-muted whitespace-nowrap">
               Round {play.round}
             </span>
+            {playerCount > 0 && (
+              <span
+                className="text-muted whitespace-nowrap"
+                title="Players with assigned factions"
+              >
+                {playerCount}p
+              </span>
+            )}
             <span className="text-cyan font-display uppercase tracking-wider whitespace-nowrap">
               {activeFaction?.name ?? "—"}
             </span>
+            {seatName && (
+              <span
+                className={`hidden lg:inline whitespace-nowrap truncate max-w-[10rem] ${
+                  waitingForOther ? "text-brass" : "text-muted"
+                }`}
+                title={seatEmail ?? seatName}
+              >
+                {waitingForOther
+                  ? `Waiting · ${seatName}`
+                  : mySeat
+                    ? `Your turn · ${seatName}`
+                    : seatName}
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            className="hud-btn"
-            onClick={() => endTurn()}
-            title="End turn and pass to the next federation"
-          >
-            End turn
-          </button>
-          {confirmEnd ? (
+          {(myTurn || (!seatEmail && !isViewer) || role === "owner") &&
+            !isViewer && (
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => endTurn()}
+                title={
+                  role === "owner" && waitingForOther
+                    ? "Host override — end their turn"
+                    : "End turn and pass to the next player/faction"
+                }
+              >
+                End turn
+              </button>
+            )}
+          {waitingForOther ? (
+            <span className="text-[11px] text-brass whitespace-nowrap hidden sm:inline">
+              {role === "owner"
+                ? "Their turn — you can't move their fleets or detachments"
+                : "Their device will sync here"}
+            </span>
+          ) : confirmEnd ? (
             <span className="flex items-center gap-1">
               <button
                 type="button"
@@ -87,16 +163,26 @@ export function PlayTurnHud() {
               </button>
             </span>
           ) : (
-            <button
-              type="button"
-              className="hud-btn"
-              onClick={() => setConfirmEnd(true)}
-              title="Leave Play mode (map data is kept)"
-            >
-              End campaign
-            </button>
+            !isViewer && (myTurn || role === "owner" || !seatEmail) && (
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => setConfirmEnd(true)}
+                title="Leave Play mode (map data is kept)"
+              >
+                End campaign
+              </button>
+            )
           )}
         </>
+      )}
+      {cloudSyncHint && (
+        <span
+          className="hidden md:inline text-[11px] text-cyan max-w-[14rem] truncate"
+          title={cloudSyncHint}
+        >
+          {cloudSyncHint}
+        </span>
       )}
       {playMoveHint && (
         <span

@@ -114,6 +114,68 @@ export function federationTurnOrder(
 }
 
 /**
+ * Multiplayer turn order: rotate across players one faction at a time until
+ * every player's faction queue is empty. Unassigned roots append after.
+ *
+ * Example — A:[Imp, Ork] B:[Eldar] → Imp, Eldar, Ork.
+ */
+export function interleavedPlayerTurnOrder(
+  factions: Faction[],
+  playerEmailsByFactionId?: Record<string, string>,
+  playerOrderHint?: string[],
+  preferredFactionOrder?: string[],
+): string[] {
+  const roots = rootFactions(factions);
+  if (roots.length === 0) return [];
+
+  const rootOrder = federationTurnOrder(factions, preferredFactionOrder);
+  const assignment = playerEmailsByFactionId ?? {};
+  const hasAssignment = rootOrder.some((id) => {
+    const email = assignment[id]?.trim();
+    return Boolean(email && email.includes("@"));
+  });
+  if (!hasAssignment) return rootOrder;
+
+  const queues = new Map<string, string[]>();
+  const unassigned: string[] = [];
+  for (const id of rootOrder) {
+    const email = assignment[id]?.trim().toLowerCase();
+    if (email && email.includes("@")) {
+      const q = queues.get(email) ?? [];
+      q.push(id);
+      queues.set(email, q);
+    } else {
+      unassigned.push(id);
+    }
+  }
+
+  const playerKeys: string[] = [];
+  for (const raw of playerOrderHint ?? []) {
+    const key = raw.trim().toLowerCase();
+    if (queues.has(key) && !playerKeys.includes(key)) playerKeys.push(key);
+  }
+  for (const key of queues.keys()) {
+    if (!playerKeys.includes(key)) playerKeys.push(key);
+  }
+
+  const working = new Map<string, string[]>(
+    playerKeys.map((k) => [k, [...(queues.get(k) ?? [])]]),
+  );
+  const out: string[] = [];
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const key of playerKeys) {
+      const q = working.get(key);
+      if (!q || q.length === 0) continue;
+      out.push(q.shift()!);
+      progressed = true;
+    }
+  }
+  return [...out, ...unassigned];
+}
+
+/**
  * Valid parent candidates for `factionId`: other roots or any faction that
  * is not this one or a descendant (no cycles). Prefer attaching to roots.
  */

@@ -1,17 +1,61 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CloudApiError, fetchMe } from "../lib/cloudMapsApi";
+import {
+  CloudApiError,
+  fetchMe,
+  joinShareLink,
+  peekShareLink,
+} from "../lib/cloudMapsApi";
 import {
   enableCloudSync,
+  focusCloudMap,
   hydrateMapsFromCloud,
+  setCloudUserEmail,
   uploadLocalMapsToCloud,
 } from "../lib/cloudSync";
+import {
+  formatPlayerLabel,
+  getGuestDisplayName,
+  guestIdentityEmail,
+  setGuestDisplayName,
+} from "../lib/guestIdentity";
 import { useCampaignStore } from "../store/useCampaignStore";
 
 type Phase =
   | { kind: "loading"; message: string }
+  | {
+      kind: "join";
+      token: string;
+      mapId: string;
+      mapName: string;
+      role: string;
+    }
   | { kind: "migrate"; email: string }
   | { kind: "error"; message: string }
-  | { kind: "ready"; email: string };
+  | { kind: "ready"; email: string; label: string };
+
+function readJoinParams(): { token: string; mapId: string | null } | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("join")?.trim();
+    if (!token) return null;
+    const mapId = params.get("map")?.trim() || null;
+    return { token, mapId };
+  } catch {
+    return null;
+  }
+}
+
+function clearJoinParam(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("join") && !url.searchParams.has("map")) return;
+    url.searchParams.delete("join");
+    url.searchParams.delete("map");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  } catch {
+    // ignore
+  }
+}
 
 function waitForPersistHydration(): Promise<void> {
   const api = useCampaignStore.persist;
@@ -40,11 +84,18 @@ function hasPersistedLocalMaps(): boolean {
   }
 }
 
+function identityLabel(email: string, displayName?: string | null): string {
+  return formatPlayerLabel(email, displayName ?? getGuestDisplayName());
+}
+
 export function CloudBootstrap({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({
     kind: "loading",
     message: "Signing you in…",
   });
+  const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
+  const [joinBusy, setJoinBusy] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,9 +106,36 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
         await waitForPersistHydration();
         if (cancelled) return;
 
+        const joinParams = readJoinParams();
+        if (joinParams) {
+          setPhase({ kind: "loading", message: "Checking invite…" });
+          try {
+            const peek = await peekShareLink(joinParams.token);
+            if (cancelled) return;
+            if (joinParams.mapId && joinParams.mapId !== peek.mapId) {
+              throw new Error(
+                "This invite link does not match the galaxy it points to. Ask the host to copy a fresh link from Maps → Multiplayer on the correct galaxy.",
+              );
+            }
+            setPhase({
+              kind: "join",
+              token: joinParams.token,
+              mapId: peek.mapId,
+              mapName: peek.mapName,
+              role: peek.role,
+            });
+            return;
+          } catch (err) {
+            clearJoinParam();
+            throw err;
+          }
+        }
+
         setPhase({ kind: "loading", message: "Checking session…" });
         const me = await fetchMe();
         if (cancelled) return;
+        setCloudUserEmail(me.email);
+        useCampaignStore.getState().setCloudUserEmail(me.email);
 
         setPhase({ kind: "loading", message: "Loading cloud maps…" });
         try {
@@ -81,14 +159,18 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           console.warn("[cloud] continuing with local maps", syncErr);
         }
 
-        setPhase({ kind: "ready", email: me.email });
+        setPhase({
+          kind: "ready",
+          email: me.email,
+          label: identityLabel(me.email, me.displayName),
+        });
       } catch (err) {
         if (cancelled) return;
         let message = "Failed to start cloud sync";
         if (err instanceof CloudApiError) {
           message =
             err.status === 401
-              ? "Sign-in required. Open this site through Cloudflare Access, or set VITE_DEV_AUTH_EMAIL for local API development."
+              ? "Sign-in required. Open this site through Cloudflare Access, or run local pages:dev (guest id is automatic)."
               : err.message;
         } else if (err instanceof TypeError) {
           message =
@@ -121,7 +203,11 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
         await uploadLocalMapsToCloud();
       }
       const me = await fetchMe();
-      setPhase({ kind: "ready", email: me.email });
+      setPhase({
+        kind: "ready",
+        email: me.email,
+        label: identityLabel(me.email, me.displayName),
+      });
     } catch (err) {
       setPhase({
         kind: "error",
@@ -130,14 +216,132 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
     }
   };
 
+  const finishJoin = async () => {
+    if (phase.kind !== "join") return;
+    const name = joinName.trim();
+    if (!name) {
+      setJoinError("Enter a display name");
+      return;
+    }
+    setJoinBusy(true);
+    setJoinError(null);
+    setPhase({ kind: "loading", message: "Joining map…" });
+    try {
+      setGuestDisplayName(name);
+      const joined = await joinShareLink(phase.token, name, phase.mapId);
+      if (joined.mapId !== phase.mapId) {
+        throw new Error(
+          "Joined a different galaxy than this invite. Ask the host for a fresh link.",
+        );
+      }
+      setCloudUserEmail(joined.identity);
+      useCampaignStore.getState().setCloudUserEmail(joined.identity);
+
+      // Load accessible maps with the invited galaxy selected.
+      try {
+        await hydrateMapsFromCloud({ preferMapId: joined.mapId });
+      } catch {
+        // Guest may only see the shared map; focus still works.
+      }
+      await focusCloudMap(joined.mapId);
+      // Persist display name into the campaign so every device sees it.
+      const play = useCampaignStore.getState().campaign.play;
+      const order = [
+        ...(play?.playerOrder ?? []),
+        joined.identity,
+      ];
+      useCampaignStore.getState().syncPlayerRoster({
+        playerOrder: order,
+        displayNames: { [joined.identity]: name },
+      });
+      clearJoinParam();
+      setPhase({
+        kind: "ready",
+        email: joined.identity,
+        label: identityLabel(joined.identity, joined.displayName ?? name),
+      });
+    } catch (err) {
+      setJoinBusy(false);
+      setPhase({
+        kind: "join",
+        token: phase.token,
+        mapId: phase.mapId,
+        mapName: phase.mapName,
+        role: phase.role,
+      });
+      setJoinError(
+        err instanceof Error ? err.message : "Failed to join invite",
+      );
+    }
+  };
+
   if (phase.kind === "ready") {
     return (
       <>
         <div className="pointer-events-none fixed bottom-2 right-3 z-[60] text-[9px] font-display uppercase tracking-wider text-muted/80">
-          {phase.email}
+          {phase.label}
         </div>
         {children}
       </>
+    );
+  }
+
+  if (phase.kind === "join") {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void p-6">
+        <div className="hud-panel w-full max-w-md p-5 space-y-4 shadow-xl">
+          <h1 className="font-display text-sm text-cyan uppercase tracking-[0.16em]">
+            Join multiplayer map
+          </h1>
+          <p className="text-xs text-muted leading-relaxed">
+            You&apos;ve been invited to{" "}
+            <span className="text-star">{phase.mapName}</span> as{" "}
+            <span className="text-cyan">{phase.role}</span>. Pick a name for
+            turn seats (stored only in this browser).
+          </p>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-display uppercase tracking-wider text-muted">
+              Display name
+            </span>
+            <input
+              className="hud-input w-full"
+              value={joinName}
+              onChange={(e) => setJoinName(e.target.value)}
+              placeholder="e.g. Alex"
+              maxLength={48}
+              disabled={joinBusy}
+              autoFocus
+            />
+          </label>
+          {joinError && (
+            <p className="text-[11px] text-crimson">{joinError}</p>
+          )}
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              className="hud-btn w-full hud-btn-active"
+              disabled={joinBusy || !joinName.trim()}
+              onClick={() => void finishJoin()}
+            >
+              Join map
+            </button>
+            <button
+              type="button"
+              className="hud-btn w-full"
+              disabled={joinBusy}
+              onClick={() => {
+                clearJoinParam();
+                window.location.reload();
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          <p className="text-[10px] text-muted">
+            Guest id: {guestIdentityEmail().slice(0, 18)}…
+          </p>
+        </div>
+      </div>
     );
   }
 
@@ -197,7 +401,11 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
                 type="button"
                 className="hud-btn w-full"
                 onClick={() =>
-                  setPhase({ kind: "ready", email: "local@dev (offline)" })
+                  setPhase({
+                    kind: "ready",
+                    email: "local@dev (offline)",
+                    label: "local@dev (offline)",
+                  })
                 }
               >
                 Continue with local maps only

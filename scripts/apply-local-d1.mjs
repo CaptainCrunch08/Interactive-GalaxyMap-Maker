@@ -12,7 +12,11 @@ const dir = path.join(
   "d1",
   "miniflare-D1DatabaseObject",
 );
-const sql = fs.readFileSync(path.join(root, "migrations", "0001_maps.sql"), "utf8");
+const migrationsDir = path.join(root, "migrations");
+const migrationFiles = fs
+  .readdirSync(migrationsDir)
+  .filter((name) => name.endsWith(".sql"))
+  .sort();
 
 if (!fs.existsSync(dir)) {
   console.error("No local D1 state at", dir);
@@ -27,7 +31,20 @@ for (const name of fs.readdirSync(dir)) {
   if (!fs.statSync(full).isFile()) continue;
   try {
     const db = new DatabaseSync(full);
-    db.exec(sql);
+    for (const file of migrationFiles) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+      try {
+        db.exec(sql);
+      } catch (err) {
+        // Idempotent apply: duplicate columns/tables are fine on older local DBs.
+        const msg = err instanceof Error ? err.message : String(err);
+        if (
+          !/duplicate column|already exists|UNIQUE constraint/i.test(msg)
+        ) {
+          throw err;
+        }
+      }
+    }
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all();

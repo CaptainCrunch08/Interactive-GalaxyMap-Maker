@@ -473,6 +473,15 @@ const campaignPlaySchema = z.object({
     .record(z.string(), z.number())
     .optional()
     .default({}),
+  playerEmailsByFactionId: z
+    .record(z.string(), z.string())
+    .optional()
+    .default({}),
+  playerOrder: z.array(z.string()).optional().default([]),
+  playerDisplayNamesById: z
+    .record(z.string(), z.string())
+    .optional()
+    .default({}),
 });
 
 const campaignSchema = z.object({

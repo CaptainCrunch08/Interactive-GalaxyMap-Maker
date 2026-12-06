@@ -9,6 +9,7 @@ import {
   campaignTerritoryMode,
   type TerritoryMode,
 } from "../types/campaign";
+import { ShareMapPanel } from "./ShareMapPanel";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -31,6 +32,7 @@ export function GalaxyMapsSidebar() {
   const setTerritoryMode = useCampaignStore((s) => s.setTerritoryMode);
   const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
   const territoryMode = campaignTerritoryMode(campaign);
+  const mapRoles = useCampaignStore((s) => s.mapRoles);
   const [newGalaxyOpen, setNewGalaxyOpen] = useState(false);
   const [leaveAction, setLeaveAction] = useState<LeaveAction | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
@@ -118,6 +120,8 @@ export function GalaxyMapsSidebar() {
             const map = maps[id];
             if (!map) return null;
             const active = id === activeMapId;
+            const role = mapRoles[id] ?? "owner";
+            const canDelete = role === "owner" && mapOrder.length > 1;
             return (
               <div key={id} className="group flex items-center gap-0.5">
                 <button
@@ -132,8 +136,13 @@ export function GalaxyMapsSidebar() {
                     {map.name}
                     {active && isDirty ? " •" : ""}
                   </span>
+                  {role !== "owner" && (
+                    <span className="block text-[9px] uppercase tracking-wider text-muted truncate">
+                      Shared · {role}
+                    </span>
+                  )}
                 </button>
-                {mapOrder.length > 1 && (
+                {canDelete && (
                   <button
                     type="button"
                     className="shrink-0 opacity-0 group-hover:opacity-100 text-muted hover:text-crimson text-xs px-1.5"
@@ -150,7 +159,7 @@ export function GalaxyMapsSidebar() {
           })}
         </div>
 
-        <div className="p-3 border-t border-panel-border space-y-2">
+        <div className="p-3 border-t border-panel-border space-y-2 overflow-y-auto max-h-[55%]">
           <button
             type="button"
             className="hud-btn w-full"
@@ -211,7 +220,9 @@ export function GalaxyMapsSidebar() {
             className="hud-input"
             value={maps[activeMapId]?.name ?? ""}
             onChange={(e) => setCampaignName(e.target.value)}
+            disabled={(mapRoles[activeMapId] ?? "owner") === "viewer"}
           />
+          {activeMapId && <ShareMapPanel mapId={activeMapId} />}
         </div>
       </aside>
 
