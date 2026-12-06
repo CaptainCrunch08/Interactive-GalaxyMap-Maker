@@ -26,7 +26,7 @@ export function NewGalaxyDialog({
     "generated",
   );
   const [territoryMode, setTerritoryMode] =
-    useState<TerritoryMode>("soi");
+    useState<TerritoryMode>("voronoi_shaky");
 
   if (!open) return null;
 
@@ -35,7 +35,7 @@ export function NewGalaxyDialog({
     setStep("method");
     setSize("medium");
     setPendingKind("generated");
-    setTerritoryMode("soi");
+    setTerritoryMode("voronoi_shaky");
   };
 
   const goTerritory = (kind: "empty" | "generated") => {
@@ -160,29 +160,15 @@ export function NewGalaxyDialog({
               <button
                 type="button"
                 className={`hud-btn w-full text-left ${
-                  territoryMode === "soi" ? "hud-btn-active" : ""
+                  territoryMode === "voronoi_shaky" ? "hud-btn-active" : ""
                 }`}
-                onClick={() => setTerritoryMode("soi")}
+                onClick={() => setTerritoryMode("voronoi_shaky")}
               >
                 <span className="font-display uppercase tracking-wider text-[11px]">
-                  Spheres of influence
+                  Shaky sectors
                 </span>
                 <span className="block text-[10px] text-muted mt-0.5">
-                  Circles meeting at midpoints (as round as sectors get)
-                </span>
-              </button>
-              <button
-                type="button"
-                className={`hud-btn w-full text-left ${
-                  territoryMode === "voronoi" ? "hud-btn-active" : ""
-                }`}
-                onClick={() => setTerritoryMode("voronoi")}
-              >
-                <span className="font-display uppercase tracking-wider text-[11px]">
-                  Sector tiles
-                </span>
-                <span className="block text-[10px] text-muted mt-0.5">
-                  Clean Voronoi puzzle pieces from each star
+                  Voronoi tiles with organic wobble borders
                 </span>
               </button>
               <button
@@ -202,15 +188,29 @@ export function NewGalaxyDialog({
               <button
                 type="button"
                 className={`hud-btn w-full text-left ${
-                  territoryMode === "voronoi_shaky" ? "hud-btn-active" : ""
+                  territoryMode === "voronoi" ? "hud-btn-active" : ""
                 }`}
-                onClick={() => setTerritoryMode("voronoi_shaky")}
+                onClick={() => setTerritoryMode("voronoi")}
               >
                 <span className="font-display uppercase tracking-wider text-[11px]">
-                  Shaky sectors
+                  Sector tiles
                 </span>
                 <span className="block text-[10px] text-muted mt-0.5">
-                  Voronoi tiles with organic wobble borders
+                  Clean Voronoi puzzle pieces from each star
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`hud-btn w-full text-left ${
+                  territoryMode === "soi" ? "hud-btn-active" : ""
+                }`}
+                onClick={() => setTerritoryMode("soi")}
+              >
+                <span className="font-display uppercase tracking-wider text-[11px]">
+                  Spheres of influence
+                </span>
+                <span className="block text-[10px] text-muted mt-0.5">
+                  Circles meeting at midpoints (as round as sectors get)
                 </span>
               </button>
             </div>

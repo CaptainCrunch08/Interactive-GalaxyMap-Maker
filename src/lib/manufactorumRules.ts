@@ -51,15 +51,14 @@ export function manufactorumTerrainBlockReason(
 }
 
 /**
- * True when a manufactorum can produce. Ocean/lava hexes never operate;
- * other biomes are fine once the district exists.
+ * True when a manufactorum can produce. Existing manufactorums keep running
+ * regardless of biome (terrain only blocks new placement).
  */
 export function isManufactorumOperational(
-  planet: Planet,
+  _planet: Planet,
   district: { kind: string; tileIndex: number },
 ): boolean {
-  if (district.kind !== "manufactorum") return false;
-  return settlementTerrainBlockReason(planet, district.tileIndex) == null;
+  return district.kind === "manufactorum";
 }
 
 /**

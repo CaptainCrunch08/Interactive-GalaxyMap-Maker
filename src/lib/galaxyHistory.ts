@@ -62,28 +62,18 @@ function sortedContested(rec: Record<string, string[]>): string {
     .join("|");
 }
 
-function fleetKey(f: GalaxyHistoryFleet): string {
-  const loc =
-    f.location.kind === "orbit"
-      ? `orbit:${f.location.systemId}:${f.location.planetId}`
-      : `system:${f.location.systemId}`;
-  return `${f.id}:${f.factionId}:${loc}`;
-}
-
-/** Compare ownership + fleet poses (ignore id, timeSec, label). */
-function framesEqual(
+/** Compare faction area only (ignore fleets, id, timeSec, label). */
+function framesEqualTerritory(
   a: GalaxyHistoryFrame,
   b: GalaxyHistoryFrame,
 ): boolean {
   if (sortedEntries(a.systemOwners) !== sortedEntries(b.systemOwners)) {
     return false;
   }
-  if (sortedContested(a.contestedSystems) !== sortedContested(b.contestedSystems)) {
-    return false;
-  }
-  const af = [...a.fleets].map(fleetKey).sort().join(";");
-  const bf = [...b.fleets].map(fleetKey).sort().join(";");
-  return af === bf;
+  return (
+    sortedContested(a.contestedSystems) ===
+    sortedContested(b.contestedSystems)
+  );
 }
 
 /**
@@ -177,7 +167,10 @@ export function timelineSpan(
   return Math.max(max, 1);
 }
 
-/** Append a frame when ownership/fleets changed (or always if force). */
+/**
+ * Append a chronicle frame when faction area (system ownership) changes.
+ * Fleet moves alone do not record. Pass `force` for manual Capture moment.
+ */
 export function withHistoryCapture(
   campaign: Campaign,
   opts?: { force?: boolean; label?: string },
@@ -189,7 +182,7 @@ export function withHistoryCapture(
     label: opts?.label,
   });
   const last = existingFrames[existingFrames.length - 1];
-  if (!opts?.force && last && framesEqual(last, snap)) {
+  if (!opts?.force && last && framesEqualTerritory(last, snap)) {
     return {
       ...campaign,
       timeline: { frames: existingFrames, events },

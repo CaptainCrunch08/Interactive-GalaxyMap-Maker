@@ -164,7 +164,7 @@ const districtSchema = z.object({
   controllingFactionId: z.string().optional(),
   tileIndex: z.number().int().nonnegative(),
   dir: sphereDirSchema,
-  notes: z.string(),
+  notes: z.string().default(""),
 });
 
 const citySchema = z.object({
@@ -174,7 +174,7 @@ const citySchema = z.object({
   controllingFactionId: z.string().optional(),
   dir: sphereDirSchema,
   districts: z.array(districtSchema),
-  notes: z.string(),
+  notes: z.string().default(""),
 });
 
 const structureSchema = z.object({
@@ -207,7 +207,7 @@ const armySchema = z.object({
   factionId: z.string(),
   symbolId: z.string().optional(),
   dir: sphereDirSchema,
-  notes: z.string(),
+  notes: z.string().default(""),
   strengthPercent: z.number().min(0).max(100).optional().default(100),
 });
 
@@ -439,8 +439,8 @@ const planetSchema = z.object({
   linkedGateId: z.string().optional(),
   /** Fixed warp-gate station maze catalog id (0–11). */
   stationMazeId: z.number().int().min(0).max(11).optional(),
-  notes: z.string(),
-  battles: z.array(battleEntrySchema),
+  notes: z.string().default(""),
+  battles: z.array(battleEntrySchema).default([]),
   cities: z.array(citySchema).default([]),
   independentDistricts: z.array(districtSchema).optional().default([]),
   structures: z.array(structureSchema).default([]),
@@ -449,6 +449,7 @@ const planetSchema = z.object({
   tileTerrain: z.record(z.string(), z.string()).optional().default({}),
   armies: z.array(armySchema).default([]),
   famousBattleSites: z.array(famousBattleSiteSchema).optional().default([]),
+  /** Per-faction BP banks on this world — must survive save/load. */
   buildingPoints: z.record(z.string(), z.number()).optional().default({}),
 });
 
@@ -468,6 +469,10 @@ const campaignPlaySchema = z.object({
     .record(z.string(), z.number())
     .optional()
     .default({}),
+  incomePaidThroughRound: z
+    .record(z.string(), z.number())
+    .optional()
+    .default({}),
 });
 
 const campaignSchema = z.object({
@@ -484,6 +489,9 @@ const campaignSchema = z.object({
   timeline: campaignTimelineSchema.optional(),
   battleLog: z.array(campaignBattleLogEntrySchema).optional().default([]),
   mapSize: z.number().positive().optional(),
+  territoryMode: z
+    .enum(["soi", "metaball", "voronoi", "voronoi_soft", "voronoi_shaky"])
+    .optional(),
   play: campaignPlaySchema.optional(),
 });
 
@@ -525,6 +533,7 @@ export function parseCampaignJson(json: string): Campaign {
     },
     battleLog: ensureCampaignBattleLog(campaign),
     mapSize: campaign.mapSize,
+    territoryMode: campaign.territoryMode,
     play: (() => {
       const play = normalizeCampaignPlay(campaign.play);
       if (!play.active) return play;

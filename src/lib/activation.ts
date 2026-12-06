@@ -427,10 +427,18 @@ export function computeActivation(planet: Planet): ActivationSnapshot {
       }
     }
 
-    // Priority: supply stations first (unlocks logistics/AP topology feel), then id
+    // Priority: logistics first, then industry / ports / camps, then flavor.
+    const consumerPriority = (kind: District["kind"]): number => {
+      if (kind === "supply_station") return 0;
+      if (kind === "manufactorum") return 1;
+      if (kind === "docks") return 2;
+      if (kind === "camp") return 3;
+      if (kind === "bastion") return 4;
+      return 5;
+    };
     consumers.sort((a, b) => {
-      const pa = a.kind === "supply_station" ? 0 : 1;
-      const pb = b.kind === "supply_station" ? 0 : 1;
+      const pa = consumerPriority(a.kind);
+      const pb = consumerPriority(b.kind);
       if (pa !== pb) return pa - pb;
       return a.id.localeCompare(b.id);
     });

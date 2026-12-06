@@ -247,6 +247,7 @@ export function createDemoCampaign(): Campaign {
     fleets,
     characters: [],
     mapSize: GALAXY_SIZE,
+    territoryMode: "voronoi_shaky",
   };
 
   // Frame 0 — opening dispositions (Cadia contested, host at the Eye)
@@ -351,5 +352,6 @@ export function createEmptyCampaign(): Campaign {
     timeline: { frames: [], events: [] },
     battleLog: [],
     mapSize: GALAXY_SIZE,
+    territoryMode: "voronoi_shaky",
   };
 }

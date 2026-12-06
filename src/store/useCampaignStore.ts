@@ -77,7 +77,11 @@ import {
   withSymbolAssigned,
   withSymbolUnassigned,
 } from "../lib/factionSymbols";
-import { areFederated, eligibleParentFactions } from "../lib/federation";
+import {
+  areFederated,
+  eligibleParentFactions,
+  federationMemberIds,
+} from "../lib/federation";
 import type {
   Army,
   ArmySymbol,
@@ -186,7 +190,7 @@ import {
 import { createDebouncedPersistStorage } from "../lib/debouncedStorage";
 
 import {
-  applyFederationTurnIncome,
+  grantFederationTurnIncome,
   BASTION_BP_COST,
   canBuildBastion,
   canBuildDomedHabitat,
@@ -239,7 +243,6 @@ import {
   FLEET_LANDING_LIMIT,
   playMoveBlockReason,
   sanitizePlayFederationTurn,
-  turnLabel,
   withArmyActionsExhausted,
   withFleetBattled,
   withFleetLandingUsed,
@@ -4146,6 +4149,7 @@ export const useCampaignStore = create<CampaignState>()(
           planet,
           aimTile,
           army.factionId,
+          state.campaign.factions,
         );
         const dir = dirForTileIndex(tileIndex);
         const play = normalizeCampaignPlay(state.campaign.play);
@@ -6628,9 +6632,15 @@ export const useCampaignStore = create<CampaignState>()(
           return false;
         }
         const activeFactionId = turnOrder[0]!;
-        const faction = campaign.factions.find((f) => f.id === activeFactionId);
-        const label = turnLabel(1, faction?.name ?? "Faction");
         set((s) => {
+          // If planets already hold BP for this federation (e.g. End campaign →
+          // Start again), do not re-pay round-1 income on top of the bank.
+          const members = new Set(
+            federationMemberIds(s.campaign.factions, activeFactionId),
+          );
+          const alreadyBanked = s.campaign.planets.some((p) =>
+            [...members].some((id) => getBuildingPoints(p, id) > 0),
+          );
           const withPlayState = withPlay(s.campaign, {
             active: true,
             round: 1,
@@ -6642,16 +6652,15 @@ export const useCampaignStore = create<CampaignState>()(
             movedArmyIds: [],
             armyMovementUsed: {},
             armyCampEnteredRound: {},
+            incomePaidThroughRound: alreadyBanked
+              ? { [activeFactionId]: 1 }
+              : {},
           });
-          const withIncome = applyFederationTurnIncome(
-            withPlayState,
-            activeFactionId,
-          );
+          const withIncome = alreadyBanked
+            ? withPlayState
+            : grantFederationTurnIncome(withPlayState, activeFactionId);
           return {
-            ...withCampaign(
-              s,
-              withHistoryCapture(withIncome, { force: true, label }),
-            ),
+            ...withCampaign(s, withHistoryCapture(withIncome)),
             fleetMoveModeId: null,
             placingArmyId: null,
             orbitLandingArmyId: null,
@@ -6676,6 +6685,7 @@ export const useCampaignStore = create<CampaignState>()(
               movedArmyIds: [],
               armyMovementUsed: {},
               armyCampEnteredRound: {},
+              incomePaidThroughRound: {},
             }),
           ),
           fleetMoveModeId: null,
@@ -6692,14 +6702,6 @@ export const useCampaignStore = create<CampaignState>()(
         if (!play.active || play.turnOrder.length === 0) return;
 
         const currentId = play.activeFactionId;
-        const currentFaction = state.campaign.factions.find(
-          (f) => f.id === currentId,
-        );
-        const completedLabel = turnLabel(
-          play.round,
-          currentFaction?.name ?? "Faction",
-        );
-
         const idx = currentId
           ? play.turnOrder.indexOf(currentId)
           : -1;
@@ -6725,20 +6727,14 @@ export const useCampaignStore = create<CampaignState>()(
           const healed = applyWarCampHeals(campaign);
           campaign = healed.campaign;
           if (nextFactionId) {
-            campaign = applyFederationTurnIncome(campaign, nextFactionId);
+            campaign = grantFederationTurnIncome(campaign, nextFactionId);
           }
           const healHint =
             healed.healedIds.length > 0
               ? `${healed.healedIds.length} detachment${healed.healedIds.length === 1 ? "" : "s"} restored at War Camp`
               : null;
           return {
-            ...withCampaign(
-              s,
-              withHistoryCapture(campaign, {
-                force: true,
-                label: completedLabel,
-              }),
-            ),
+            ...withCampaign(s, withHistoryCapture(campaign)),
             fleetMoveModeId: null,
             placingArmyId: null,
             playBuildMode: null,

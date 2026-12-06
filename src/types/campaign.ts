@@ -692,6 +692,11 @@ export interface CampaignPlay {
    * Heals to 100% once a later round begins while still stationary there.
    */
   armyCampEnteredRound?: Record<string, number>;
+  /**
+   * Banner faction id → highest Play round for which turn income was already
+   * granted. Prevents double BP payouts for the same round.
+   */
+  incomePaidThroughRound?: Record<string, number>;
 }
 
 export interface Campaign {
@@ -731,7 +736,8 @@ export interface Campaign {
   mapSize?: number;
   /**
    * How faction territory is drawn on the galaxy map.
-   * Missing / `metaball` → spheres of influence (legacy alias).
+   * Missing → shaky Voronoi sectors (product default).
+   * `metaball` → spheres of influence (legacy alias).
    * `soi` → circular SOIs meeting at midpoints.
    * `voronoi` → star-driven sector tiles (shared geometric edges).
    * `voronoi_soft` → smooth inset sectors with empty gaps; same-claim merges.
@@ -927,19 +933,21 @@ export function campaignMapSize(campaign: { mapSize?: number }): number {
   return GALAXY_SIZE;
 }
 
-/** Territory draw mode (defaults to spheres of influence for older saves). */
+/** Territory draw mode (defaults to shaky Voronoi sectors). */
 export function campaignTerritoryMode(campaign: {
   territoryMode?: TerritoryMode;
 }): TerritoryMode {
   if (
     campaign.territoryMode === "voronoi" ||
     campaign.territoryMode === "voronoi_soft" ||
-    campaign.territoryMode === "voronoi_shaky"
+    campaign.territoryMode === "voronoi_shaky" ||
+    campaign.territoryMode === "soi"
   ) {
     return campaign.territoryMode;
   }
   // `metaball` kept as a legacy alias for SOI.
-  return "soi";
+  if (campaign.territoryMode === "metaball") return "soi";
+  return "voronoi_shaky";
 }
 
 /** Default inactive play state (free Edit). */
@@ -955,6 +963,7 @@ export function inactivePlayState(): CampaignPlay {
     movedArmyIds: [],
     armyMovementUsed: {},
     armyCampEnteredRound: {},
+    incomePaidThroughRound: {},
   };
 }
 
@@ -998,6 +1007,17 @@ export function normalizeCampaignPlay(
       }
     }
   }
+  const incomePaidThroughRound: Record<string, number> = {};
+  if (
+    play.incomePaidThroughRound &&
+    typeof play.incomePaidThroughRound === "object"
+  ) {
+    for (const [id, n] of Object.entries(play.incomePaidThroughRound)) {
+      if (typeof n === "number" && Number.isFinite(n) && n >= 1) {
+        incomePaidThroughRound[id] = Math.floor(n);
+      }
+    }
+  }
   // Legacy binary "already moved" → full spend for that fleet.
   if (Array.isArray(play.movedFleetIds)) {
     for (const id of play.movedFleetIds) {
@@ -1027,5 +1047,6 @@ export function normalizeCampaignPlay(
       : [],
     armyMovementUsed,
     armyCampEnteredRound,
+    incomePaidThroughRound,
   };
 }

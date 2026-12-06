@@ -438,7 +438,7 @@ export function generateGalaxyCampaign(
     battleLog: [],
     mapSize,
     hyperlanes: buildHyperlanes(systems),
-    ...(territoryMode ? { territoryMode } : {}),
+    territoryMode: territoryMode ?? "voronoi_shaky",
   };
 }
 

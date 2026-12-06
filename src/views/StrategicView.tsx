@@ -36,7 +36,7 @@ import { StationMapView } from "./StationMapView";
 import { supportsStrategicSurface } from "../lib/planetClass";
 import { settlementTileSet } from "../lib/settlements";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
-import { planetFactionContribution } from "../lib/districtBuffs";
+import { planetControllerContribution } from "../lib/districtBuffs";
 
 export function StrategicView() {
   const campaign = useCampaignStore((s) => s.campaign);
@@ -175,7 +175,7 @@ export function StrategicView() {
     : undefined;
   const turnContribution =
     turnFactionId != null
-      ? planetFactionContribution(planet, turnFactionId)
+      ? planetControllerContribution(campaign, planet, turnFactionId)
       : null;
   const cities = planet.cities ?? [];
   const structures = planet.structures ?? [];

@@ -1,5 +1,5 @@
-import type { Planet, SphereDir } from "../types/campaign";
-import { structureOwnedBy } from "./buildingPoints";
+import type { Faction, Planet, SphereDir } from "../types/campaign";
+import { areFederated } from "./federation";
 import {
   buildHexSphere,
   hexTileDistance,
@@ -20,18 +20,29 @@ function planetSphere(): HexSphere {
   return buildHexSphere(SETTLEMENT_HEX_FREQUENCY);
 }
 
+function portOwnedByFaction(
+  ownerId: string | undefined | null,
+  factionId: string,
+  factions: Faction[],
+): boolean {
+  if (!ownerId) return false;
+  if (ownerId === factionId) return true;
+  return factions.length > 0 && areFederated(factions, ownerId, factionId);
+}
+
 /** Controlled docks district or owned space_port structure tile. */
 export function isControlledSpacePortTile(
   planet: Planet,
   tileIndex: number,
   factionId: string,
+  factions: Faction[] = [],
 ): boolean {
   for (const city of planet.cities ?? []) {
     for (const d of city.districts) {
       if (
         d.kind === "docks" &&
-        d.controllingFactionId === factionId &&
-        d.tileIndex === tileIndex
+        d.tileIndex === tileIndex &&
+        portOwnedByFaction(d.controllingFactionId, factionId, factions)
       ) {
         return true;
       }
@@ -40,8 +51,8 @@ export function isControlledSpacePortTile(
   for (const d of planet.independentDistricts ?? []) {
     if (
       d.kind === "docks" &&
-      d.controllingFactionId === factionId &&
-      d.tileIndex === tileIndex
+      d.tileIndex === tileIndex &&
+      portOwnedByFaction(d.controllingFactionId, factionId, factions)
     ) {
       return true;
     }
@@ -49,8 +60,8 @@ export function isControlledSpacePortTile(
   return (planet.structures ?? []).some(
     (s) =>
       s.kind === "space_port" &&
-      structureOwnedBy(s, factionId) &&
-      s.tileIndex === tileIndex,
+      s.tileIndex === tileIndex &&
+      portOwnedByFaction(s.controllingFactionId, factionId, factions),
   );
 }
 
@@ -79,14 +90,32 @@ export function resolveLandingTile(
   planet: Planet,
   aimTileIndex: number,
   factionId: string,
+  factions: Faction[] = [],
 ): { tileIndex: number; exactPort: boolean } {
-  if (isControlledSpacePortTile(planet, aimTileIndex, factionId)) {
+  if (isControlledSpacePortTile(planet, aimTileIndex, factionId, factions)) {
     return { tileIndex: aimTileIndex, exactPort: true };
   }
 
   const sphere = planetSphere();
   const n = sphere.tiles.length;
   const aim = Math.max(0, Math.min(n - 1, Math.floor(aimTileIndex)));
+
+  // Near-miss on a tall/wide port mesh: aim one hex off still snaps to the port.
+  let nearestPort: number | null = null;
+  let nearestPortDist = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (!isControlledSpacePortTile(planet, i, factionId, factions)) continue;
+    const dist = hexTileDistance(sphere, aim, i);
+    if (!Number.isFinite(dist) || dist > 1) continue;
+    if (dist < nearestPortDist) {
+      nearestPortDist = dist;
+      nearestPort = i;
+    }
+  }
+  if (nearestPort != null) {
+    return { tileIndex: nearestPort, exactPort: true };
+  }
+
   const candidates: number[] = [];
   for (let i = 0; i < n; i++) {
     const dist = hexTileDistance(sphere, aim, i);

@@ -3,6 +3,7 @@ import { useCampaignStore } from "../../store/useCampaignStore";
 import {
   computePlanetsOverview,
   type PlanetOverviewCard,
+  type PlanetOverviewStats,
 } from "../../lib/planetsOverview";
 
 function PlanetGlyph({ color }: { color: string }) {
@@ -37,10 +38,99 @@ function matchesQuery(card: PlanetOverviewCard, q: string): boolean {
     card.controlLabel,
     card.classification,
     card.description,
+    card.stats.focusLabel ?? "",
   ]
     .join(" ")
     .toLowerCase();
   return hay.includes(q);
+}
+
+function StatCell({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
+  return (
+    <div className="min-w-0" title={hint}>
+      <p className="text-[9px] font-display uppercase tracking-[0.14em] text-muted">
+        {label}
+      </p>
+      <p className="mt-0.5 font-display text-[11px] tabular-nums text-star truncate">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function PlanetStatsStrip({ stats }: { stats: PlanetOverviewStats }) {
+  const bpValue =
+    stats.bpIncome > 0
+      ? `${stats.bpBank} · +${stats.bpIncome}/t`
+      : `${stats.bpBank}`;
+  const apValue = `${stats.apUsed}/${stats.apPool}`;
+  const chips: string[] = [];
+  if (stats.manufactorums > 0) {
+    chips.push(
+      `${stats.manufactorums} manufactorum${stats.manufactorums === 1 ? "" : "s"}`,
+    );
+  }
+  if (stats.docks > 0) {
+    chips.push(`${stats.docks} port${stats.docks === 1 ? "" : "s"}`);
+  }
+  if (stats.camps > 0) {
+    chips.push(`${stats.camps} camp${stats.camps === 1 ? "" : "s"}`);
+  }
+
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2">
+        <StatCell
+          label="BP"
+          value={bpValue}
+          hint={
+            stats.focusLabel
+              ? `Building points for ${stats.focusLabel}`
+              : "Building points on this world"
+          }
+        />
+        <StatCell
+          label="AP"
+          value={apValue}
+          hint={
+            stats.focusLabel
+              ? `Activation used / pool for ${stats.focusLabel}`
+              : "Activation used / pool"
+          }
+        />
+        <StatCell
+          label="DET"
+          value={String(stats.detachments)}
+          hint="Detachments on the surface"
+        />
+        <StatCell
+          label="Orbit"
+          value={String(stats.fleetsInOrbit)}
+          hint="Fleets in orbit"
+        />
+      </div>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {chips.map((chip) => (
+            <span
+              key={chip}
+              className="text-[9px] px-1.5 py-0.5 rounded-sm bg-panel-border/25 text-muted font-display uppercase tracking-wider"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function PlanetCard({
@@ -89,6 +179,8 @@ function PlanetCard({
       <p className="mt-3 text-xs text-muted leading-relaxed line-clamp-3">
         {card.description}
       </p>
+
+      <PlanetStatsStrip stats={card.stats} />
 
       <div className="mt-4 flex items-end justify-between gap-3 border-t border-panel-border/50 pt-3">
         <span className="text-[10px] uppercase tracking-wider text-muted">

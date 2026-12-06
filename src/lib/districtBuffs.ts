@@ -1,5 +1,7 @@
 import type {
+  Campaign,
   District,
+  Faction,
   Planet,
   PlanetStructure,
 } from "../types/campaign";
@@ -20,12 +22,11 @@ import {
 import {
   MANUFACTORUM_BP_INCOME,
   ORE_MINE_BP_BONUS,
-  collectOwnedManufactorums,
-  incomeForFaction,
   manufactorumIncomeBreakdown,
   oreMineLinkedToManufactorum,
   getBuildingPoints,
 } from "./buildingPoints";
+import { federationMemberIds } from "./federation";
 import { tilesAreHexAdjacent } from "./supplyNetwork";
 import { buildHexSphere, hexTileDistance } from "./hexSphere";
 import { SETTLEMENT_HEX_FREQUENCY } from "./settlements";
@@ -265,10 +266,16 @@ export type PlanetFactionContribution = {
 export function planetFactionContribution(
   planet: Planet,
   factionId: string,
+  /** When set, include every federation member under this banner. */
+  factions?: Faction[],
 ): PlanetFactionContribution {
+  const memberIds = factions
+    ? federationMemberIds(factions, factionId)
+    : [factionId];
+  const owned = new Set(memberIds.length > 0 ? memberIds : [factionId]);
   const snap = computeActivation(planet);
   const ownedCities = (planet.cities ?? []).filter(
-    (c) => c.controllingFactionId === factionId,
+    (c) => c.controllingFactionId != null && owned.has(c.controllingFactionId),
   );
 
   let apGenerated = 0;
@@ -292,14 +299,27 @@ export function planetFactionContribution(
     }
   }
 
-  const income = manufactorumIncomeBreakdown(planet, factionId);
+  let bpBank = 0;
+  let bpIncome = 0;
+  let manufactorums = 0;
+  let oreBoost = 0;
+  for (const id of owned) {
+    bpBank += getBuildingPoints(planet, id);
+    const income = manufactorumIncomeBreakdown(planet, id);
+    bpIncome += income.total;
+    manufactorums += income.manufactorums;
+    oreBoost += income.oreMinesLinked;
+  }
+
   let camps = 0;
   let docks = 0;
   let bastions = 0;
   let generators = 0;
   for (const city of planet.cities ?? []) {
     for (const d of city.districts) {
-      if (d.controllingFactionId !== factionId) continue;
+      if (!d.controllingFactionId || !owned.has(d.controllingFactionId)) {
+        continue;
+      }
       if (isApGenerator(d.kind) && generatorApContribution(planet, city.id, d) > 0) {
         generators += 1;
       }
@@ -310,7 +330,10 @@ export function planetFactionContribution(
     }
   }
   if ((planet.structures ?? []).some(
-    (s) => s.kind === "space_port" && s.controllingFactionId === factionId,
+    (s) =>
+      s.kind === "space_port" &&
+      s.controllingFactionId != null &&
+      owned.has(s.controllingFactionId),
   )) {
     docks += 1;
   }
@@ -320,14 +343,27 @@ export function planetFactionContribution(
     apGenerated,
     apUsed,
     apPool,
-    bpBank: getBuildingPoints(planet, factionId),
-    bpIncome: incomeForFaction(planet, factionId),
-    manufactorums: collectOwnedManufactorums(planet, factionId).length,
-    oreBoost: income.oreMinesLinked,
+    bpBank,
+    bpIncome,
+    manufactorums,
+    oreBoost,
     camps,
     docks,
     bastions,
     generators,
   };
+}
+
+/** Yield HUD: active federation's contribution on this world. */
+export function planetControllerContribution(
+  campaign: Campaign,
+  planet: Planet,
+  controllerFactionId: string,
+): PlanetFactionContribution {
+  return planetFactionContribution(
+    planet,
+    controllerFactionId,
+    campaign.factions,
+  );
 }
 

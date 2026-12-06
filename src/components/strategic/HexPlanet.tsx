@@ -1071,6 +1071,39 @@ function settlementRootFromHit(obj: THREE.Object3D): THREE.Object3D | null {
   return null;
 }
 
+/** Resolve the authoritative hex for a settlement/structure marker root. */
+function tileIndexForSettlementRoot(
+  root: THREE.Object3D,
+  cities: City[],
+  structures: PlanetStructure[],
+  independentDistricts: District[],
+): number | null {
+  const kind = root.userData?.kind;
+  if (kind === "structure") {
+    const id = root.userData.structureId as string | undefined;
+    if (!id) return null;
+    const structure = structures.find((s) => s.id === id);
+    return structure != null ? structure.tileIndex : null;
+  }
+  if (kind === "district") {
+    const id = root.userData.districtId as string | undefined;
+    if (!id) return null;
+    for (const city of cities) {
+      const district = (city.districts ?? []).find((d) => d.id === id);
+      if (district) return district.tileIndex;
+    }
+    const indie = independentDistricts.find((d) => d.id === id);
+    return indie != null ? indie.tileIndex : null;
+  }
+  if (kind === "city") {
+    const id = root.userData.cityId as string | undefined;
+    if (!id) return null;
+    const city = cities.find((c) => c.id === id);
+    return city != null ? city.tileIndex : null;
+  }
+  return null;
+}
+
 function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -2028,6 +2061,22 @@ export function HexPlanet({
       const hits = raycaster.intersectObjects(pickables, true);
 
       if (placingRef.current) {
+        // Prefer the settlement/structure hex when the click hits a marker —
+        // angled rays through wide docks / tall ports otherwise miss the tile.
+        const buildingHit = hits.find((h) => settlementRootFromHit(h.object));
+        if (buildingHit) {
+          const root = settlementRootFromHit(buildingHit.object)!;
+          const featureTile = tileIndexForSettlementRoot(
+            root,
+            citiesRef.current,
+            structuresRef.current,
+            independentDistrictsRef.current,
+          );
+          if (featureTile != null) {
+            onPlaceArmyRef.current(dirFromTileIndex(featureTile));
+            return;
+          }
+        }
         const surfaceHit = hits.find((h) => h.object === surface);
         if (surfaceHit) {
           const tileIndex = nearestTileIndex(

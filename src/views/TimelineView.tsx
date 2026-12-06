@@ -145,10 +145,10 @@ export function TimelineView() {
             {frames.length === 0 ? (
               <div className="relative flex-1 min-h-0 flex items-center justify-center text-center px-6 text-muted text-sm">
                 <p>
-                  No chronicle frames yet. Change ownership or move fleets to
-                  auto-record, or press{" "}
-                  <strong className="text-cyan">Capture moment</strong> in
-                  Details.
+                  No chronicle frames yet. Faction area changes auto-record,
+                  or press{" "}
+                  <strong className="text-cyan">Capture moment</strong> /
+                  add an event in Details.
                 </p>
               </div>
             ) : (
@@ -335,8 +335,8 @@ export function TimelineView() {
 
           {frames.length === 0 && (
             <p className="text-[11px] text-muted">
-              History records as you claim systems and move fleets. Event markers
-              seek the timelapse to that moment.
+              History records when faction area changes. Capture moments and
+              event markers are added manually in Details.
             </p>
           )}
         </div>

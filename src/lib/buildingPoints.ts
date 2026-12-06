@@ -36,7 +36,7 @@ import {
 } from "./activation";
 import { armyTileIndex } from "./armyActions";
 import { activePlayerControlsFaction } from "./play";
-import { federationMemberIds } from "./federation";
+import { bannerFactionId, federationMemberIds } from "./federation";
 import { hiveSpireHabitatBlockReason } from "./planetClass";
 import {
   isManufactorumOperational,
@@ -851,6 +851,37 @@ export function applyFederationTurnIncome(
     next = applyTurnIncome(next, id);
   }
   return next;
+}
+
+/**
+ * Grant federation turn income at most once per banner per Play round.
+ * Uses {@link CampaignPlay.incomePaidThroughRound} so Start / End turn cannot
+ * double-pay for the same round.
+ */
+export function grantFederationTurnIncome(
+  campaign: Campaign,
+  controllerFactionId: string,
+): Campaign {
+  const play = normalizeCampaignPlay(campaign.play);
+  if (!play.active || !controllerFactionId) return campaign;
+  const bannerId =
+    bannerFactionId(campaign.factions, controllerFactionId) ??
+    controllerFactionId;
+  const paidThrough = play.incomePaidThroughRound?.[bannerId] ?? 0;
+  if (paidThrough >= play.round) return campaign;
+
+  const withIncome = applyFederationTurnIncome(campaign, controllerFactionId);
+  const nextPlay = normalizeCampaignPlay(withIncome.play);
+  return {
+    ...withIncome,
+    play: {
+      ...nextPlay,
+      incomePaidThroughRound: {
+        ...(nextPlay.incomePaidThroughRound ?? {}),
+        [bannerId]: play.round,
+      },
+    },
+  };
 }
 
 export function canRecruitDetachment(

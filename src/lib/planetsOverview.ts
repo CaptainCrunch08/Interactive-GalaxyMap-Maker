@@ -1,13 +1,36 @@
 import type { Campaign, Planet, PlanetType } from "../types/campaign";
 import { planetTypeDisplayLabel } from "../types/campaign";
 import { armyStrength } from "./battleResolve";
+import { planetFactionContribution } from "./districtBuffs";
+import { federationMemberIds } from "./federation";
+import { isActiveFleet } from "./fleets";
 import {
   getPlanetOwnership,
   planetOwnershipLabel,
+  type PlanetOwnership,
   withLivePlanetOwner,
 } from "./territory";
 
 export type PlanetControlKind = "faction" | "contested" | "unclaimed";
+
+/** Economy / garrison snapshot shown on Galactic Overview planet cards. */
+export type PlanetOverviewStats = {
+  bpBank: number;
+  bpIncome: number;
+  apUsed: number;
+  apPool: number;
+  detachments: number;
+  manufactorums: number;
+  camps: number;
+  docks: number;
+  /** Fleets currently in orbit of this world. */
+  fleetsInOrbit: number;
+  /**
+   * Whose BP/AP these are (owner / active federation), or null when the
+   * world has no stake to attribute.
+   */
+  focusLabel: string | null;
+};
 
 export type PlanetOverviewCard = {
   planetId: string;
@@ -25,6 +48,7 @@ export type PlanetOverviewCard = {
   controlLabel: string;
   /** Accent for border / faction badge (faction color or neutral). */
   accent: string;
+  stats: PlanetOverviewStats;
 };
 
 const NEUTRAL = "#8a96a4";
@@ -145,6 +169,95 @@ function truncate(text: string, max = 160): string {
   return `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
+/**
+ * Economy focus is always the planet's controller (federation), so BP on the
+ * card matches what is banked under those faction ids in the save — not the
+ * active turn player's empty yield on foreign worlds.
+ */
+function focusFactionIds(
+  campaign: Campaign,
+  ownership: PlanetOwnership,
+): { ids: string[]; label: string | null } {
+  if (ownership.status === "owned") {
+    return {
+      ids: federationMemberIds(campaign.factions, ownership.factions[0].id),
+      label: ownership.factions[0].name,
+    };
+  }
+  if (ownership.status === "contested") {
+    const ids = new Set<string>();
+    for (const f of ownership.factions) {
+      for (const id of federationMemberIds(campaign.factions, f.id)) {
+        ids.add(id);
+      }
+    }
+    return { ids: [...ids], label: "Contested" };
+  }
+  return { ids: [], label: null };
+}
+
+export function computePlanetOverviewStats(
+  campaign: Campaign,
+  planet: Planet,
+  ownership: PlanetOwnership,
+): PlanetOverviewStats {
+  const { ids, label } = focusFactionIds(campaign, ownership);
+
+  let bpBank = 0;
+  let bpIncome = 0;
+  let apUsed = 0;
+  let apPool = 0;
+  let manufactorums = 0;
+  let camps = 0;
+  let docks = 0;
+
+  for (const id of ids) {
+    const c = planetFactionContribution(planet, id);
+    bpBank += c.bpBank;
+    bpIncome += c.bpIncome;
+    apUsed += c.apUsed;
+    apPool += c.apPool;
+    manufactorums += c.manufactorums;
+    camps += c.camps;
+    docks += c.docks;
+  }
+
+  // Include any leftover BP still parked under other faction ids (e.g. after
+  // a claim flipped ownership but the bank was never transferred).
+  let bpAll = 0;
+  for (const v of Object.values(planet.buildingPoints ?? {})) {
+    if (typeof v === "number" && v > 0) bpAll += Math.floor(v);
+  }
+  if (ids.length === 0) {
+    bpBank = bpAll;
+  } else if (bpAll > bpBank) {
+    // Controllers' bank is primary; stranded BP still counts on the card.
+    bpBank = bpAll;
+  }
+
+  // Garrison / orbit are always planet-wide so enemy strength stays visible.
+  const detachments = (planet.armies ?? []).length;
+  const fleetsInOrbit = (campaign.fleets ?? []).filter(
+    (f) =>
+      isActiveFleet(f) &&
+      f.location.kind === "orbit" &&
+      f.location.planetId === planet.id,
+  ).length;
+
+  return {
+    bpBank,
+    bpIncome,
+    apUsed,
+    apPool,
+    detachments,
+    manufactorums,
+    camps,
+    docks,
+    fleetsInOrbit,
+    focusLabel: label,
+  };
+}
+
 export function buildPlanetOverviewCard(
   campaign: Campaign,
   planet: Planet,
@@ -191,6 +304,7 @@ export function buildPlanetOverviewCard(
     controlKind,
     controlLabel,
     accent,
+    stats: computePlanetOverviewStats(campaign, live, ownership),
   };
 }
 
