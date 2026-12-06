@@ -132,7 +132,29 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
         }
 
         setPhase({ kind: "loading", message: "Checking session…" });
-        const me = await fetchMe();
+        let me: {
+          email: string;
+          id?: string;
+          displayName?: string | null;
+        } | null = null;
+        try {
+          me = await fetchMe();
+        } catch (authErr) {
+          // Workers SPA-only deploys return HTML for /api — keep local maps usable.
+          if (
+            authErr instanceof CloudApiError &&
+            authErr.code === "api_unavailable"
+          ) {
+            console.warn("[cloud] API not deployed; local maps only", authErr);
+            setPhase({
+              kind: "ready",
+              email: "local@offline",
+              label: "Local (cloud API offline)",
+            });
+            return;
+          }
+          throw authErr;
+        }
         if (cancelled) return;
         setCloudUserEmail(me.email);
         useCampaignStore.getState().setCloudUserEmail(me.email);

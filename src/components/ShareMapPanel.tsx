@@ -77,24 +77,31 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
   const refresh = useCallback(async () => {
     try {
       const data = await listMapMembers(mapId);
-      setOwnerEmail(data.ownerEmail);
-      setMembers(data.members);
+      const nextMembers = Array.isArray(data.members) ? data.members : [];
+      setOwnerEmail(
+        typeof data.ownerEmail === "string" ? data.ownerEmail : "",
+      );
+      setMembers(nextMembers);
       if (role === "owner") {
-        const linkData = await getShareLink(mapId);
-        setShareLink(linkData.link);
-        if (linkData.link) setLinkRole(linkData.link.role);
+        try {
+          const linkData = await getShareLink(mapId);
+          setShareLink(linkData.link ?? null);
+          if (linkData.link) setLinkRole(linkData.link.role);
+        } catch {
+          // Share-link API may be unavailable; roster still useful.
+        }
       }
 
       const order = [
-        data.ownerEmail,
-        ...data.members.map((m) => m.email),
+        typeof data.ownerEmail === "string" ? data.ownerEmail : "",
+        ...nextMembers.map((m) => m.email),
       ].filter(Boolean);
       const names: Record<string, string> = {};
       if (data.ownerEmail === cloudUserEmail) {
         const self = getGuestDisplayName();
         if (self) names[data.ownerEmail] = self;
       }
-      for (const m of data.members) {
+      for (const m of nextMembers) {
         if (m.displayName?.trim()) names[m.email] = m.displayName.trim();
         if (m.email === cloudUserEmail) {
           const self = getGuestDisplayName();
@@ -155,7 +162,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
   }, [ownerEmail, members, labelFor]);
 
   const editors = roster.filter((p) => p.role !== "viewer");
-  const heads = rootFactions(campaign.factions);
+  const heads = rootFactions(campaign.factions ?? []);
 
   const factionsByPlayer = useMemo(() => {
     const map = new Map<string, string[]>();

@@ -6743,6 +6743,15 @@ export const useCampaignStore = create<CampaignState>()(
             if (!key) continue;
             if (trimmed) names[key] = trimmed;
           }
+          const prevOrder = play.playerOrder ?? [];
+          const prevNames = play.playerDisplayNamesById ?? {};
+          const orderSame =
+            prevOrder.length === order.length &&
+            prevOrder.every((id, i) => id === order[i]);
+          const namesSame =
+            Object.keys(names).length === Object.keys(prevNames).length &&
+            Object.entries(names).every(([k, v]) => prevNames[k] === v);
+          if (orderSame && namesSame) return s;
           return withCampaign(
             s,
             withPlay(s.campaign, {

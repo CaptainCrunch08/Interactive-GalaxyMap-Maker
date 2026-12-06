@@ -127,13 +127,31 @@ async function api<T>(
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
+  const contentType = res.headers.get("content-type") ?? "";
   let data: unknown = null;
   if (text) {
     try {
       data = JSON.parse(text);
     } catch {
-      data = { error: text };
+      data = null;
     }
+  }
+  // Workers SPA deploy can return index.html (200) for missing /api routes.
+  if (
+    data == null ||
+    (typeof data === "object" &&
+      data !== null &&
+      !contentType.includes("application/json") &&
+      (text.trimStart().startsWith("<!doctype") ||
+        text.trimStart().startsWith("<html")))
+  ) {
+    throw new CloudApiError(
+      res.ok
+        ? "Cloud API unavailable (got a web page instead of JSON). Deploy Pages Functions or run pages:dev locally."
+        : `Request failed (${res.status})`,
+      res.ok ? 502 : res.status,
+      { code: "api_unavailable" },
+    );
   }
   if (!res.ok) {
     const obj =

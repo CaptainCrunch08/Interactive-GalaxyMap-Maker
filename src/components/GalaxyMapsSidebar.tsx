@@ -10,6 +10,7 @@ import {
   type TerritoryMode,
 } from "../types/campaign";
 import { ShareMapPanel } from "./ShareMapPanel";
+import { ViewErrorBoundary } from "./ViewErrorBoundary";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -222,7 +223,11 @@ export function GalaxyMapsSidebar() {
             onChange={(e) => setCampaignName(e.target.value)}
             disabled={(mapRoles[activeMapId] ?? "owner") === "viewer"}
           />
-          {activeMapId && <ShareMapPanel mapId={activeMapId} />}
+          {activeMapId && (
+            <ViewErrorBoundary label="Multiplayer panel">
+              <ShareMapPanel mapId={activeMapId} />
+            </ViewErrorBoundary>
+          )}
         </div>
       </aside>
 
