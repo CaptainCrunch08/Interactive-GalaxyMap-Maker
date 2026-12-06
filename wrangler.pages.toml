@@ -14,7 +14,7 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "galaxy-map-saves"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "93ba8c81-b4ba-497b-81b7-bcc69998f601"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
