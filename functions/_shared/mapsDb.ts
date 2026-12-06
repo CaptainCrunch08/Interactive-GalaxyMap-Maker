@@ -243,23 +243,39 @@ export async function listMapMembers(
   env: Env,
   mapId: string,
 ): Promise<MapMember[]> {
-  const res = await env.DB.prepare(
-    `SELECT email, role, created_at, display_name FROM map_members
-     WHERE map_id = ? ORDER BY created_at ASC`,
-  )
-    .bind(mapId)
-    .all<{
-      email: string;
-      role: string;
-      created_at: string;
-      display_name: string | null;
-    }>();
-  return (res.results ?? []).map((r) => ({
-    email: r.email,
-    role: r.role === "viewer" ? "viewer" : "editor",
-    createdAt: r.created_at,
-    displayName: r.display_name,
-  }));
+  try {
+    const res = await env.DB.prepare(
+      `SELECT email, role, created_at, display_name FROM map_members
+       WHERE map_id = ? ORDER BY created_at ASC`,
+    )
+      .bind(mapId)
+      .all<{
+        email: string;
+        role: string;
+        created_at: string;
+        display_name: string | null;
+      }>();
+    return (res.results ?? []).map((r) => ({
+      email: r.email,
+      role: r.role === "viewer" ? "viewer" : "editor",
+      createdAt: r.created_at,
+      displayName: r.display_name,
+    }));
+  } catch {
+    // Pre-0003 local DBs may lack display_name.
+    const res = await env.DB.prepare(
+      `SELECT email, role, created_at FROM map_members
+       WHERE map_id = ? ORDER BY created_at ASC`,
+    )
+      .bind(mapId)
+      .all<{ email: string; role: string; created_at: string }>();
+    return (res.results ?? []).map((r) => ({
+      email: r.email,
+      role: r.role === "viewer" ? "viewer" : "editor",
+      createdAt: r.created_at,
+      displayName: null,
+    }));
+  }
 }
 
 export async function upsertMapMember(

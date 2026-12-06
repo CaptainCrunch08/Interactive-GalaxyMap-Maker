@@ -6731,23 +6731,25 @@ export const useCampaignStore = create<CampaignState>()(
       syncPlayerRoster: ({ playerOrder, displayNames }) =>
         set((s) => {
           const play = normalizeCampaignPlay(s.campaign.play);
+          const prevOrder = play.playerOrder ?? [];
           const order: string[] = [];
           for (const id of playerOrder) {
             const key = id.trim().toLowerCase();
             if (key && !order.includes(key)) order.push(key);
           }
-          const names = { ...(play.playerDisplayNamesById ?? {}) };
+          // Never wipe a known roster with an empty update (e.g. name-only save).
+          const nextOrder = order.length > 0 ? order : prevOrder;
+          const prevNames = play.playerDisplayNamesById ?? {};
+          const names = { ...prevNames };
           for (const [id, name] of Object.entries(displayNames)) {
             const key = id.trim().toLowerCase();
             const trimmed = name.trim().slice(0, 48);
             if (!key) continue;
             if (trimmed) names[key] = trimmed;
           }
-          const prevOrder = play.playerOrder ?? [];
-          const prevNames = play.playerDisplayNamesById ?? {};
           const orderSame =
-            prevOrder.length === order.length &&
-            prevOrder.every((id, i) => id === order[i]);
+            prevOrder.length === nextOrder.length &&
+            prevOrder.every((id, i) => id === nextOrder[i]);
           const namesSame =
             Object.keys(names).length === Object.keys(prevNames).length &&
             Object.entries(names).every(([k, v]) => prevNames[k] === v);
@@ -6755,7 +6757,7 @@ export const useCampaignStore = create<CampaignState>()(
           return withCampaign(
             s,
             withPlay(s.campaign, {
-              playerOrder: order,
+              playerOrder: nextOrder,
               playerDisplayNamesById: names,
             }),
           );

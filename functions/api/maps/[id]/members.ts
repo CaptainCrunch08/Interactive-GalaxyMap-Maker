@@ -38,6 +38,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 type InviteBody = {
   email?: string;
   role?: "editor" | "viewer";
+  /** Update the caller's own display name (any member / owner). */
+  displayName?: string;
 };
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -49,13 +51,37 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
     const access = await getAccessibleMap(context.env, email, mapId);
     if (!access) return json({ error: "Not found" }, 404);
+
+    const body = await readJson<InviteBody>(context.request);
+    const selfName = body.displayName?.trim().slice(0, 48);
+
+    // Anyone with access can update their own display name without inviting.
+    if (selfName && !body.email) {
+      if (access.role !== "owner") {
+        await upsertMapMember(context.env, {
+          mapId,
+          email,
+          role: access.role === "viewer" ? "viewer" : "editor",
+          createdAt: new Date().toISOString(),
+          displayName: selfName,
+        });
+      }
+      const members = await listMapMembers(context.env, mapId);
+      return json({
+        ownerEmail: access.row.owner_email,
+        ownerDisplayName:
+          access.role === "owner" ? selfName : undefined,
+        members,
+        role: access.role,
+      });
+    }
+
     if (access.role !== "owner") {
       throw new ApiError("Only the owner can invite players", 403, {
         code: "owner_required",
       });
     }
 
-    const body = await readJson<InviteBody>(context.request);
     const inviteEmail = body.email?.trim().toLowerCase() ?? "";
     if (!inviteEmail.includes("@")) {
       return json({ error: "Valid email required" }, 400);
@@ -70,6 +96,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       email: inviteEmail,
       role,
       createdAt: now,
+      displayName: selfName || null,
     });
 
     const members = await listMapMembers(context.env, mapId);

@@ -127,7 +127,6 @@ async function api<T>(
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const contentType = res.headers.get("content-type") ?? "";
   let data: unknown = null;
   if (text) {
     try {
@@ -137,21 +136,22 @@ async function api<T>(
     }
   }
   // Workers SPA deploy can return index.html (200) for missing /api routes.
-  if (
-    data == null ||
-    (typeof data === "object" &&
-      data !== null &&
-      !contentType.includes("application/json") &&
-      (text.trimStart().startsWith("<!doctype") ||
-        text.trimStart().startsWith("<html")))
-  ) {
+  const looksLikeHtml =
+    text.trimStart().toLowerCase().startsWith("<!doctype") ||
+    text.trimStart().toLowerCase().startsWith("<html");
+  if (looksLikeHtml || (data == null && text.trim().length > 0 && !res.ok)) {
     throw new CloudApiError(
-      res.ok
+      looksLikeHtml
         ? "Cloud API unavailable (got a web page instead of JSON). Deploy Pages Functions or run pages:dev locally."
         : `Request failed (${res.status})`,
-      res.ok ? 502 : res.status,
+      looksLikeHtml && res.ok ? 502 : res.status || 502,
       { code: "api_unavailable" },
     );
+  }
+  if (data == null && text.trim().length > 0) {
+    throw new CloudApiError("Cloud API returned invalid JSON", 502, {
+      code: "api_unavailable",
+    });
   }
   if (!res.ok) {
     const obj =
@@ -264,6 +264,17 @@ export async function inviteMapMember(
   return api(`/api/maps/${encodeURIComponent(mapId)}/members`, {
     method: "POST",
     body: JSON.stringify({ email, role }),
+  });
+}
+
+/** Persist the caller's display name into map membership (and campaign via sync). */
+export async function updateMyDisplayName(
+  mapId: string,
+  displayName: string,
+): Promise<CloudMapMembersResponse> {
+  return api(`/api/maps/${encodeURIComponent(mapId)}/members`, {
+    method: "POST",
+    body: JSON.stringify({ displayName }),
   });
 }
 

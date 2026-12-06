@@ -6,6 +6,7 @@ import {
   inviteMapMember,
   listMapMembers,
   removeMapMember,
+  updateMyDisplayName,
   type CloudMapMember,
   type CloudShareLink,
   type MapRole,
@@ -144,22 +145,33 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const roster: RosterPlayer[] = useMemo(() => {
     const list: RosterPlayer[] = [];
-    if (ownerEmail) {
+    const ownerId = ownerEmail || (role === "owner" ? cloudUserEmail : null);
+    if (ownerId) {
       list.push({
-        id: ownerEmail,
-        label: labelFor(ownerEmail),
+        id: ownerId,
+        label: labelFor(ownerId),
         role: "owner",
       });
     }
     for (const m of members) {
+      if (ownerId && m.email === ownerId) continue;
       list.push({
         id: m.email,
         label: labelFor(m.email, m.displayName),
         role: m.role,
       });
     }
+    // Campaign roster fallback when the members API is down / empty.
+    for (const id of play.playerOrder ?? []) {
+      if (list.some((p) => p.id === id)) continue;
+      list.push({
+        id,
+        label: labelFor(id),
+        role: "editor",
+      });
+    }
     return list;
-  }, [ownerEmail, members, labelFor]);
+  }, [ownerEmail, members, labelFor, role, cloudUserEmail, play.playerOrder]);
 
   const editors = roster.filter((p) => p.role !== "viewer");
   const heads = rootFactions(campaign.factions ?? []);
@@ -302,15 +314,37 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             <button
               type="button"
               className="hud-btn text-[11px]"
-              disabled={!myName.trim() || !cloudUserEmail}
+              disabled={!myName.trim() || !cloudUserEmail || busy}
               onClick={() => {
                 const trimmed = myName.trim().slice(0, 48);
+                const self = cloudUserEmail;
+                if (!self) return;
+                setBusy(true);
+                setError(null);
                 setGuestDisplayName(trimmed);
+                const order =
+                  (play.playerOrder?.length ?? 0) > 0
+                    ? (play.playerOrder ?? [])
+                    : [self, ...members.map((m) => m.email)].filter(Boolean);
                 syncPlayerRoster({
-                  playerOrder: play.playerOrder ?? [],
-                  displayNames: { [cloudUserEmail]: trimmed },
+                  playerOrder: order,
+                  displayNames: { [self]: trimmed },
                 });
-                void refresh();
+                void (async () => {
+                  try {
+                    await updateMyDisplayName(mapId, trimmed);
+                    await flushCloudSavesNow();
+                    await refresh();
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not save display name",
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
               }}
             >
               Save
