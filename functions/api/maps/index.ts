@@ -44,21 +44,35 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const campaignJson = JSON.stringify(body.campaign ?? { version: 1, name });
 
     await putMapBlob(context.env, r2Key, campaignJson);
-    const meta = await insertMapMeta(context.env, {
-      id,
-      ownerEmail: email,
-      name,
-      r2Key,
-      updatedAt: now,
-      createdAt: now,
-    });
+    try {
+      const meta = await insertMapMeta(context.env, {
+        id,
+        ownerEmail: email,
+        name,
+        r2Key,
+        updatedAt: now,
+        createdAt: now,
+      });
 
-    const check = await getMapBlob(context.env, r2Key);
-    if (!check) {
-      return json({ error: "Failed to store map blob" }, 500);
+      const check = await getMapBlob(context.env, r2Key);
+      if (!check) {
+        return json({ error: "Failed to store map blob" }, 500);
+      }
+
+      return json(meta, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/UNIQUE|PRIMARY KEY/i.test(msg)) {
+        return json(
+          {
+            error: "A map with this id already exists",
+            code: "id_taken",
+          },
+          409,
+        );
+      }
+      throw err;
     }
-
-    return json(meta, 201);
   } catch (err) {
     return handleError(err);
   }

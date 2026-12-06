@@ -23,7 +23,7 @@ import {
   playerDisplayName,
 } from "../lib/play";
 import { rootFactions } from "../lib/federation";
-import { flushCloudSavesNow } from "../lib/cloudSync";
+import { ensureMapOnCloud, flushCloudSavesNow } from "../lib/cloudSync";
 
 function inviteUrl(token: string, mapId: string): string {
   const url = new URL(window.location.origin);
@@ -204,17 +204,33 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     setBusy(true);
     setError(null);
     try {
-      // Push the GM's current galaxy to the cloud before inviting.
+      // Local-only galaxies 404 on share-link until uploaded under this identity.
+      const cloudMapId = await ensureMapOnCloud(mapId);
       await flushCloudSavesNow();
-      // Always resolve against this panel's mapId — never reuse a token from
+      // Always resolve against the cloud map id — never reuse a token from
       // another galaxy the GM had open earlier.
-      let link = (await getShareLink(mapId)).link;
+      let link: CloudShareLink | null = null;
+      try {
+        link = (await getShareLink(cloudMapId)).link;
+      } catch (err) {
+        if (!(err instanceof CloudApiError) || err.status !== 404) throw err;
+      }
       if (!link || link.role !== linkRole) {
-        const data = await createShareLink(mapId, linkRole);
+        const data = await createShareLink(cloudMapId, linkRole);
         link = data.link;
       }
+      if (!link?.token) {
+        throw new Error("Server did not return an invite token");
+      }
       setShareLink(link);
-      await navigator.clipboard.writeText(inviteUrl(link.token, mapId));
+      const url = inviteUrl(link.token, cloudMapId);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        // Clipboard may be blocked; still show the URL for manual copy.
+        setError(`Copy blocked by the browser — select and copy:\n${url}`);
+        return;
+      }
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -230,7 +246,8 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     setBusy(true);
     setError(null);
     try {
-      const data = await createShareLink(mapId, linkRole);
+      const cloudMapId = await ensureMapOnCloud(mapId);
+      const data = await createShareLink(cloudMapId, linkRole);
       setShareLink(data.link);
     } catch (err) {
       setError(

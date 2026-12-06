@@ -106,7 +106,14 @@ export async function flushCloudSavesNow(): Promise<void> {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  await flushDirtyMaps();
+  // Allow an explicit flush even before subscribe wiring settles.
+  const wasEnabled = syncEnabled;
+  syncEnabled = true;
+  try {
+    await flushDirtyMaps();
+  } finally {
+    syncEnabled = wasEnabled || syncEnabled;
+  }
 }
 
 /** After joining a share link, ensure the map is loaded and focused. */
@@ -161,6 +168,73 @@ async function reloadMapFromCloud(mapId: string): Promise<void> {
   });
 }
 
+function remapLocalMapId(fromId: string, toId: string, campaign: Campaign) {
+  const s = useCampaignStore.getState();
+  const maps = { ...s.maps, [toId]: campaign };
+  delete maps[fromId];
+  const mapOrder = s.mapOrder.map((id) => (id === fromId ? toId : id));
+  if (!mapOrder.includes(toId)) mapOrder.unshift(toId);
+  lastSerialized.delete(fromId);
+  revisions.delete(fromId);
+  roles.delete(fromId);
+  ownerEmails.delete(fromId);
+  useCampaignStore.setState({
+    maps,
+    mapOrder,
+    activeMapId: s.activeMapId === fromId ? toId : s.activeMapId,
+    campaign: s.activeMapId === fromId ? campaign : s.campaign,
+    mapRoles: Object.fromEntries(roles),
+    isDirty: false,
+  });
+}
+
+/**
+ * Make sure a local map exists in the cloud under the current identity.
+ * Returns the cloud map id to use for share links (may be remapped if the
+ * local id is missing or owned by a different identity in D1).
+ */
+export async function ensureMapOnCloud(mapId: string): Promise<string> {
+  const state = useCampaignStore.getState();
+  const campaign =
+    state.activeMapId === mapId ? state.campaign : state.maps[mapId];
+  if (!campaign) {
+    throw new Error("No local galaxy loaded to share");
+  }
+  try {
+    const detail = await getCloudMap(mapId);
+    rememberMeta(detail);
+    lastSerialized.set(mapId, serializeCampaign(detail.campaign));
+    return mapId;
+  } catch (err) {
+    if (!(err instanceof CloudApiError) || err.status !== 404) throw err;
+  }
+
+  // 404 = missing OR owned by another identity. Never reuse the id (UNIQUE).
+  let newId = crypto.randomUUID();
+  let meta;
+  try {
+    meta = await createCloudMap({
+      id: newId,
+      name: campaign.name,
+      campaign,
+    });
+  } catch (err) {
+    // Extremely unlikely collision, or stale client posting a taken id.
+    if (!(err instanceof CloudApiError) || err.status !== 409) throw err;
+    newId = crypto.randomUUID();
+    meta = await createCloudMap({
+      id: newId,
+      name: campaign.name,
+      campaign,
+    });
+  }
+  rememberMeta(meta);
+  lastSerialized.set(newId, serializeCampaign(campaign));
+  remapLocalMapId(mapId, newId, campaign);
+  useCampaignStore.setState({ mapRoles: Object.fromEntries(roles) });
+  return newId;
+}
+
 async function flushDirtyMaps(): Promise<void> {
   if (!syncEnabled) return;
   const { maps, mapOrder, activeMapId, campaign } = useCampaignStore.getState();
@@ -187,6 +261,20 @@ async function flushDirtyMaps(): Promise<void> {
       lastSerialized.set(id, serialized);
       setSyncHint(null);
     } catch (err) {
+      if (err instanceof CloudApiError && err.status === 404) {
+        // Missing or other-owner id — publish under a fresh id.
+        const newId = crypto.randomUUID();
+        const meta = await createCloudMap({
+          id: newId,
+          name: c.name,
+          campaign: c,
+        });
+        rememberMeta(meta);
+        lastSerialized.set(newId, serialized);
+        remapLocalMapId(id, newId, c);
+        setSyncHint(null);
+        continue;
+      }
       if (err instanceof CloudApiError && err.status === 409) {
         setSyncHint("Map updated on another device — reloading…");
         await reloadMapFromCloud(id);
