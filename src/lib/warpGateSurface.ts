@@ -114,7 +114,7 @@ export function generateWarpGateSurface(
     "Mag-Seal Vault",
     "Gun Gallery",
     "Coolant Junction",
-    "Vox Hub",
+    "Comms Hub",
     "Bulkhead Shrine",
   ];
 

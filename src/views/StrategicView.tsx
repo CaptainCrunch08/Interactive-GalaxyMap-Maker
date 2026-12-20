@@ -279,23 +279,23 @@ export function StrategicView() {
     hint = selectedDistrictWarnings.join(" · ");
   else if (playBuildMode?.kind === "manufactorum")
     hint =
-      "Click a free wasteland, crater, agri, iron-rich, urban, or chem-spill hex within 2 of the city (any hex on forge worlds)";
+      "Click a free wasteland, crater, agri, iron-rich, urban, or chem-spill hex within 2 of the city (any hex on foundry worlds)";
   else if (playBuildMode?.kind === "bastion")
     hint = "Click a free hex within 2 of the city to build a bastion (+10% STR on hex)";
   else if (playBuildMode?.kind === "outpost")
     hint = "Click a free hex to build an outpost (+1% STR on/adjacent when owned)";
   else if (playBuildMode?.kind === "spire")
     hint =
-      "Click a free hex within 2 of the city to build a Hive Spire (+2 AP; not next to another spire)";
+      "Click a free hex within 2 of the city to build an Arcology (+2 AP; not next to another arcology)";
   else if (playBuildMode?.kind === "underhive")
     hint =
-      "Click a free hex within 2 of the city, adjacent to a Hive Spire, to build an Underhive (+1 AP)";
+      "Click a free hex within 2 of the city, adjacent to an Arcology, to build an Undercity (+1 AP)";
   else if (playBuildMode?.kind === "domed_habitat")
     hint =
       "Click a free hex within 2 of the city to build a Domed Habitat (+1 AP)";
   else if (playBuildMode?.kind === "ore_mine")
     hint =
-      "Click a free crater or iron-rich hex to build an ore mine (+5 BP when linked to a manufactorum)";
+      "Click a free crater or iron-rich hex to build an ore mine (+5 BP when linked to a factory)";
   else if (playBuildMode?.kind === "demolish")
     hint = "Click an owned district/structure to demolish it for half its build cost";
   else if (placingArmyId && orbitLandingArmyId === placingArmyId)
@@ -318,9 +318,9 @@ export function StrategicView() {
     } else {
       const rule =
         surfacePlaceMode.districtKind === "spire"
-          ? " (not adjacent to another Hive Spire)"
+          ? " (not adjacent to another Arcology)"
           : surfacePlaceMode.districtKind === "underhive"
-            ? " (must be adjacent to a Hive Spire)"
+            ? " (must be adjacent to an Arcology)"
             : "";
       hint = districtParent
         ? `Click a free hex within 2 of ${districtParent.name} to place ${kindLabel}${rule}`
@@ -572,8 +572,8 @@ export function StrategicView() {
               )}
               {turnContribution.manufactorums > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan/10 text-cyan">
-                  {turnContribution.manufactorums} manufactorum
-                  {turnContribution.manufactorums === 1 ? "" : "s"}
+                  {turnContribution.manufactorums} factor
+                  {turnContribution.manufactorums === 1 ? "y" : "ies"}
                 </span>
               )}
               {turnContribution.oreBoost > 0 && (

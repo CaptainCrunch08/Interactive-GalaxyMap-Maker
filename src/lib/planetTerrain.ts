@@ -808,7 +808,7 @@ function preferredTerrainLabels(
       break;
     case "forge":
       typeExtra.push(
-        { kind: "urban", label: "Manufactorum" },
+        { kind: "urban", label: "Factory" },
         { kind: "wasteland", label: "Slag fields" },
       );
       break;

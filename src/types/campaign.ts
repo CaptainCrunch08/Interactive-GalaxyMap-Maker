@@ -107,7 +107,7 @@ export interface Faction {
   name: string;
   color: string;
   /**
-   * Optional banner this faction serves under (e.g. Blood Angels → Imperium).
+   * Optional banner this faction serves under (e.g. a knightly order → its empire).
    * Territory borders and city paints use the banner's color; fleets and
    * detachments keep this faction's own color. Omit / clear for a root banner.
    */
@@ -205,7 +205,7 @@ export interface CampaignCharacter {
   factionId?: string;
   /**
    * Extra org / chapter / regiment shown before the faction
-   * (e.g. "Blood Angels", "Cadian 117th Scout Platoon").
+   * (e.g. "Order of the Lantern", "117th Scout Platoon").
    */
   affiliation?: string;
   status: CharacterStatus;
@@ -394,7 +394,7 @@ export interface CampaignBattleLogEntry extends BattleEntry {
   planetId?: string;
   systemId?: string;
   /**
-   * Optional chronicle title (e.g. "Fall of Cadia").
+   * Optional chronicle title (e.g. "Fall of the Gate").
    * When set, shown as the primary label; location sits beneath.
    */
   name?: string;
@@ -774,11 +774,11 @@ export type TerritoryMode =
   | "voronoi_shaky";
 
 export const PLANET_TYPE_LABELS: Record<PlanetType, string> = {
-  hive: "Hive World",
-  forge: "Forge World",
-  agri: "Agri World",
-  death: "Death World",
-  shrine: "Shrine World",
+  hive: "Megacity World",
+  forge: "Foundry World",
+  agri: "Farm World",
+  death: "Hostile World",
+  shrine: "Temple World",
   feudal: "Feudal World",
   fortress: "Fortress World",
   homeworld: "Homeworld",
@@ -872,12 +872,12 @@ export const STAR_CLASS_ORDER: StarClass[] = [
 ];
 
 export const DISTRICT_KIND_LABELS: Record<DistrictKind, string> = {
-  spire: "Hive Spire",
-  underhive: "Underhive",
+  spire: "Arcology",
+  underhive: "Undercity",
   domed_habitat: "Domed Habitat",
   docks: "Space Port",
   bastion: "Bastion",
-  manufactorum: "Manufactorum",
+  manufactorum: "Factory",
   camp: "War Camp",
   cathedral: "Cathedral",
   reliquary: "Reliquary",

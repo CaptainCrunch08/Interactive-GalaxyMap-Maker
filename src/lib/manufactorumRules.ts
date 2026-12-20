@@ -47,7 +47,7 @@ export function manufactorumTerrainBlockReason(
   const terrain = terrainKindAtPlanetTile(planet, tileIndex);
   if (isManufactorumTerrain(terrain)) return null;
   const label = terrain ? TERRAIN_KIND_LABELS[terrain] : "unknown terrain";
-  return `Manufactorums can only be built on barren/wasteland, crater, agri, iron rich, urban, or chem spill (not ${label})`;
+  return `Factories can only be built on barren/wasteland, crater, agri, iron rich, urban, or chem spill (not ${label})`;
 }
 
 /**

@@ -822,7 +822,7 @@ function BattleDetailEditor({
           <input
             className="hud-input mt-1 w-full text-sm"
             value={draft.name}
-            placeholder="e.g. Fall of Cadia"
+            placeholder="e.g. Fall of the Gate"
             onChange={(e) => patchDraft({ name: e.target.value })}
             onBlur={onBlurFlush}
           />
@@ -834,7 +834,7 @@ function BattleDetailEditor({
             <input
               className="hud-input mt-1 w-full text-sm"
               value={draft.date}
-              placeholder="e.g. 05.07.026.M41"
+              placeholder="e.g. 05.07.2026"
               onChange={(e) => patchDraft({ date: e.target.value })}
               onBlur={onBlurFlush}
             />

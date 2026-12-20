@@ -15,9 +15,9 @@ import { settlementTerrainBlockReason } from "./manufactorumRules";
 
 /** City hub contributes this many activation points. */
 export const CITY_ACTIVATION_POINTS = 2;
-/** Hive Spire AP when valid (city-owned, not adjacent to another spire). */
+/** Arcology (spire) AP when valid (city-owned, not adjacent to another spire). */
 export const SPIRE_ACTIVATION_POINTS = 2;
-/** Underhive AP when adjacent to any hive spire on the planet. */
+/** Undercity AP when adjacent to any arcology on the planet. */
 export const UNDERHIVE_ACTIVATION_POINTS = 1;
 /** Domed Habitat AP when city-owned. */
 export const DOMED_HABITAT_ACTIVATION_POINTS = 1;
@@ -28,7 +28,7 @@ export const ACTIVATION_RANGE = MAX_DISTRICT_CITY_RANGE; // 2
 /** Play BP costs (slightly steep). */
 export const UNDERHIVE_BP_COST = 500;
 export const DOMED_HABITAT_BP_COST = 650;
-/** Slightly more than double an underhive. */
+/** Slightly more than double an undercity. */
 export const SPIRE_BP_COST = 1100;
 
 /** Districts that generate AP (do not consume AP). */
@@ -90,7 +90,7 @@ export function spireHasAdjacentSpire(
   return false;
 }
 
-/** True when tile is hex-adjacent to any hive spire on the planet. */
+/** True when tile is hex-adjacent to any arcology on the planet. */
 export function tileAdjacentToAnySpire(
   planet: Planet,
   tileIndex: number,
@@ -113,7 +113,7 @@ export function tileAdjacentToAnySpire(
 /**
  * AP contributed by a generator district.
  * Independent generators always contribute 0.
- * Hive Spires / Underhives on uninhabitable worlds contribute 0.
+ * Arcologies / undercities on uninhabitable worlds contribute 0.
  */
 export function generatorApContribution(
   planet: Planet,
@@ -171,22 +171,22 @@ export function districtPlacementWarnings(
     if (habitat) {
       warnings.push(
         kind === "spire"
-          ? "Uninhabitable world — Hive Spire provides 0 AP"
-          : "Uninhabitable world — Underhive provides 0 AP",
+          ? "Uninhabitable world — Arcology provides 0 AP"
+          : "Uninhabitable world — Undercity provides 0 AP",
       );
     }
   }
   if (kind === "spire") {
     if (spireHasAdjacentSpire(planet, tileIndex, opts?.ignoreDistrictId)) {
       warnings.push(
-        "Hive Spires cannot be adjacent — this spire will provide 0 AP",
+        "Arcologies cannot be adjacent — this arcology will provide 0 AP",
       );
     }
   }
   if (kind === "underhive") {
     if (!tileAdjacentToAnySpire(planet, tileIndex)) {
       warnings.push(
-        "Underhive must be adjacent to a Hive Spire — disabled until it is",
+        "Undercity must be adjacent to an Arcology — disabled until it is",
       );
     }
   }
@@ -220,7 +220,7 @@ export function canPlaceSpireAtTile(
   const habitat = hiveSpireHabitatBlockReason(planet);
   if (habitat) return habitat;
   if (spireHasAdjacentSpire(planet, tileIndex)) {
-    return "Hive Spires cannot be placed adjacent to another Hive Spire";
+    return "Arcologies cannot be placed adjacent to another Arcology";
   }
   return null;
 }
@@ -232,7 +232,7 @@ export function canPlaceUnderhiveAtTile(
   const habitat = hiveSpireHabitatBlockReason(planet);
   if (habitat) return habitat;
   if (!tileAdjacentToAnySpire(planet, tileIndex)) {
-    return "Underhive must be placed adjacent to a Hive Spire";
+    return "Undercity must be placed adjacent to an Arcology";
   }
   return null;
 }

@@ -81,7 +81,7 @@ const DEFS: { catalogKey: string; name: string; paths: string }[] = [
   },
   {
     catalogKey: "ring",
-    name: "Ringworld",
+    name: "Ring Station",
     paths: `<circle cx="32" cy="32" r="18"/><circle cx="32" cy="32" r="10"/><path d="M32 14v8M32 42v8M14 32h8M42 32h8"/>`,
   },
 ];

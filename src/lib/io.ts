@@ -267,7 +267,7 @@ const campaignBattleLogEntrySchema = battleEntrySchema.extend({
   theater: z.enum(["planetary", "space"]).default("planetary"),
   planetId: z.string().optional(),
   systemId: z.string().optional(),
-  /** Chronicle title (e.g. "Fall of Cadia") — must persist through save/load. */
+  /** Chronicle title (e.g. "Fall of the Gate") — must persist through save/load. */
   name: z.string().optional(),
   locationLabel: z.string().default(""),
   attackerFleetId: z.string().optional(),

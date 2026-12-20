@@ -58,7 +58,7 @@ body {
     radial-gradient(ellipse 35% 28% at 65% 55%, rgba(120, 50, 140, 0.1), transparent);
 }
 
-/* Stellaris-like HUD chrome */
+/* Strategy-game HUD chrome */
 .hud-panel {
   background: linear-gradient(
     180deg,

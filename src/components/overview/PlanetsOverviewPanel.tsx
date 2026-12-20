@@ -79,7 +79,7 @@ function PlanetStatsStrip({ stats }: { stats: PlanetOverviewStats }) {
   const chips: string[] = [];
   if (stats.manufactorums > 0) {
     chips.push(
-      `${stats.manufactorums} manufactorum${stats.manufactorums === 1 ? "" : "s"}`,
+      `${stats.manufactorums} factor${stats.manufactorums === 1 ? "y" : "ies"}`,
     );
   }
   if (stats.docks > 0) {

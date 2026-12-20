@@ -114,7 +114,7 @@ export function EditGalaxyFactionsPanel() {
           </h3>
           <p className="text-xs text-muted mt-1">
             Create factions, set colors, leaders, and symbols. Nest subfactions
-            under a banner (e.g. Blood Angels under Imperium) — territory and
+            under a banner (e.g. a knightly order under the Solar Concord) — territory and
             cities share the banner color; fleets and detachments keep their own.
           </p>
         </div>

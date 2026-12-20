@@ -23,7 +23,7 @@ const NAME_A = [
   "Umbral",
   "Void",
   "Wraith",
-  "Xenos",
+  "Xeric",
   "Yonder",
   "Zenith",
 ];

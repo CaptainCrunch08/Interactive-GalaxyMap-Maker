@@ -1632,8 +1632,8 @@ export function InspectorPanel() {
                           {" "}
                           · +{income}/turn
                           {incomeParts.oreBonus > 0
-                            ? ` (${incomeParts.manufactorums}×${MANUFACTORUM_BP_INCOME} manufactorum + ${incomeParts.oreMinesLinked}×${ORE_MINE_BP_BONUS} ore)`
-                            : " from manufactorums"}
+                            ? ` (${incomeParts.manufactorums}×${MANUFACTORUM_BP_INCOME} factory + ${incomeParts.oreMinesLinked}×${ORE_MINE_BP_BONUS} ore)`
+                            : " from factories"}
                         </span>
                       ) : null}
                     </span>
@@ -1788,7 +1788,7 @@ export function InspectorPanel() {
                           kind: "manufactorum" as const,
                           check: manufCheck,
                           cost: MANUFACTORUM_BP_COST,
-                          label: "Manufactorum",
+                          label: "Factory",
                         },
                         {
                           kind: "bastion" as const,
@@ -1800,13 +1800,13 @@ export function InspectorPanel() {
                           kind: "spire" as const,
                           check: spireCheck,
                           cost: SPIRE_BP_COST,
-                          label: "Hive Spire (+2 AP)",
+                          label: "Arcology (+2 AP)",
                         },
                         {
                           kind: "underhive" as const,
                           check: underhiveCheck,
                           cost: UNDERHIVE_BP_COST,
-                          label: "Underhive (+1 AP)",
+                          label: "Undercity (+1 AP)",
                         },
                         {
                           kind: "domed_habitat" as const,
@@ -1981,16 +1981,16 @@ export function InspectorPanel() {
                         : "Demolish (½ build cost BP)"}
                     </button>
                     <p className="text-[10px] text-muted leading-snug">
-                      Demolish manufactorums (
+                      Demolish factories (
                       {demolishBpCost("manufactorum")} BP), bastions (
                       {demolishBpCost("bastion")} BP), outposts (
                       {demolishBpCost("outpost")} BP), spires (
-                      {demolishBpCost("spire")} BP), underhives (
+                      {demolishBpCost("spire")} BP), undercities (
                       {demolishBpCost("underhive")} BP), domed habitats (
                       {demolishBpCost("domed_habitat")} BP), trench lines (
                       {demolishBpCost("trench_line")} BP), or ore mines (
                       {demolishBpCost("ore_mine")} BP) you own. Demolishing a
-                      spire disables underhives that no longer touch any spire.
+                      arcology disables undercities that no longer touch any arcology.
                     </p>
 
                     <p className="text-[10px] uppercase tracking-wider text-muted pt-1">
@@ -2436,7 +2436,7 @@ export function InspectorPanel() {
                         <input
                           className={inputClass + " flex-1"}
                           style={{ fontSize: "0.75rem" }}
-                          placeholder="Date (e.g. 05.07.026.M41)"
+                          placeholder="Date (e.g. 05.07.2026)"
                           value={battle.date}
                           onChange={(e) =>
                             updateBattle(planet.id, battle.id, {

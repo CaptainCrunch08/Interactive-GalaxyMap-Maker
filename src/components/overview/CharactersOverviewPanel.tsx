@@ -589,7 +589,7 @@ function CharacterForm({
           <input
             className="hud-input mt-1 w-full"
             value={draft.affiliation}
-            placeholder="Blood Angels, regiment,…"
+            placeholder="Order, regiment, guild…"
             onChange={(e) => onChange({ affiliation: e.target.value })}
           />
         </label>
@@ -785,7 +785,7 @@ function CharacterForm({
                     <input
                       className="hud-input mt-1 w-full"
                       value={feat.title}
-                      placeholder="e.g. Held the Cadia Gate"
+                      placeholder="e.g. Held the Halcyon Gate"
                       onChange={(e) => {
                         const feats = draft.feats.map((f, i) =>
                           i === index ? { ...f, title: e.target.value } : f,

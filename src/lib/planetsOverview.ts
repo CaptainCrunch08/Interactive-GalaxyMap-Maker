@@ -37,7 +37,7 @@ export type PlanetOverviewCard = {
   name: string;
   systemName: string;
   systemId: string;
-  /** Footer classification (Hive World, Forge World, …). */
+  /** Footer classification (Megacity World, Foundry World, …). */
   classification: string;
   planetType: PlanetType;
   description: string;

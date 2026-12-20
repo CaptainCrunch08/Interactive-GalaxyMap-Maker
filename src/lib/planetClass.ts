@@ -51,7 +51,7 @@ export function hiveSpireHabitatBlockReason(
   planet: Pick<Planet, "classification" | "type" | "name">,
 ): string | null {
   if (canHostHiveSpire(planet)) return null;
-  return "Hive Spires and Underhives require a habitable world (arid, desert, earth-like, islands, jungle, savannah, swamp, super earth, tidally locked, toxic, or water)";
+  return "Arcologies and Undercities require a habitable world (arid, desert, earth-like, islands, jungle, savannah, swamp, super earth, tidally locked, toxic, or water)";
 }
 
 /**
@@ -165,7 +165,7 @@ function pickWeighted<T extends string>(
 }
 
 /**
- * Role / world type that fits a climate classification (40k-flavored).
+ * Role / world type that fits a climate classification (sci-fi flavored).
  * Magma & volcanic lean death; jungle/swamp often death; hospitable worlds
  * favor agri / feudal / hive / etc.
  */

@@ -81,13 +81,13 @@ function shuffle<T>(rng: Rng, arr: T[]): T[] {
 }
 
 const CITY_PREFIX: Record<PlanetType, string[]> = {
-  hive: ["Hive", "Kasr", "Spire", "Hab-Cluster"],
-  forge: ["Forge", "Manufactorum", "Anvil", "Furnace"],
+  hive: ["Megacity", "Arcology", "Spire", "Habitat"],
+  forge: ["Forge", "Foundry", "Anvil", "Furnace"],
   agri: ["Agri-Hub", "Silo", "Granary", "Harvest"],
   death: ["Fortress", "Outpost", "Hold", "Redoubt"],
   shrine: ["Shrine", "Basilica", "Sanctum", "Pilgrim"],
   feudal: ["Keep", "Fief", "Manor", "Stronghold"],
-  fortress: ["Citadel", "Bastion", "Kasr", "Redoubt"],
+  fortress: ["Citadel", "Bastion", "Stronghold", "Redoubt"],
   homeworld: ["Capital", "Throne", "Seat", "Primus"],
   trade: ["Exchange", "Emporium", "Port-City", "Mart"],
   mining: ["Claim", "Excavation", "Pit-Town", "Drill-Hab"],
@@ -217,7 +217,7 @@ const STRUCTURE_NAME_PREFIX: Record<StructureKind, string[]> = {
   space_port: ["Space Port", "Starport", "Drop-Port"],
   ore_mine: ["Ore Mine", "Extraction Pit", "Deep Claim"],
   trench_line: ["Trench Line", "War Dig", "Fire Trench"],
-  relay: ["Relay", "Vox Array", "Beacon"],
+  relay: ["Relay", "Comms Array", "Beacon"],
   relay_crown: ["Relay Crown", "Gate Crown", "Warp Spire"],
   outpost: ["Outpost", "Watch Post", "Frontier Post"],
   ruins_site: ["Ruins", "Dead Site", "Collapsed Works"],
@@ -1623,7 +1623,7 @@ export function planetOwnerFromCities(
   _independentDistricts: District[] = [],
   /**
    * When provided, city owners collapse to their federation banner so allied
-   * subfactions (Blood Angels + Black Templars) count as one controller.
+   * subfactions (two orders under one banner) count as one controller.
    */
   factions?: Faction[],
 ): string | undefined {

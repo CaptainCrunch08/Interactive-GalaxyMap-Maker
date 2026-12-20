@@ -60,7 +60,7 @@ type ZoomAnchor = {
 };
 
 /**
- * Stellaris-style continuous camera: WASD pan + eased wheel zoom toward cursor.
+ * Strategy-map continuous camera: WASD pan + eased wheel zoom toward cursor.
  *
  * Important: never call setTransform while react-zoom-pan-pinch is panning —
  * that desyncs startCoords and causes the “flung across the map” bug.

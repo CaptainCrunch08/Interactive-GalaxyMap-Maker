@@ -18,7 +18,7 @@ Interactive sector map for narrative wargame campaigns. Pan and zoom a galaxy vi
 - **Planet / strategic view** — settlements, armies, and battle logs
 - **Fleets** — compose and move fleets between systems along hyperlanes
 - **Territory** — faction ownership and influence blobs across the map
-- **Hotseat turns (Play mode)** — **Start campaign** in the top bar; only the active faction can move fleets/armies (one move each per turn). **Edit Galaxy** and free editing stay fully unrestricted. Building points: each owned manufactorum on a planet banks **10 BP/turn** on that world; spend **500** at a War Camp for a detachment, **1000** to build a manufactorum next to an owned city, or build ships at a Space Port (**50 BP** escort, other hulls scaled by class)
+- **Hotseat turns (Play mode)** — **Start campaign** in the top bar; only the active faction can move fleets/armies (one move each per turn). **Edit Galaxy** and free editing stay fully unrestricted. Building points: each owned factory on a planet banks **10 BP/turn** on that world; spend **500** at a War Camp for a detachment, **1000** to build a factory next to an owned city, or build ships at a Space Port (**50 BP** escort, other hulls scaled by class)
 - **Galactic chronicle** — in-game recorded timelapse of ownership and fleet history with event markers
 - **Editor** — **Maps → Edit Galaxy** for factions, galaxy contents (stars, hyperlanes, planets, structures), and upcoming events; Details panel for selection-focused edits
 - **Persistence** — cloud autosave (source of truth); `localStorage` as cache; **Save** / Export / Import JSON for backup and sharing
@@ -79,17 +79,17 @@ Auth: temporarily unavailable — every authenticated route returns `503` (`code
 {
   "version": 1,
   "name": "My Sector",
-  "factions": [{ "id": "...", "name": "Imperium", "color": "#c9a227" }],
-  "systems": [{ "id": "...", "name": "Cadian System", "x": 1800, "y": 1900, "notes": "" }],
+  "factions": [{ "id": "...", "name": "Solar Concord", "color": "#c9a227" }],
+  "systems": [{ "id": "...", "name": "Halcyon Gate", "x": 1800, "y": 1900, "notes": "" }],
   "planets": [{
     "id": "...",
     "systemId": "...",
-    "name": "Cadia",
+    "name": "Halcyon",
     "orbitIndex": 0,
     "type": "hive",
     "controllingFactionId": "...",
     "notes": "",
-    "battles": [{ "id": "...", "date": "999.M41", "summary": "...", "outcome": "..." }]
+    "battles": [{ "id": "...", "date": "05.07.2026", "summary": "...", "outcome": "..." }]
   }]
 }
 ```

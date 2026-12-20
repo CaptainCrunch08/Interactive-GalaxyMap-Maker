@@ -2511,7 +2511,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "manufactorum",
           cost: MANUFACTORUM_BP_COST,
-          label: "Manufactorum",
+          label: "Factory",
           canBuild: canBuildManufactorum,
         }),
 
@@ -2614,7 +2614,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "spire",
           cost: SPIRE_BP_COST,
-          label: "Hive Spire",
+          label: "Arcology",
           canBuild: canBuildSpire,
         }),
 
@@ -2625,7 +2625,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "underhive",
           cost: UNDERHIVE_BP_COST,
-          label: "Underhive",
+          label: "Undercity",
           canBuild: canBuildUnderhive,
         }),
 

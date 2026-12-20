@@ -206,7 +206,7 @@ export function StrategicOverviewPanel() {
             <p className="text-[10px] text-muted leading-relaxed">
               Military = ship tonnage + detachments + fortifications. Territory =
               systems, worlds, districts, claims. Supply = BP banks,
-              manufactorums, agri/industry sites. Growth = agri/forge holdings,
+              factories, agri/industry sites. Growth = farm/foundry holdings,
               free district slots, transports. Morale = shrine/hive cohesion
               minus ruins & contested heat. Momentum = fleets/armies abroad and
               battle momentum.
