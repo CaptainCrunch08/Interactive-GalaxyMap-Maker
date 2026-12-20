@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 import { createDemoCampaign, createEmptyCampaign } from "../lib/seed";
 import {
@@ -16,6 +16,7 @@ import {
   createStructureAtTile,
   createStructureOnFreeHex,
   ensurePlanetCities,
+  ensurePlanetSurface,
   featureAtTileIndex,
   generatePlanetSurface,
   planetOwnerFromCities,
@@ -604,7 +605,7 @@ export type PlayBuildMode =
   | { kind: "ore_mine"; planetId: string }
   | { kind: "demolish"; planetId: string };
 
-interface CampaignState {
+export interface CampaignState {
   campaign: Campaign;
   maps: Record<string, Campaign>;
   mapOrder: string[];
@@ -1159,10 +1160,13 @@ type PersistedSlice = {
 
 const campaignPersistStorage = createDebouncedPersistStorage<PersistedSlice>();
 
-export const useCampaignStore = create<CampaignState>()(
-  devtools(
-    persist(
-    (set, get) => ({
+type CampaignStateCreator = StateCreator<
+  CampaignState,
+  [["zustand/devtools", never], ["zustand/persist", unknown]]
+>;
+
+/** All state and actions; shared by the app store and the server's headless store. */
+export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       ...createInitialMaps(),
       sideMenuOpen: false,
       inspectorOpen: true,
@@ -1403,13 +1407,7 @@ export const useCampaignStore = create<CampaignState>()(
           return;
         }
         set((s) => {
-          const ensured = ensurePlanetCities(planet, {
-            defaultFactionId: planet.controllingFactionId,
-            rivalFactionId: s.campaign.factions.find(
-              (f) => f.id !== planet.controllingFactionId,
-            )?.id,
-            contestedRate: 0.3,
-          });
+          const ensured = ensurePlanetSurface(s.campaign.factions, planet);
           const planets = s.campaign.planets.map((p) =>
             p.id === planetId ? ensured : p,
           );
@@ -1435,16 +1433,7 @@ export const useCampaignStore = create<CampaignState>()(
         const planet = get().campaign.planets.find((p) => p.id === planetId);
         if (!planet || !supportsStrategicSurface(planet)) return;
         set((s) => {
-          const ensured =
-            planet.type === "warp_gate"
-              ? ensurePlanetCities(planet)
-              : ensurePlanetCities(planet, {
-                  defaultFactionId: planet.controllingFactionId,
-                  rivalFactionId: s.campaign.factions.find(
-                    (f) => f.id !== planet.controllingFactionId,
-                  )?.id,
-                  contestedRate: 0.3,
-                });
+          const ensured = ensurePlanetSurface(s.campaign.factions, planet);
           const planets = s.campaign.planets.map((p) =>
             p.id === planetId ? ensured : p,
           );
@@ -7181,7 +7170,12 @@ export const useCampaignStore = create<CampaignState>()(
         }));
         return shipId;
       },
-    }),
+    });
+
+export const useCampaignStore = create<CampaignState>()(
+  devtools(
+    persist(
+    campaignStateCreator,
     {
       name: "galaxy-campaign-map",
       version: 3,

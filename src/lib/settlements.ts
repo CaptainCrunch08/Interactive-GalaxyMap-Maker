@@ -1822,6 +1822,15 @@ function finalizeExistingSurface(planet: Planet): Planet {
   };
 }
 
+/** First-touch surface of a planet, as when it is opened in the planet or strategic view. */
+export function ensurePlanetSurface(factions: Faction[], planet: Planet): Planet {
+  return ensurePlanetCities(planet, {
+    defaultFactionId: planet.controllingFactionId,
+    rivalFactionId: factions.find((f) => f.id !== planet.controllingFactionId)?.id,
+    contestedRate: 0.3,
+  });
+}
+
 export function ensurePlanetCities(
   planet: Planet,
   options?: SettlementGenOptions,

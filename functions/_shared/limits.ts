@@ -24,6 +24,7 @@ export const DEFAULT_INVITE_EXPIRY_DAYS = 7;
 export const RATE_LIMITS = {
   mapCreate: { limit: 30, windowSeconds: 3600 },
   mapSave: { limit: 120, windowSeconds: 60 },
+  mapAction: { limit: 120, windowSeconds: 60 },
   inviteCreate: { limit: 30, windowSeconds: 3600 },
   invitePeek: { limit: 30, windowSeconds: 60 },
   join: { limit: 20, windowSeconds: 3600 },

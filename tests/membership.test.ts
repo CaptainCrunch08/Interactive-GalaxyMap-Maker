@@ -105,51 +105,13 @@ describe("campaign roles", () => {
     expect(await list.json()).toMatchObject({ maps: [{ id: "m1", role: "player", playerId: ids.player }] });
   });
 
-  it("game masters edit freely; players only on their turn; spectators never", async () => {
-    const { env, owner, gm, player, spectator, ids } = await campaignWithEveryRole();
+  it("only the owner and game masters save whole campaigns", async () => {
+    const { env, owner, gm, player, spectator } = await campaignWithEveryRole();
     const save = saver(env);
     expect((await save(gm, { v: 2 }, 1)).status).toBe(200);
-    expect(await save(player, { v: 3 }, 2)).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
-    expect(await save(spectator, { v: 3 }, 2)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
-
-    const play = (active: string) => ({
-      play: {
-        active: true,
-        activeFactionId: active,
-        turnOrder: ["fa", "fb"],
-        playerEmailsByFactionId: { fa: ids.owner, fb: ids.player },
-        coPlayersByFactionId: { fb: [ids.gm] },
-      },
-    });
-    expect((await save(owner, play("fb"), 2)).status).toBe(200);
-    expect((await save(player, play("fa"), 3)).status).toBe(200);
-    expect((await save(player, play("fb"), 4)).status).toBe(403);
-  });
-
-  it("a co-player shares the faction's turn", async () => {
-    const ctx = setup();
-    const { env, db } = ctx;
-    const owner = await signedIn(db, env, "owner");
-    const a = await signedIn(db, env, "a");
-    const b = await signedIn(db, env, "b");
-    await createMap(env, owner, "m1");
-    const idA = grant(db, "m1", "a", "player");
-    const idB = grant(db, "m1", "b", "player");
-    const save = saver(env);
-    const play = (extra: Record<string, unknown> = {}) => ({
-      play: {
-        active: true,
-        activeFactionId: "fa",
-        turnOrder: ["fa", "fo"],
-        playerEmailsByFactionId: { fa: idA, fo: playerIdOf(db, "m1", "owner") },
-        ...extra,
-      },
-    });
-    expect((await save(owner, play(), 1)).status).toBe(200);
-    expect((await save(b, play(), 2)).status).toBe(403);
-    expect((await save(owner, play({ coPlayersByFactionId: { fa: [idB] } }), 2)).status).toBe(200);
-    expect((await save(b, play({ coPlayersByFactionId: { fa: [idB] } }), 3)).status).toBe(200);
-    expect((await save(a, play({ coPlayersByFactionId: { fa: [idB] } }), 4)).status).toBe(200);
+    expect((await save(owner, { v: 3 }, 2)).status).toBe(200);
+    expect(await save(player, { v: 4 }, 3)).toMatchObject({ status: 403, body: { code: "use_play_actions" } });
+    expect(await save(spectator, { v: 4 }, 3)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
   });
 
   it("only the owner manages members, invites, ownership and deletion", async () => {

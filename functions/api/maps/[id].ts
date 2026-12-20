@@ -17,7 +17,6 @@ import {
 } from "../../_shared/limits";
 import {
   accessMeta,
-  assertCanWriteCampaign,
   can,
   getAccessibleMap,
   requirePermission,
@@ -102,6 +101,13 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     if (!can(access.role, "playTurn")) {
       throw new ApiError("Spectators cannot edit this galaxy", 403, { code: "viewer_readonly" });
     }
+    if (!can(access.role, "editAnytime")) {
+      throw new ApiError(
+        "Players act through turn actions; only the Owner or a Game Master can edit the whole campaign",
+        403,
+        { code: "use_play_actions" },
+      );
+    }
     await limitRequests(context.env, "mapSave", user.id);
 
     const limit = campaignLimitFor(access.row);
@@ -113,10 +119,6 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
 
-    if (!can(access.role, "editAnytime")) {
-      const current = await readActiveRevision(context.env, mapId);
-      assertCanWriteCampaign(access, current?.body ? JSON.parse(current.body) : null);
-    }
     const saveIdHeader = context.request.headers.get("X-Save-Id")?.trim() ?? "";
     const saveId = SAVE_ID_RE.test(saveIdHeader) ? saveIdHeader : null;
 

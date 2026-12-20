@@ -302,6 +302,7 @@ describe("legacy maps", () => {
     db.migrate("0006_accounts.sql");
     db.migrate("0007_map_blocks.sql");
     db.migrate("0008_campaign_roles.sql");
+    db.migrate("0009_map_actions.sql");
     const ctx = fakeEnv(db);
     await ctx.r2.put(legacyKey, JSON.stringify({ v: "legacy" }));
     expect(revisionKeys(ctx)).toEqual([legacyKey]);

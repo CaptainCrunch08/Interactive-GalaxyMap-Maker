@@ -388,7 +388,7 @@ describe("map access", () => {
     expect(db.rows(`SELECT * FROM map_blocks`)).toHaveLength(0);
   });
 
-  it("only the seated player saves during a turn, and passing the turn is allowed", async () => {
+  it("invited players cannot save whole campaigns", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");
     const p2 = await signedIn(db, env, "p2");
@@ -405,36 +405,18 @@ describe("map access", () => {
     for (const cookie of [p2, p3]) {
       await call(env, join.onRequestPost, "/api/share/join", { method: "POST", cookie, body: { token: link.token } });
     }
-    // Seats hold campaign player ids, not account ids.
-    const seats = {
-      fa: playerIdOf(db, "m1", "owner"),
-      fb: playerIdOf(db, "m1", "p2"),
-      fc: playerIdOf(db, "m1", "p3"),
-    };
-    const play = (extra: Record<string, unknown>) => ({
-      play: { active: true, round: 1, turnOrder: ["fa", "fb", "fc"], playerEmailsByFactionId: seats, ...extra },
-    });
-    let revision = 1;
-    const save = async (cookie: string, campaign: unknown) => {
+    // Players joined by invite act through turn actions, never whole-campaign saves.
+    for (const cookie of [p2, p3]) {
       const res = await call(env, mapById.onRequestPut, "/api/maps/m1", {
         method: "PUT",
         cookie,
         params,
-        body: { campaign, expectedRevision: revision },
+        body: { campaign: { v: 2 }, expectedRevision: 1 },
       });
-      if (res.status === 200) revision++;
-      return { status: res.status, body: (await res.json()) as { code?: string } };
-    };
-
-    expect((await save(owner, play({ activeFactionId: "fb" }))).status).toBe(200);
-    expect(await save(p3, play({ activeFactionId: "fb" }))).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
-    expect((await save(p2, play({ activeFactionId: "fc" }))).status).toBe(200);
-    expect((await save(p2, play({ activeFactionId: "fc" }))).status).toBe(403);
-    // The last turn of the round ends in a break that only the owner can end.
-    expect((await save(p3, play({ activeFactionId: null, round: 2, roundBreak: true }))).status).toBe(200);
-    expect((await save(p3, play({ activeFactionId: "fa", round: 2 }))).status).toBe(403);
-    expect((await save(p2, play({ activeFactionId: "fa", round: 2 }))).status).toBe(403);
-    expect((await save(owner, play({ activeFactionId: "fa", round: 2 }))).status).toBe(200);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: "use_play_actions" });
+    }
+    expect(playerIdOf(db, "m1", "p2")).not.toBe(playerIdOf(db, "m1", "p3"));
   });
 
   it("viewers can read but not save", async () => {

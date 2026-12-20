@@ -129,11 +129,22 @@ export async function commitRevision(
     body: string;
     sizeBytes: number;
     now: Date;
+    /** Gameplay action recorded with the commit (its id is `saveId`). */
+    actionType?: string;
   },
 ): Promise<number> {
   const key = newRevisionKey(args.mapId);
   const at = args.now.toISOString();
   await stageUpload(env, key, args.body, args.now);
+  const recordAction =
+    args.actionType && args.saveId
+      ? [
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO map_actions (map_id, action_id, revision, user_id, type, created_at)
+             SELECT id, ?, revision, ?, ?, ? FROM maps WHERE id = ? AND r2_key = ?`,
+          ).bind(args.saveId, args.actor, args.actionType, at, args.mapId, key),
+        ]
+      : [];
 
   let changes: number;
   try {
@@ -160,6 +171,7 @@ export async function commitRevision(
         `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
          SELECT id, revision, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
       ).bind(at, args.mapId, key),
+      ...recordAction,
     ]);
     changes = update?.meta.changes ?? 0;
   } catch (err) {
@@ -288,7 +300,7 @@ export async function deleteMapWithRevisions(
       `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
        SELECT r2_key, ?3 FROM maps WHERE id = ?1 AND owner_user_id = ?2`,
     ).bind(mapId, ownerId, at),
-    ...["map_share_links", "map_members", "map_access", "map_blocks", "map_revisions"].map((table) =>
+    ...["map_share_links", "map_members", "map_access", "map_blocks", "map_actions", "map_revisions"].map((table) =>
       env.DB.prepare(`DELETE FROM ${table} WHERE map_id = ?1 AND ${owned}`).bind(
         mapId,
         ownerId,
@@ -371,5 +383,24 @@ export async function maintainRevisions(
   now: Date,
 ): Promise<void> {
   await pruneRevisions(env, mapId, now);
+  await env.DB.prepare(`DELETE FROM map_actions WHERE map_id = ? AND created_at < ?`)
+    .bind(mapId, new Date(now.getTime() - ACTION_RETENTION_MS).toISOString())
+    .run();
   await sweepGarbage(env, now);
+}
+
+/** Action ids are remembered long enough to absorb any client retry. */
+export const ACTION_RETENTION_MS = 7 * 86_400_000;
+
+export async function findAppliedAction(
+  env: Env,
+  mapId: string,
+  actionId: string,
+): Promise<number | null> {
+  const row = await env.DB.prepare(
+    `SELECT revision FROM map_actions WHERE map_id = ? AND action_id = ?`,
+  )
+    .bind(mapId, actionId)
+    .first<{ revision: number }>();
+  return row?.revision ?? null;
 }
