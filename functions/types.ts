@@ -1,7 +1,10 @@
 export interface Env {
   DB: D1Database;
   MAPS: R2Bucket;
-  GOOGLE_CLIENT_ID: string;
+  /** Public OAuth client id (wrangler.toml [vars]). */
+  GOOGLE_CLIENT_ID?: string;
+  /** "true" opens registration to every verified Google account; otherwise beta_testers only. */
+  PUBLIC_REGISTRATION?: string;
 }
 
 export type MapRole = "owner" | "editor" | "viewer";
@@ -13,11 +16,11 @@ export type MapMeta = {
   createdAt: string;
   revision: number;
   role: MapRole;
-  ownerEmail: string;
+  ownerId: string;
 };
 
 export type MapMember = {
-  email: string;
+  userId: string;
   role: Exclude<MapRole, "owner">;
   createdAt: string;
   displayName?: string | null;

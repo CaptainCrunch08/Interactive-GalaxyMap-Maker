@@ -1,5 +1,5 @@
 import type { Env } from "../../types";
-import { requireUserEmail } from "../../_shared/auth";
+import { requireUser } from "../../_shared/auth";
 import {
   ApiError,
   handleError,
@@ -10,7 +10,9 @@ import {
 } from "../../_shared/http";
 import {
   assertCampaignSize,
+  assertOwnerQuota,
   campaignLimitFor,
+  rateLimit,
   requestLimitFor,
 } from "../../_shared/limits";
 import { assertCanWriteCampaign, getAccessibleMap } from "../../_shared/mapsDb";
@@ -37,31 +39,31 @@ function logBackground(task: Promise<unknown>): Promise<void> {
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
-    const email = await requireUserEmail(context.request, context.env);
+    const user = requireUser(context);
     const mapId = context.params.id;
     if (typeof mapId !== "string" || !mapId) {
       return json({ error: "Missing map id" }, 400);
     }
-    const access = await getAccessibleMap(context.env, email, mapId);
+    const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
     const active = await readActiveRevision(context.env, mapId);
-    if (!active) return json({ error: "Not found" }, 404);
+    if (!active || active.row.owner_user_id == null) return json({ error: "Not found" }, 404);
     if (active.body == null) return json({ error: "Map data missing" }, 404);
-    let campaign: unknown;
-    try {
-      campaign = JSON.parse(active.body);
-    } catch {
-      return json({ error: "Corrupt map data" }, 500);
-    }
-    return json({
+    const meta = JSON.stringify({
       id: active.row.id,
       name: active.row.name,
       updatedAt: active.row.updated_at,
       createdAt: active.row.created_at,
       revision: mapRevision(active.row),
       role: access.role,
-      ownerEmail: active.row.owner_email,
-      campaign,
+      ownerId: active.row.owner_user_id,
+    });
+    // Stored bodies are JSON.stringify output; splice without re-parsing large campaigns.
+    return new Response(`${meta.slice(0, -1)},"campaign":${active.body}}`, {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
     });
   } catch (err) {
     return handleError(err);
@@ -76,13 +78,14 @@ type PutBody = {
 
 export const onRequestPut: PagesFunction<Env> = async (context) => {
   try {
-    const email = await requireUserEmail(context.request, context.env);
+    const user = requireUser(context);
     const mapId = context.params.id;
     if (typeof mapId !== "string" || !mapId) {
       return json({ error: "Missing map id" }, 400);
     }
-    const access = await getAccessibleMap(context.env, email, mapId);
+    const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
+    await rateLimit(context.env, `map-save:${user.id}`, 120, 60);
 
     const limit = campaignLimitFor(access.row);
     const body = await readJson<PutBody>(context.request, requestLimitFor(limit));
@@ -93,7 +96,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
 
-    assertCanWriteCampaign(email, access.role, body.campaign);
+    assertCanWriteCampaign(user.id, access.role, body.campaign);
 
     const ifMatch = context.request.headers.get("If-Match");
     const expected =
@@ -108,6 +111,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
         code: "revision_required",
       });
     }
+    const ownerId = access.row.owner_user_id!;
+    await assertOwnerQuota(context.env, ownerId, { newBytes: sizeBytes, replacingMapId: mapId });
 
     const now = new Date();
     const nameFromCampaign =
@@ -118,14 +123,15 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       typeof (body.campaign as { name: unknown }).name === "string"
         ? (body.campaign as { name: string }).name
         : undefined;
-    const name =
+    const name = (
       (typeof body.name === "string" && body.name.trim()) ||
       nameFromCampaign ||
-      access.row.name;
+      access.row.name
+    ).slice(0, 120);
 
     const newRevision = await commitRevision(context.env, {
       mapId,
-      actor: email,
+      actor: user.id,
       expectedRevision: expected,
       name,
       body: serialized,
@@ -141,7 +147,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       createdAt: access.row.created_at,
       revision: newRevision,
       role: access.role,
-      ownerEmail: access.row.owner_email,
+      ownerId,
     });
   } catch (err) {
     return handleError(err);
@@ -150,12 +156,12 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
 
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   try {
-    const email = await requireUserEmail(context.request, context.env);
+    const user = requireUser(context);
     const mapId = context.params.id;
     if (typeof mapId !== "string" || !mapId) {
       return json({ error: "Missing map id" }, 400);
     }
-    const access = await getAccessibleMap(context.env, email, mapId);
+    const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
     if (access.role !== "owner") {
       throw new ApiError("Only the owner can delete this map", 403, {
@@ -163,7 +169,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       });
     }
     const now = new Date();
-    await deleteMapWithRevisions(context.env, email, mapId, now);
+    await deleteMapWithRevisions(context.env, user.id, mapId, now);
     context.waitUntil(logBackground(sweepGarbage(context.env, now)));
     return noContent();
   } catch (err) {

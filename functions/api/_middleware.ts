@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { resolveSession } from "../_shared/auth";
 import { handleError, json } from "../_shared/http";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -23,12 +24,17 @@ export function isSameOriginRequest(request: Request): boolean {
   return request.headers.get("Sec-Fetch-Site") === "same-origin";
 }
 
+/** Resolves the session once for every API route (see requireUser). */
 export const onRequest: PagesFunction<Env> = async (context) => {
   let res: Response;
+  let setCookie: string | undefined;
   if (!isSameOriginRequest(context.request)) {
     res = json({ error: "Cross-site request rejected", code: "cross_site" }, 403);
   } else {
     try {
+      const session = await resolveSession(context.request, context.env);
+      context.data.user = session.user;
+      setCookie = session.setCookie;
       res = await context.next();
     } catch (err) {
       res = handleError(err);
@@ -37,5 +43,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(API_HEADERS)) out.headers.set(k, v);
   out.headers.set("Cache-Control", "no-store");
+  if (setCookie && !out.headers.getSetCookie().some((c) => c.startsWith("__Host-gmm_session="))) {
+    out.headers.append("Set-Cookie", setCookie);
+  }
   return out;
 };

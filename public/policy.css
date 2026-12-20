@@ -1,0 +1,27 @@
+body {
+  margin: 0;
+  background: #05070d;
+  color: #d6deea;
+  font: 16px/1.6 system-ui, sans-serif;
+}
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+h1,
+h2 {
+  color: #6fe7ff;
+  font-weight: 600;
+}
+a {
+  color: #6fe7ff;
+}
+a:focus-visible {
+  outline: 2px solid #6fe7ff;
+  outline-offset: 2px;
+}
+.draft {
+  border-left: 3px solid #6fe7ff;
+  padding-left: 0.75rem;
+}

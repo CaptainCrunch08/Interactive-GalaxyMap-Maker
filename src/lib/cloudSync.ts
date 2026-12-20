@@ -21,8 +21,9 @@ let syncEnabled = false;
 let lastSerialized = new Map<string, string>();
 let revisions = new Map<string, number>();
 let roles = new Map<string, MapRole>();
-let ownerEmails = new Map<string, string>();
-let userEmail: string | null = null;
+/** Maps that disappeared from the cloud (deleted or access removed); never re-uploaded. */
+let detached = new Set<string>();
+let userId: string | null = null;
 let syncHint: string | null = null;
 
 function serializeCampaign(campaign: Campaign): string {
@@ -34,13 +35,15 @@ function setSyncHint(message: string | null) {
   useCampaignStore.setState({ cloudSyncHint: message });
 }
 
-export function getCloudUserEmail(): string | null {
-  return userEmail;
+export function getCloudUserId(): string | null {
+  return userId;
 }
 
-export function setCloudUserEmail(email: string | null) {
-  userEmail = email?.trim().toLowerCase() || null;
-  setPlayActorIdentity(userEmail);
+/** The signed-in account; also the Play actor identity for turn checks. */
+export function setCloudUserId(id: string | null) {
+  userId = id?.trim().toLowerCase() || null;
+  setPlayActorIdentity(userId);
+  useCampaignStore.getState().setCloudUserEmail(userId);
 }
 
 export function getMapRole(mapId: string): MapRole {
@@ -54,7 +57,7 @@ export function getMapRevision(mapId: string): number {
 function rememberMeta(meta: CloudMapMeta) {
   revisions.set(meta.id, meta.revision);
   roles.set(meta.id, meta.role);
-  ownerEmails.set(meta.id, meta.ownerEmail);
+  detached.delete(meta.id);
 }
 
 /** Load all cloud maps (owned + shared) into the zustand store. */
@@ -106,14 +109,7 @@ export async function flushCloudSavesNow(): Promise<void> {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  // Allow an explicit flush even before subscribe wiring settles.
-  const wasEnabled = syncEnabled;
-  syncEnabled = true;
-  try {
-    await flushDirtyMaps();
-  } finally {
-    syncEnabled = wasEnabled || syncEnabled;
-  }
+  await flushDirtyMaps();
 }
 
 /** After joining a share link, ensure the map is loaded and focused. */
@@ -136,22 +132,33 @@ export async function focusCloudMap(mapId: string): Promise<void> {
   });
 }
 
-/** Upload current local maps to cloud (first-time migration). */
-export async function uploadLocalMapsToCloud(): Promise<void> {
-  const { maps, mapOrder, activeMapId } = useCampaignStore.getState();
-  const order = mapOrder.length > 0 ? mapOrder : Object.keys(maps);
-  for (const id of order) {
-    const campaign = maps[id];
-    if (!campaign) continue;
-    const meta = await createCloudMap({ id, name: campaign.name, campaign });
-    rememberMeta(meta);
-    lastSerialized.set(id, serializeCampaign(campaign));
+/**
+ * Copy chosen campaigns from this browser's local workspace into the account.
+ * Each copy gets a new id; the local originals are left untouched.
+ */
+export async function uploadLocalCampaigns(
+  campaigns: Campaign[],
+): Promise<{ uploaded: number; failed: { name: string; reason: string }[] }> {
+  const failed: { name: string; reason: string }[] = [];
+  let uploaded = 0;
+  for (const campaign of campaigns) {
+    try {
+      const meta = await createCloudMap({
+        id: crypto.randomUUID(),
+        name: campaign.name,
+        campaign,
+      });
+      rememberMeta(meta);
+      uploaded++;
+    } catch (err) {
+      failed.push({
+        name: campaign.name,
+        reason: err instanceof Error ? err.message : "Upload failed",
+      });
+    }
   }
-  await hydrateMapsFromCloud();
-  const state = useCampaignStore.getState();
-  if (state.maps[activeMapId]) {
-    useCampaignStore.getState().switchMap(activeMapId);
-  }
+  if (uploaded > 0) await hydrateMapsFromCloud();
+  return { uploaded, failed };
 }
 
 async function reloadMapFromCloud(mapId: string): Promise<void> {
@@ -177,7 +184,6 @@ function remapLocalMapId(fromId: string, toId: string, campaign: Campaign) {
   lastSerialized.delete(fromId);
   revisions.delete(fromId);
   roles.delete(fromId);
-  ownerEmails.delete(fromId);
   useCampaignStore.setState({
     maps,
     mapOrder,
@@ -188,10 +194,19 @@ function remapLocalMapId(fromId: string, toId: string, campaign: Campaign) {
   });
 }
 
+/** Publish a never-synced map under a fresh id (local ids may collide with legacy rows). */
+async function publishUnsyncedMap(mapId: string, campaign: Campaign): Promise<string> {
+  const newId = crypto.randomUUID();
+  const meta = await createCloudMap({ id: newId, name: campaign.name, campaign });
+  rememberMeta(meta);
+  lastSerialized.set(newId, serializeCampaign(campaign));
+  remapLocalMapId(mapId, newId, campaign);
+  return newId;
+}
+
 /**
- * Make sure a local map exists in the cloud under the current identity.
- * Returns the cloud map id to use for share links (may be remapped if the
- * local id is missing or owned by a different identity in D1).
+ * Make sure a map exists in the cloud under the current account.
+ * Returns the cloud map id to use for share links.
  */
 export async function ensureMapOnCloud(mapId: string): Promise<string> {
   const state = useCampaignStore.getState();
@@ -200,39 +215,11 @@ export async function ensureMapOnCloud(mapId: string): Promise<string> {
   if (!campaign) {
     throw new Error("No local galaxy loaded to share");
   }
-  try {
-    const detail = await getCloudMap(mapId);
-    rememberMeta(detail);
-    lastSerialized.set(mapId, serializeCampaign(detail.campaign));
-    return mapId;
-  } catch (err) {
-    if (!(err instanceof CloudApiError) || err.status !== 404) throw err;
+  if (revisions.has(mapId)) return mapId;
+  if (detached.has(mapId)) {
+    throw new Error("This galaxy is no longer available in the cloud");
   }
-
-  // 404 = missing OR owned by another identity. Never reuse the id (UNIQUE).
-  let newId = crypto.randomUUID();
-  let meta;
-  try {
-    meta = await createCloudMap({
-      id: newId,
-      name: campaign.name,
-      campaign,
-    });
-  } catch (err) {
-    // Extremely unlikely collision, or stale client posting a taken id.
-    if (!(err instanceof CloudApiError) || err.status !== 409) throw err;
-    newId = crypto.randomUUID();
-    meta = await createCloudMap({
-      id: newId,
-      name: campaign.name,
-      campaign,
-    });
-  }
-  rememberMeta(meta);
-  lastSerialized.set(newId, serializeCampaign(campaign));
-  remapLocalMapId(mapId, newId, campaign);
-  useCampaignStore.setState({ mapRoles: Object.fromEntries(roles) });
-  return newId;
+  return publishUnsyncedMap(mapId, campaign);
 }
 
 async function flushDirtyMaps(): Promise<void> {
@@ -245,37 +232,39 @@ async function flushDirtyMaps(): Promise<void> {
 
   for (const id of mapOrder) {
     const c = nextMaps[id];
-    if (!c) continue;
+    if (!c || detached.has(id)) continue;
     const role = roles.get(id) ?? "owner";
     if (role === "viewer") continue;
     const serialized = serializeCampaign(c);
     if (lastSerialized.get(id) === serialized) continue;
-    const expectedRevision = revisions.get(id) ?? 1;
+    if (!revisions.has(id)) {
+      await publishUnsyncedMap(id, c);
+      setSyncHint(null);
+      continue;
+    }
     try {
       const meta = await putCloudMap(id, {
         name: c.name,
         campaign: c,
-        expectedRevision,
+        expectedRevision: revisions.get(id)!,
       });
       rememberMeta(meta);
       lastSerialized.set(id, serialized);
       setSyncHint(null);
     } catch (err) {
       if (err instanceof CloudApiError && err.status === 404) {
-        // Missing or other-owner id — publish under a fresh id.
-        const newId = crypto.randomUUID();
-        const meta = await createCloudMap({
-          id: newId,
-          name: c.name,
-          campaign: c,
-        });
-        rememberMeta(meta);
-        lastSerialized.set(newId, serialized);
-        remapLocalMapId(id, newId, c);
-        setSyncHint(null);
+        detached.add(id);
+        setSyncHint(
+          `"${c.name}" was deleted or your access was removed. Your copy stays in this browser.`,
+        );
         continue;
       }
-      if (err instanceof CloudApiError && err.status === 409) {
+      if (err instanceof CloudApiError && err.code === "access_revoked") {
+        detached.add(id);
+        setSyncHint(`Your edit access to "${c.name}" was removed.`);
+        continue;
+      }
+      if (err instanceof CloudApiError && err.status === 409 && err.code === "revision_conflict") {
         setSyncHint("Map updated on another device — reloading…");
         await reloadMapFromCloud(id);
         setSyncHint("Loaded newer copy from the cloud");
@@ -314,7 +303,7 @@ export function scheduleCloudSave(): void {
 export async function pollActiveMapFromCloud(): Promise<void> {
   if (!syncEnabled) return;
   const { activeMapId, campaign, isDirty } = useCampaignStore.getState();
-  if (!activeMapId) return;
+  if (!activeMapId || !revisions.has(activeMapId) || detached.has(activeMapId)) return;
   try {
     const detail = await getCloudMap(activeMapId);
     const localRev = revisions.get(activeMapId) ?? 1;
@@ -365,12 +354,13 @@ export function enableCloudSync(): () => void {
   const onFocus = () => {
     void pollActiveMapFromCloud();
   };
-  window.addEventListener("pagehide", onHide);
-  window.addEventListener("focus", onFocus);
-  document.addEventListener("visibilitychange", () => {
+  const onVisibility = () => {
     if (document.visibilityState === "hidden") onHide();
     else void pollActiveMapFromCloud();
-  });
+  };
+  window.addEventListener("pagehide", onHide);
+  window.addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onVisibility);
   pollTimer = setInterval(() => {
     void pollActiveMapFromCloud();
   }, POLL_MS);
@@ -380,19 +370,22 @@ export function enableCloudSync(): () => void {
     unsub();
     window.removeEventListener("pagehide", onHide);
     window.removeEventListener("focus", onFocus);
+    document.removeEventListener("visibilitychange", onVisibility);
     if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
   };
 }
 
-/** Create map locally then mirror to cloud. */
+/** Create a map locally, then mirror it to the cloud when signed in. */
 export async function createMapOnCloud(options?: {
   kind: "empty" | "generated";
   size?: GalaxySize;
   territoryMode?: TerritoryMode;
 }): Promise<void> {
   useCampaignStore.getState().createMap(options);
+  if (!syncEnabled) return;
   const { activeMapId, campaign } = useCampaignStore.getState();
   const meta = await createCloudMap({
     id: activeMapId,
@@ -404,13 +397,19 @@ export async function createMapOnCloud(options?: {
   useCampaignStore.setState({ mapRoles: Object.fromEntries(roles) });
 }
 
-/** Delete map on cloud then locally (owner only). */
+/** Delete a map in the cloud (owner only, when signed in), then locally. */
 export async function deleteMapOnCloud(mapId: string): Promise<void> {
-  await deleteCloudMap(mapId);
+  if (syncEnabled && revisions.has(mapId) && !detached.has(mapId)) {
+    try {
+      await deleteCloudMap(mapId);
+    } catch (err) {
+      if (!(err instanceof CloudApiError) || err.status !== 404) throw err;
+    }
+  }
   lastSerialized.delete(mapId);
   revisions.delete(mapId);
   roles.delete(mapId);
-  ownerEmails.delete(mapId);
+  detached.delete(mapId);
   useCampaignStore.getState().deleteMap(mapId);
 }
 

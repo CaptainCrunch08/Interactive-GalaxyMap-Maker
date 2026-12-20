@@ -1,45 +1,56 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
+  AUTH_LOST_EVENT,
   CloudApiError,
+  abortCloudRequests,
   fetchMe,
   joinShareLink,
   peekShareLink,
+  setApiAccount,
+  signOutOfCloud,
+  type CloudAccount,
+  type CloudSharePeek,
 } from "../lib/cloudMapsApi";
 import {
   enableCloudSync,
+  flushCloudSavesNow,
   focusCloudMap,
   hydrateMapsFromCloud,
-  setCloudUserEmail,
-  uploadLocalMapsToCloud,
+  setCloudUserId,
+  uploadLocalCampaigns,
 } from "../lib/cloudSync";
 import {
-  formatPlayerLabel,
-  getGuestDisplayName,
-  guestIdentityEmail,
-  setGuestDisplayName,
-} from "../lib/guestIdentity";
+  enterAccountWorkspace,
+  flushWorkspace,
+  readLocalWorkspaceCampaigns,
+  removeAccountCache,
+} from "../lib/accountWorkspace";
+import { getGuestDisplayName, setGuestDisplayName } from "../lib/guestIdentity";
 import { useCampaignStore } from "../store/useCampaignStore";
+import {
+  AccountDialog,
+  Dialog,
+  PolicyLinks,
+  SignInDialog,
+  UploadLocalDialog,
+  disableGoogleAutoSelect,
+} from "./AccountDialogs";
+
+type Invite = CloudSharePeek & { token: string };
 
 type Phase =
   | { kind: "loading"; message: string }
-  | {
-      kind: "join";
-      token: string;
-      mapId: string;
-      mapName: string;
-      role: string;
-    }
-  | { kind: "migrate"; email: string }
-  | { kind: "error"; message: string }
-  | { kind: "ready"; email: string; label: string };
+  | { kind: "join"; invite: Invite; account: CloudAccount | null }
+  | { kind: "ready"; account: CloudAccount | null };
+
+type Overlay = "signin" | "account" | "upload" | null;
 
 function readJoinParams(): { token: string; mapId: string | null } | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("join")?.trim();
     if (!token) return null;
-    const mapId = params.get("map")?.trim() || null;
-    return { token, mapId };
+    return { token, mapId: params.get("map")?.trim() || null };
   } catch {
     return null;
   }
@@ -68,259 +79,241 @@ function waitForPersistHydration(): Promise<void> {
   });
 }
 
-/** True when this browser already had zustand-persisted maps before cloud. */
-function hasPersistedLocalMaps(): boolean {
-  try {
-    const raw = localStorage.getItem("galaxy-campaign-map");
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as {
-      state?: { maps?: Record<string, unknown>; mapOrder?: string[] };
-    };
-    const order = parsed.state?.mapOrder;
-    const maps = parsed.state?.maps;
-    return Array.isArray(order) && order.length > 0 && !!maps && Object.keys(maps).length > 0;
-  } catch {
-    return false;
-  }
+/** Reload into a fresh page: clears memory and cancels every request. */
+function reloadPage(): void {
+  abortCloudRequests();
+  flushWorkspace();
+  window.location.reload();
 }
 
-function identityLabel(email: string, displayName?: string | null): string {
-  return formatPlayerLabel(email, displayName ?? getGuestDisplayName());
+function cloudUnavailableNotice(err: unknown): string {
+  if (err instanceof TypeError) {
+    return "Can't reach the cloud right now. You're working locally in this browser.";
+  }
+  return "Cloud saving is unavailable right now. You're working locally in this browser.";
 }
 
 export function CloudBootstrap({ children }: { children: ReactNode }) {
-  const [phase, setPhase] = useState<Phase>({
-    kind: "loading",
-    message: "Signing you in…",
-  });
+  const [phase, setPhase] = useState<Phase>({ kind: "loading", message: "Starting…" });
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [authLost, setAuthLost] = useState<"signed_out" | "account_changed" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
-  const [joinBusy, setJoinBusy] = useState(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
+
+  /** Switch this page to the account's workspace and load its cloud galaxies. */
+  const enterAccount = useCallback(async (account: CloudAccount, preferMapId?: string) => {
+    setApiAccount(account.id);
+    setCloudUserId(account.id);
+    await enterAccountWorkspace(account.id);
+    try {
+      const { empty } = await hydrateMapsFromCloud({ preferMapId });
+      if (empty && readLocalWorkspaceCampaigns().length > 0) setOverlay("upload");
+    } catch (err) {
+      if (err instanceof CloudApiError && err.code === "signed_out") throw err;
+      console.warn("[cloud] showing cached galaxies", err);
+      setNotice("Couldn't load your cloud galaxies. Showing the copy cached in this browser.");
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-
-    async function boot() {
+    void (async () => {
+      await waitForPersistHydration();
+      let account: CloudAccount | null = null;
       try {
-        setPhase({ kind: "loading", message: "Signing you in…" });
-        await waitForPersistHydration();
-        if (cancelled) return;
-
-        const joinParams = readJoinParams();
-        if (joinParams) {
-          setPhase({ kind: "loading", message: "Checking invite…" });
-          try {
-            const peek = await peekShareLink(joinParams.token);
-            if (cancelled) return;
-            if (joinParams.mapId && joinParams.mapId !== peek.mapId) {
-              throw new Error(
-                "This invite link does not match the galaxy it points to. Ask the host to copy a fresh link from Maps → Multiplayer on the correct galaxy.",
-              );
-            }
-            setPhase({
-              kind: "join",
-              token: joinParams.token,
-              mapId: peek.mapId,
-              mapName: peek.mapName,
-              role: peek.role,
-            });
-            return;
-          } catch (err) {
-            clearJoinParam();
-            throw err;
-          }
-        }
-
-        setPhase({ kind: "loading", message: "Checking session…" });
-        let me: {
-          email: string;
-          id?: string;
-          displayName?: string | null;
-        } | null = null;
-        try {
-          me = await fetchMe();
-        } catch (authErr) {
-          // Workers SPA-only deploys return HTML for /api — keep local maps usable.
-          if (
-            authErr instanceof CloudApiError &&
-            authErr.code === "api_unavailable"
-          ) {
-            console.warn("[cloud] API not deployed; local maps only", authErr);
-            setPhase({
-              kind: "ready",
-              email: "local@offline",
-              label: "Local (cloud API offline)",
-            });
-            return;
-          }
-          throw authErr;
-        }
-        if (cancelled) return;
-        setCloudUserEmail(me.email);
-        useCampaignStore.getState().setCloudUserEmail(me.email);
-
-        setPhase({ kind: "loading", message: "Loading cloud maps…" });
-        try {
-          const { empty } = await hydrateMapsFromCloud();
-          if (cancelled) return;
-
-          if (empty && hasPersistedLocalMaps()) {
-            setPhase({ kind: "migrate", email: me.email });
-            return;
-          }
-
-          if (empty) {
-            await uploadLocalMapsToCloud();
-            if (cancelled) return;
-          }
-        } catch (syncErr) {
-          // Auth failures still block; map-store outages fall back to local saves.
-          if (syncErr instanceof CloudApiError && syncErr.status === 401) {
-            throw syncErr;
-          }
-          console.warn("[cloud] continuing with local maps", syncErr);
-        }
-
-        setPhase({
-          kind: "ready",
-          email: me.email,
-          label: identityLabel(me.email, me.displayName),
-        });
+        account = await fetchMe();
       } catch (err) {
-        if (cancelled) return;
-        let message = "Failed to start cloud sync";
-        if (err instanceof CloudApiError) {
-          message =
-            err.status === 401
-              ? "Sign-in required. Open this site through Cloudflare Access, or run local pages:dev (guest id is automatic)."
-              : err.message;
-        } else if (err instanceof TypeError) {
-          message =
-            "Cannot reach /api. Run `npm run pages:dev` (port 8788) alongside Vite, or open the Wrangler URL after building.";
-        } else if (err instanceof Error) {
-          message = err.message;
+        if (!(err instanceof CloudApiError && err.status === 401)) {
+          if (!cancelled) setNotice(cloudUnavailableNotice(err));
         }
-        setPhase({ kind: "error", message });
       }
-    }
+      if (cancelled) return;
 
-    void boot();
+      const joinParams = readJoinParams();
+      if (joinParams) {
+        try {
+          const peek = await peekShareLink(joinParams.token);
+          if (joinParams.mapId && joinParams.mapId !== peek.mapId) {
+            throw new Error(
+              "This invite link does not match the galaxy it points to. Ask the host for a fresh link.",
+            );
+          }
+          if (cancelled) return;
+          setPhase({ kind: "join", invite: { ...peek, token: joinParams.token }, account });
+          return;
+        } catch (err) {
+          clearJoinParam();
+          setNotice(
+            err instanceof CloudApiError && err.status === 404
+              ? "That invite link is no longer valid. Ask the host for a new one."
+              : err instanceof Error
+                ? err.message
+                : "Couldn't open the invite link.",
+          );
+        }
+      }
+
+      if (account) {
+        setPhase({ kind: "loading", message: "Loading your galaxies…" });
+        try {
+          await enterAccount(account);
+        } catch {
+          // Session ended between checks: stay signed out, local data untouched.
+          reloadPage();
+          return;
+        }
+      }
+      if (!cancelled) setPhase({ kind: "ready", account });
+    })();
     return () => {
       cancelled = true;
     };
+  }, [enterAccount]);
+
+  useEffect(() => {
+    const onLost = (e: Event) => {
+      const code = (e as CustomEvent<string>).detail;
+      setAuthLost(code === "account_changed" ? "account_changed" : "signed_out");
+    };
+    window.addEventListener(AUTH_LOST_EVENT, onLost);
+    return () => window.removeEventListener(AUTH_LOST_EVENT, onLost);
   }, []);
 
-  const syncReady = phase.kind === "ready" && phase.email !== "local@offline";
+  const account = phase.kind === "ready" ? phase.account : null;
+  const syncReady = account != null && authLost == null;
   useEffect(() => {
     if (!syncReady) return;
     return enableCloudSync();
   }, [syncReady]);
 
-  const finishMigrate = async (upload: boolean) => {
-    setPhase({
-      kind: "loading",
-      message: upload ? "Uploading local maps…" : "Starting…",
-    });
-    try {
-      if (upload) {
-        await uploadLocalMapsToCloud();
-      }
-      const me = await fetchMe();
-      setPhase({
-        kind: "ready",
-        email: me.email,
-        label: identityLabel(me.email, me.displayName),
-      });
-    } catch (err) {
-      setPhase({
-        kind: "error",
-        message: err instanceof Error ? err.message : "Migration failed",
-      });
+  /** Fresh sign-in: same account resumes in place, anything else reloads. */
+  const onSignedIn = (signedIn: CloudAccount) => {
+    setOverlay(null);
+    if (account && signedIn.id === account.id) {
+      setAuthLost(null);
+      return;
     }
+    reloadPage();
+  };
+
+  const signOut = async ({ everywhere, removeCache }: { everywhere: boolean; removeCache: boolean }) => {
+    if (!account) return;
+    setBusy(true);
+    setDialogError(null);
+    try {
+      await flushCloudSavesNow();
+    } catch {
+      if (removeCache) {
+        setBusy(false);
+        setDialogError(
+          "Some changes haven't reached the cloud yet. Sign out without removing the cached copy, or try again when you're online.",
+        );
+        return;
+      }
+    }
+    try {
+      await signOutOfCloud(everywhere);
+    } catch (err) {
+      if (!(err instanceof CloudApiError && err.status === 401)) {
+        setBusy(false);
+        setDialogError("Couldn't reach the server to sign out. Check your connection and try again.");
+        return;
+      }
+    }
+    disableGoogleAutoSelect();
+    abortCloudRequests();
+    if (removeCache) removeAccountCache(account.id);
+    reloadPage();
+  };
+
+  const uploadLocal = async (ids: string[]): Promise<string | null> => {
+    const chosen = readLocalWorkspaceCampaigns().filter((c) => ids.includes(c.id));
+    const { uploaded, failed } = await uploadLocalCampaigns(chosen.map((c) => c.campaign));
+    if (failed.length === 0) return null;
+    return `Uploaded ${uploaded}. Not uploaded: ${failed
+      .map((f) => `${f.name} (${f.reason})`)
+      .join("; ")}`;
   };
 
   const finishJoin = async () => {
-    if (phase.kind !== "join") return;
+    if (phase.kind !== "join" || !phase.account) return;
     const name = joinName.trim();
     if (!name) {
-      setJoinError("Enter a display name");
+      setDialogError("Enter a display name");
       return;
     }
-    setJoinBusy(true);
-    setJoinError(null);
-    setPhase({ kind: "loading", message: "Joining map…" });
+    const { invite, account: joiner } = phase;
+    setBusy(true);
+    setDialogError(null);
     try {
       setGuestDisplayName(name);
-      const joined = await joinShareLink(phase.token, name, phase.mapId);
-      if (joined.mapId !== phase.mapId) {
-        throw new Error(
-          "Joined a different galaxy than this invite. Ask the host for a fresh link.",
-        );
+      const joined = await joinShareLink(invite.token, name, invite.mapId);
+      if (joined.mapId !== invite.mapId) {
+        throw new Error("Joined a different galaxy than this invite. Ask the host for a fresh link.");
       }
-      setCloudUserEmail(joined.identity);
-      useCampaignStore.getState().setCloudUserEmail(joined.identity);
-
-      // Load accessible maps with the invited galaxy selected.
-      try {
-        await hydrateMapsFromCloud({ preferMapId: joined.mapId });
-      } catch {
-        // Guest may only see the shared map; focus still works.
-      }
+      setPhase({ kind: "loading", message: "Joining galaxy…" });
+      await enterAccount(joiner, joined.mapId);
       await focusCloudMap(joined.mapId);
-      // Persist display name into the campaign so every device sees it.
+      // Seat roster and display name live in the campaign so every device sees them.
       const play = useCampaignStore.getState().campaign.play;
-      const order = [
-        ...(play?.playerOrder ?? []),
-        joined.identity,
-      ];
+      const order = play?.playerOrder ?? [];
       useCampaignStore.getState().syncPlayerRoster({
-        playerOrder: order,
-        displayNames: { [joined.identity]: name },
+        playerOrder: order.includes(joiner.id) ? order : [...order, joiner.id],
+        displayNames: { [joiner.id]: name },
       });
       clearJoinParam();
-      setPhase({
-        kind: "ready",
-        email: joined.identity,
-        label: identityLabel(joined.identity, joined.displayName ?? name),
-      });
+      setBusy(false);
+      setPhase({ kind: "ready", account: joiner });
     } catch (err) {
-      setJoinBusy(false);
-      setPhase({
-        kind: "join",
-        token: phase.token,
-        mapId: phase.mapId,
-        mapName: phase.mapName,
-        role: phase.role,
-      });
-      setJoinError(
-        err instanceof Error ? err.message : "Failed to join invite",
-      );
+      setBusy(false);
+      setPhase({ kind: "join", invite, account: joiner });
+      setDialogError(err instanceof Error ? err.message : "Failed to join invite");
     }
   };
 
-  if (phase.kind === "ready") {
+  if (phase.kind === "loading") {
     return (
-      <>
-        <div className="pointer-events-none fixed bottom-2 right-3 z-[60] text-[9px] font-display uppercase tracking-wider text-muted/80">
-          {phase.label}
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void p-6">
+        <div className="hud-panel w-full max-w-sm p-5 space-y-3 shadow-xl text-center">
+          <h1 className="font-display text-sm text-cyan uppercase tracking-[0.16em]">
+            Galaxy Map Maker
+          </h1>
+          <p className="text-xs text-muted" role="status">
+            {phase.message}
+          </p>
         </div>
-        {children}
-      </>
+      </div>
     );
   }
 
   if (phase.kind === "join") {
+    const { invite } = phase;
+    const cancelJoin = () => {
+      clearJoinParam();
+      reloadPage();
+    };
+    const intro = (
+      <p className="text-xs text-muted leading-relaxed">
+        You&apos;ve been invited to <span className="text-star">{invite.mapName}</span> as{" "}
+        <span className="text-cyan">{invite.role}</span>. Sign in with Google to join.
+      </p>
+    );
+    if (!phase.account) {
+      return (
+        <div className="fixed inset-0 bg-void">
+          <SignInDialog intro={intro} onSignedIn={reloadPage} onClose={cancelJoin} closeLabel="Cancel" />
+        </div>
+      );
+    }
     return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void p-6">
-        <div className="hud-panel w-full max-w-md p-5 space-y-4 shadow-xl">
-          <h1 className="font-display text-sm text-cyan uppercase tracking-[0.16em]">
-            Join multiplayer map
-          </h1>
+      <div className="fixed inset-0 bg-void">
+        <Dialog title="Join galaxy">
           <p className="text-xs text-muted leading-relaxed">
-            You&apos;ve been invited to{" "}
-            <span className="text-star">{phase.mapName}</span> as{" "}
-            <span className="text-cyan">{phase.role}</span>. Pick a name for
-            turn seats (stored only in this browser).
+            You&apos;ve been invited to <span className="text-star">{invite.mapName}</span> as{" "}
+            <span className="text-cyan">{invite.role}</span>. Choose the name other players see
+            for your turn seats.
           </p>
           <label className="block space-y-1">
             <span className="text-[10px] font-display uppercase tracking-wider text-muted">
@@ -332,111 +325,110 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
               onChange={(e) => setJoinName(e.target.value)}
               placeholder="e.g. Alex"
               maxLength={48}
-              disabled={joinBusy}
+              disabled={busy}
               autoFocus
             />
           </label>
-          {joinError && (
-            <p className="text-[11px] text-crimson">{joinError}</p>
+          {dialogError && (
+            <p className="text-[11px] text-crimson" role="alert">
+              {dialogError}
+            </p>
           )}
           <div className="flex flex-col gap-2">
             <button
               type="button"
               className="hud-btn w-full hud-btn-active"
-              disabled={joinBusy || !joinName.trim()}
+              disabled={busy || !joinName.trim()}
               onClick={() => void finishJoin()}
             >
-              Join map
+              Join galaxy
             </button>
-            <button
-              type="button"
-              className="hud-btn w-full"
-              disabled={joinBusy}
-              onClick={() => {
-                clearJoinParam();
-                window.location.reload();
-              }}
-            >
+            <button type="button" className="hud-btn w-full" disabled={busy} onClick={cancelJoin}>
               Cancel
             </button>
           </div>
-          <p className="text-[10px] text-muted">
-            Guest id: {guestIdentityEmail().slice(0, 18)}…
-          </p>
-        </div>
+          <PolicyLinks />
+        </Dialog>
       </div>
     );
   }
 
-  if (phase.kind === "migrate") {
-    return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void p-6">
-        <div className="hud-panel w-full max-w-md p-5 space-y-4 shadow-xl">
-          <h1 className="font-display text-sm text-cyan uppercase tracking-[0.16em]">
-            Upload local maps?
-          </h1>
-          <p className="text-xs text-muted leading-relaxed">
-            This browser has galaxy maps saved locally, and your cloud account (
-            <span className="text-star">{phase.email}</span>) has none yet.
-            Upload them so they sync across devices?
-          </p>
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              className="hud-btn w-full hud-btn-active"
-              onClick={() => void finishMigrate(true)}
-            >
-              Upload local maps to cloud
-            </button>
-            <button
-              type="button"
-              className="hud-btn w-full"
-              onClick={() => void finishMigrate(false)}
-            >
-              Keep browsing without uploading
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const localCampaigns = overlay === "upload" || overlay === "account" ? readLocalWorkspaceCampaigns() : [];
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void p-6">
-      <div className="hud-panel w-full max-w-sm p-5 space-y-3 shadow-xl text-center">
-        <h1 className="font-display text-sm text-cyan uppercase tracking-[0.16em]">
-          Galaxy Map Maker
-        </h1>
-        {phase.kind === "loading" ? (
-          <p className="text-xs text-muted">{phase.message}</p>
-        ) : (
-          <>
-            <p className="text-xs text-crimson leading-relaxed">{phase.message}</p>
-            <button
-              type="button"
-              className="hud-btn w-full"
-              onClick={() => window.location.reload()}
-            >
-              Retry
-            </button>
-            {import.meta.env.DEV && (
+    <>
+      {children}
+      {(notice || authLost) && (
+        <div
+          className="fixed top-2 left-1/2 z-[70] -translate-x-1/2 hud-panel px-3 py-2 text-[11px] text-fog flex items-center gap-2 max-w-[90vw]"
+          role="status"
+        >
+          {authLost === "account_changed" ? (
+            <>
+              <span>You signed in with a different account in another tab. Changes here are paused.</span>
+              <button type="button" className="hud-btn text-[11px]" onClick={reloadPage}>
+                Reload
+              </button>
+            </>
+          ) : authLost === "signed_out" ? (
+            <>
+              <span>Your session ended. Changes stay in this browser until you sign in again.</span>
+              <button type="button" className="hud-btn text-[11px]" onClick={() => setOverlay("signin")}>
+                Sign in
+              </button>
+            </>
+          ) : (
+            <>
+              <span>{notice}</span>
               <button
                 type="button"
-                className="hud-btn w-full"
-                onClick={() =>
-                  setPhase({
-                    kind: "ready",
-                    email: "local@dev (offline)",
-                    label: "local@dev (offline)",
-                  })
-                }
+                className="text-muted hover:text-cyan px-1"
+                aria-label="Dismiss"
+                onClick={() => setNotice(null)}
               >
-                Continue with local maps only
+                ×
               </button>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+            </>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className="fixed bottom-2 right-3 z-[60] text-[9px] font-display uppercase tracking-wider text-muted/80 hover:text-cyan focus-visible:text-cyan"
+        onClick={() => {
+          setDialogError(null);
+          setOverlay(account ? "account" : "signin");
+        }}
+      >
+        {account
+          ? `${account.displayName ?? account.email} · cloud`
+          : "Local only · Sign in"}
+      </button>
+      {overlay === "signin" && (
+        <SignInDialog
+          onSignedIn={onSignedIn}
+          onClose={() => setOverlay(null)}
+          closeLabel={authLost ? "Not now" : "Continue without signing in"}
+        />
+      )}
+      {overlay === "account" && account && (
+        <AccountDialog
+          account={account}
+          localCount={localCampaigns.length}
+          busy={busy}
+          error={dialogError}
+          onUploadLocal={() => setOverlay("upload")}
+          onSignOut={(opts) => void signOut(opts)}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay === "upload" && account && (
+        <UploadLocalDialog
+          campaigns={localCampaigns}
+          onUpload={uploadLocal}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+    </>
   );
 }

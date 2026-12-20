@@ -37,6 +37,35 @@ export function assertCampaignSize(bytes: number, limit: number): void {
   }
 }
 
+/**
+ * Enforce the owner's campaign count and total size. `replacingMapId` is the
+ * campaign being overwritten (its current size is not counted twice).
+ */
+export async function assertOwnerQuota(
+  env: Env,
+  ownerId: string,
+  args: { newBytes: number; replacingMapId?: string },
+): Promise<void> {
+  const usage = await env.DB.prepare(
+    `SELECT COUNT(*) AS maps,
+            COALESCE(SUM(CASE WHEN id = ?2 THEN 0 ELSE size_bytes END), 0) AS bytes
+     FROM maps WHERE owner_user_id = ?1`,
+  )
+    .bind(ownerId, args.replacingMapId ?? "")
+    .first<{ maps: number; bytes: number }>();
+  if (!args.replacingMapId && (usage?.maps ?? 0) >= MAX_MAPS_PER_USER) {
+    throw new ApiError(`Accounts can hold up to ${MAX_MAPS_PER_USER} galaxies`, 403, {
+      code: "map_limit",
+    });
+  }
+  if ((usage?.bytes ?? 0) + args.newBytes > MAX_ACCOUNT_BYTES) {
+    throw new ApiError("The owner's cloud storage is full", 413, {
+      code: "account_storage_full",
+      maxBytes: MAX_ACCOUNT_BYTES,
+    });
+  }
+}
+
 /** Key material for unauthenticated callers; hashed so raw IPs are never stored. */
 export async function clientKey(request: Request): Promise<string> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";

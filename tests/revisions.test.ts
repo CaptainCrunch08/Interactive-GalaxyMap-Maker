@@ -11,9 +11,9 @@ import {
   readActiveRevision,
   sweepGarbage,
 } from "../functions/_shared/revisions";
-import { FakeD1, fakeEnv } from "./cloudflareFakes";
+import { FakeD1, addUser, fakeEnv } from "./cloudflareFakes";
 
-const OWNER = "owner@example.test";
+const OWNER = "u-owner";
 const T0 = new Date("2026-12-20T00:00:00Z");
 const later = (ms: number) => new Date(T0.getTime() + ms);
 const AFTER_GRACE = later(UPLOAD_GRACE_MS + 1);
@@ -49,9 +49,10 @@ function expectNoDanglingReferences(ctx: Ctx): void {
 }
 
 async function createMap(ctx: Ctx, id = "m1") {
+  if (ctx.db.rows(`SELECT 1 FROM users WHERE id = ?`, OWNER).length === 0) addUser(ctx.db, OWNER);
   return createMapWithRevision(ctx.env, {
     id,
-    ownerEmail: OWNER,
+    ownerId: OWNER,
     name: "Galaxy",
     body: JSON.stringify({ v: 1 }),
     sizeBytes: 2,
@@ -96,14 +97,56 @@ describe("commitRevision", () => {
     expectNoDanglingReferences(ctx);
   });
 
-  it("rejects a save after edit access is revoked, without touching the map", async () => {
+  it("lets an editor save, and rejects the save once access is revoked", async () => {
     const ctx = fakeEnv();
     await createMap(ctx);
+    addUser(ctx.db, "u-editor");
+    const grant = (role: string) =>
+      ctx.db.sqlite
+        .prepare(`INSERT OR REPLACE INTO map_access VALUES ('m1', 'u-editor', ?, NULL, ?)`)
+        .run(role, T0.toISOString());
+    const editorSave = (expectedRevision: number) =>
+      commitRevision(ctx.env, {
+        mapId: "m1",
+        actor: "u-editor",
+        expectedRevision,
+        name: "x",
+        body: "{}",
+        sizeBytes: 2,
+        now: T0,
+      });
+
+    grant("editor");
+    expect(await editorSave(1)).toBe(2);
+
+    grant("viewer");
+    await expect(editorSave(2)).rejects.toMatchObject({ status: 403 });
+
+    ctx.db.sqlite.prepare(`DELETE FROM map_access`).run();
+    const before = activeKey(ctx);
+    await expect(editorSave(2)).rejects.toMatchObject({ status: 403 });
+    expect(activeKey(ctx)).toBe(before);
+    expect(ctx.r2.objects.size).toBe(2);
+  });
+
+  it("revocation racing a save: the save fails if access is gone at commit time", async () => {
+    const ctx = fakeEnv();
+    await createMap(ctx);
+    addUser(ctx.db, "u-editor");
+    ctx.db.sqlite
+      .prepare(`INSERT INTO map_access VALUES ('m1', 'u-editor', 'editor', NULL, ?)`)
+      .run(T0.toISOString());
+    const put = ctx.r2.put.bind(ctx.r2);
+    // The owner revokes access while the editor's upload is in flight.
+    ctx.r2.put = async (key, body) => {
+      ctx.db.sqlite.prepare(`DELETE FROM map_access WHERE user_id = 'u-editor'`).run();
+      await put(key, body);
+    };
     const before = activeKey(ctx);
     await expect(
       commitRevision(ctx.env, {
         mapId: "m1",
-        actor: "former-editor@example.test",
+        actor: "u-editor",
         expectedRevision: 1,
         name: "x",
         body: "{}",
@@ -112,7 +155,8 @@ describe("commitRevision", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(activeKey(ctx)).toBe(before);
-    expect(ctx.r2.objects.size).toBe(1);
+    await sweepGarbage(ctx.env, AFTER_GRACE);
+    expect([...ctx.r2.objects.keys()]).toEqual([before]);
   });
 
   it("uncertain commit that landed: verified as success, object never deleted", async () => {
@@ -246,14 +290,32 @@ describe("legacy maps", () => {
       .run(legacyKey, T0.toISOString(), T0.toISOString());
     db.migrate("0004_map_revisions.sql");
     db.migrate("0005_limits.sql");
+    db.migrate("0006_accounts.sql");
     const ctx = fakeEnv(db);
     await ctx.r2.put(legacyKey, JSON.stringify({ v: "legacy" }));
     expect(revisionKeys(ctx)).toEqual([legacyKey]);
 
+    // An unclaimed legacy map cannot be written with its old guest id.
+    await expect(
+      commitRevision(ctx.env, {
+        mapId: "m1",
+        actor: "guest:abc",
+        expectedRevision: 7,
+        name: "Old",
+        body: "{}",
+        sizeBytes: 2,
+        now: T0,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Operator-approved recovery assigns it to an account.
+    addUser(db, "u-recovered");
+    db.sqlite.prepare(`UPDATE maps SET owner_user_id = 'u-recovered' WHERE id = 'm1'`).run();
+
     for (let rev = 7; rev < 7 + KEEP_REVISIONS - 1; rev++) {
       await commitRevision(ctx.env, {
         mapId: "m1",
-        actor: "guest:abc",
+        actor: "u-recovered",
         expectedRevision: rev,
         name: "Old",
         body: "{}",
@@ -266,7 +328,7 @@ describe("legacy maps", () => {
 
     await commitRevision(ctx.env, {
       mapId: "m1",
-      actor: "guest:abc",
+      actor: "u-recovered",
       expectedRevision: 7 + KEEP_REVISIONS - 1,
       name: "Old",
       body: "{}",

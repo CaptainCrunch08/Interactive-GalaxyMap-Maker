@@ -1,9 +1,11 @@
 import type { Env } from "../../types";
-import { requireUserEmail } from "../../_shared/auth";
+import { requireUser } from "../../_shared/auth";
 import { handleError, json, readJson, utf8Bytes } from "../../_shared/http";
 import {
   MAX_CAMPAIGN_BYTES,
   assertCampaignSize,
+  assertOwnerQuota,
+  rateLimit,
   requestLimitFor,
 } from "../../_shared/limits";
 import { listMapsForUser } from "../../_shared/mapsDb";
@@ -11,8 +13,8 @@ import { createMapWithRevision } from "../../_shared/revisions";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
-    const email = await requireUserEmail(context.request, context.env);
-    const maps = await listMapsForUser(context.env, email);
+    const user = requireUser(context);
+    const maps = await listMapsForUser(context.env, user.id);
     return json({ maps });
   } catch (err) {
     return handleError(err);
@@ -25,29 +27,37 @@ type CreateBody = {
   campaign?: unknown;
 };
 
+const MAP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
-    const email = await requireUserEmail(context.request, context.env);
+    const user = requireUser(context);
+    await rateLimit(context.env, `map-create:${user.id}`, 30, 3600);
     const body = await readJson<CreateBody>(
       context.request,
       requestLimitFor(MAX_CAMPAIGN_BYTES),
     );
-    const id = body.id?.trim() || crypto.randomUUID();
+    const requestedId = typeof body.id === "string" ? body.id.trim() : "";
+    if (requestedId && !MAP_ID_RE.test(requestedId)) {
+      return json({ error: "Invalid map id" }, 400);
+    }
+    const id = requestedId || crypto.randomUUID();
     const name =
-      (typeof body.name === "string" && body.name.trim()) ||
+      (typeof body.name === "string" && body.name.trim().slice(0, 120)) ||
       (body.campaign &&
       typeof body.campaign === "object" &&
       body.campaign !== null &&
       "name" in body.campaign &&
       typeof (body.campaign as { name: unknown }).name === "string"
-        ? (body.campaign as { name: string }).name
+        ? (body.campaign as { name: string }).name.slice(0, 120)
         : "Untitled Galaxy");
     const serialized = JSON.stringify(body.campaign ?? { version: 1, name });
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, MAX_CAMPAIGN_BYTES);
+    await assertOwnerQuota(context.env, user.id, { newBytes: sizeBytes });
     const meta = await createMapWithRevision(context.env, {
       id,
-      ownerEmail: email,
+      ownerId: user.id,
       name,
       body: serialized,
       sizeBytes,

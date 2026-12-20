@@ -1,8 +1,4 @@
 import type { Campaign } from "../types/campaign";
-import {
-  getGuestDisplayName,
-  getOrCreateGuestId,
-} from "./guestIdentity";
 
 export type MapRole = "owner" | "editor" | "viewer";
 
@@ -13,7 +9,7 @@ export type CloudMapMeta = {
   createdAt: string;
   revision: number;
   role: MapRole;
-  ownerEmail: string;
+  ownerId: string;
 };
 
 export type CloudMapDetail = CloudMapMeta & {
@@ -21,17 +17,22 @@ export type CloudMapDetail = CloudMapMeta & {
 };
 
 export type CloudMapMember = {
-  email: string;
+  userId: string;
   role: Exclude<MapRole, "owner">;
   createdAt: string;
   displayName?: string | null;
 };
 
 export type CloudMapMembersResponse = {
-  ownerEmail: string;
-  ownerDisplayName?: string | null;
+  ownerId: string;
   members: CloudMapMember[];
   role: MapRole;
+};
+
+export type CloudAccount = {
+  id: string;
+  email: string;
+  displayName: string | null;
 };
 
 export type CloudShareLink = {
@@ -71,54 +72,47 @@ export class CloudApiError extends Error {
   }
 }
 
-function authHeaders(): HeadersInit {
-  const headers: Record<string, string> = {
-    "X-Guest-Id": getOrCreateGuestId(),
-  };
-  const displayName = getGuestDisplayName();
-  if (displayName) headers["X-Guest-Display-Name"] = displayName;
+/** The account this page loaded; the server refuses requests from a different session. */
+let expectedAccountId: string | null = null;
+let accountRequests = new AbortController();
 
-  // Optional local override (forces a fixed identity — avoid for multiplayer tests).
-  if (import.meta.env.DEV) {
-    const email = import.meta.env.VITE_DEV_AUTH_EMAIL as string | undefined;
-    if (email && import.meta.env.VITE_FORCE_DEV_EMAIL === "1") {
-      headers["X-Dev-Email"] = email;
-    }
-  }
-  return headers;
+export function setApiAccount(id: string | null): void {
+  expectedAccountId = id;
 }
+
+/** Cancel every in-flight request (sign-out, account switch). */
+export function abortCloudRequests(): void {
+  accountRequests.abort();
+  accountRequests = new AbortController();
+}
+
+/** Fired when the session ends or another tab switches accounts. */
+export const AUTH_LOST_EVENT = "gmm:auth-lost";
 
 /** Abort hung /api calls (dead pages:dev used to freeze "Checking session…"). */
 const API_TIMEOUT_MS = 8_000;
+/** Large campaign uploads need longer than metadata calls. */
+const UPLOAD_TIMEOUT_MS = 60_000;
 
-async function api<T>(
-  path: string,
-  init?: RequestInit,
-  opts?: { skipAuth?: boolean },
-): Promise<T> {
-  const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
-  const signal =
-    init?.signal != null
-      ? AbortSignal.any([init.signal, timeout])
-      : timeout;
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const timeout = AbortSignal.timeout(init?.body ? UPLOAD_TIMEOUT_MS : API_TIMEOUT_MS);
+  const signals = [timeout, accountRequests.signal];
+  if (init?.signal) signals.push(init.signal);
   let res: Response;
   try {
     res = await fetch(path, {
       ...init,
-      signal,
+      signal: AbortSignal.any(signals),
       credentials: "same-origin",
       headers: {
         Accept: "application/json",
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(opts?.skipAuth ? {} : authHeaders()),
+        ...(expectedAccountId ? { "X-Account-Id": expectedAccountId } : {}),
         ...(init?.headers ?? {}),
       },
     });
   } catch (err) {
-    if (
-      err instanceof DOMException &&
-      (err.name === "TimeoutError" || err.name === "AbortError")
-    ) {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
       throw new TypeError(
         "Cannot reach /api (timed out). Run `npm run pages:dev` on port 8788 alongside Vite.",
       );
@@ -162,8 +156,12 @@ async function api<T>(
       typeof obj.error === "string"
         ? obj.error
         : `Request failed (${res.status})`;
+    const code = typeof obj.code === "string" ? obj.code : undefined;
+    if (expectedAccountId && (code === "signed_out" || code === "account_changed")) {
+      window.dispatchEvent(new CustomEvent(AUTH_LOST_EVENT, { detail: code }));
+    }
     throw new CloudApiError(msg, res.status, {
-      code: typeof obj.code === "string" ? obj.code : undefined,
+      code,
       revision: typeof obj.revision === "number" ? obj.revision : undefined,
       turnEmail: typeof obj.turnEmail === "string" ? obj.turnEmail : undefined,
     });
@@ -183,17 +181,31 @@ function normalizeMeta(raw: Partial<CloudMapMeta> & { id: string }): CloudMapMet
       raw.role === "editor" || raw.role === "viewer" || raw.role === "owner"
         ? raw.role
         : "owner",
-    ownerEmail: (raw.ownerEmail ?? "").toLowerCase(),
+    ownerId: raw.ownerId ?? "",
   };
 }
 
-export async function fetchMe(): Promise<{
-  email: string;
-  id: string;
-  kind?: string;
-  displayName?: string | null;
-}> {
+export async function fetchMe(): Promise<CloudAccount> {
   return api("/api/me");
+}
+
+/** Begin Google sign-in: returns the public client id and a one-time nonce. */
+export async function startSignIn(): Promise<{ clientId: string; nonce: string }> {
+  return api("/api/auth/start", { method: "POST" });
+}
+
+export async function completeGoogleSignIn(credential: string): Promise<CloudAccount> {
+  return api("/api/auth/google", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+}
+
+export async function signOutOfCloud(everywhere: boolean): Promise<void> {
+  await api("/api/auth/logout", {
+    method: "POST",
+    body: JSON.stringify({ everywhere }),
+  });
 }
 
 export async function listCloudMaps(): Promise<CloudMapMeta[]> {
@@ -256,17 +268,6 @@ export async function listMapMembers(
   return api(`/api/maps/${encodeURIComponent(mapId)}/members`);
 }
 
-export async function inviteMapMember(
-  mapId: string,
-  email: string,
-  role: "editor" | "viewer" = "editor",
-): Promise<CloudMapMembersResponse> {
-  return api(`/api/maps/${encodeURIComponent(mapId)}/members`, {
-    method: "POST",
-    body: JSON.stringify({ email, role }),
-  });
-}
-
 /** Persist the caller's display name into map membership (and campaign via sync). */
 export async function updateMyDisplayName(
   mapId: string,
@@ -280,10 +281,10 @@ export async function updateMyDisplayName(
 
 export async function removeMapMember(
   mapId: string,
-  email: string,
+  userId: string,
 ): Promise<void> {
   await api(
-    `/api/maps/${encodeURIComponent(mapId)}/members?email=${encodeURIComponent(email)}`,
+    `/api/maps/${encodeURIComponent(mapId)}/members?user=${encodeURIComponent(userId)}`,
     { method: "DELETE" },
   );
 }
@@ -305,9 +306,7 @@ export async function createShareLink(
 }
 
 export async function peekShareLink(token: string): Promise<CloudSharePeek> {
-  return api(`/api/share/${encodeURIComponent(token)}`, undefined, {
-    skipAuth: true,
-  });
+  return api(`/api/share/${encodeURIComponent(token)}`);
 }
 
 export async function joinShareLink(

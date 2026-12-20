@@ -13,6 +13,7 @@ export class FakeD1 {
   private faults: Fault[] = [];
 
   constructor(migrations: "all" | string[] = "all") {
+    this.sqlite.exec("PRAGMA foreign_keys = ON");
     const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort();
     for (const file of migrations === "all" ? files : migrations) {
       this.migrate(file);
@@ -122,6 +123,17 @@ export class FakeR2 {
   }
 }
 
-export function fakeEnv(db = new FakeD1(), r2 = new FakeR2()) {
-  return { db, r2, env: { DB: db, MAPS: r2 } as unknown as Env };
+export function fakeEnv(db = new FakeD1(), r2 = new FakeR2(), vars: Partial<Env> = {}) {
+  return { db, r2, env: { DB: db, MAPS: r2, ...vars } as unknown as Env };
+}
+
+/** Insert an active account directly, as if it had signed in before. */
+export function addUser(db: FakeD1, id: string, email = `${id}@example.test`): string {
+  db.sqlite
+    .prepare(
+      `INSERT INTO users (id, google_sub, email, created_at, last_login_at)
+       VALUES (?, ?, ?, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+    )
+    .run(id, `sub-${id}`, email);
+  return id;
 }

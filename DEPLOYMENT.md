@@ -84,4 +84,68 @@ Preview hosts are served with `X-Robots-Tag: noindex`.
   builds to `test/*` (Settings > Builds > Branch control).
 - **Preview access**: Settings > General > "Enable access policy" protects all preview
   deployments with Cloudflare Access (free for up to 50 users). Production is not affected.
-- **Google OAuth client** (Phase 2): see "Google sign-in" below.
+- **Google OAuth client**: see "Google sign-in" below.
+
+## Google sign-in
+
+The browser loads Google Identity Services only when the sign-in dialog opens, shows Google's
+button, and posts the resulting ID token to `/api/auth/google`. The server verifies it with
+`jose` (Google's keys, issuer, audience, expiry, nonce, verified email), maps the Google `sub`
+to `users.id`, and issues an opaque session cookie (`__Host-gmm_session`; only its SHA-256 is
+stored in `sessions`). Sessions expire after 14 idle days or 30 days, rotate daily, and are
+checked on every API request. No client secret, signing key or other secret is used.
+
+Google Cloud Console > APIs & Services > Credentials > OAuth 2.0 Client ID (Web application):
+
+- Authorised JavaScript origins: `https://galaxymapmaker.com`,
+  `https://galaxy-map-maker.pages.dev`, `https://staging.galaxy-map-maker.pages.dev`,
+  `https://test-hardening.galaxy-map-maker.pages.dev` (one per preview branch you test on),
+  `http://localhost:8788`, `http://localhost:5173`. Google does not accept wildcards or
+  `127.0.0.1`; open local dev at `localhost`.
+- Authorised redirect URIs: none (popup mode).
+- OAuth consent screen: scopes `openid`, `email`, `profile` only. While the app is in
+  "Testing", add each tester as a test user.
+- The client secret is not used; do not store it anywhere.
+
+Variables (both public, set in `wrangler.toml`):
+
+| Variable | Value | Notes |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | the OAuth client id | Same client for all environments. Missing → sign-in shows "unavailable"; the app stays usable locally. |
+| `PUBLIC_REGISTRATION` | unset | Only `"true"` opens registration. Otherwise new accounts need a `beta_testers` row. |
+
+Approve a tester (staging shown; production needs `--env production` and approval):
+
+```bash
+npx wrangler d1 execute galaxy-map-saves-staging --remote --command \
+  "INSERT INTO beta_testers (email, added_at) VALUES ('person@example.com', datetime('now'))"
+```
+
+Removing a `beta_testers` row prevents new sign-ups only. To lock out an existing account:
+`UPDATE users SET status = 'disabled' WHERE id = '<user id>'` (its sessions stop working
+immediately) and optionally `DELETE FROM sessions WHERE user_id = '<user id>'`.
+
+### Campaigns saved before accounts
+
+Maps created before migration 0006 have no `owner_user_id`. They are kept but hidden; their
+old guest ids and invite links grant nothing. An operator assigns one to an account only after
+confirming ownership with the person (guest ids and emails were never authenticated):
+
+```bash
+node scripts/recover-legacy-map.mjs staging <map id> <user id>          # dry run
+node scripts/recover-legacy-map.mjs staging <map id> <user id> --apply
+```
+
+The user id is shown in the account dialog. Local campaigns in a browser are never uploaded
+automatically; signed-in users choose which ones to upload.
+
+### Verifying an environment
+
+```bash
+node scripts/smoke-cloud.mjs local   http://127.0.0.1:8788
+node scripts/smoke-cloud.mjs staging https://test-hardening.galaxy-map-maker.pages.dev
+```
+
+The script creates two temporary accounts and sessions in the target D1, checks headers,
+sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
+fixtures. It refuses production. Real Google sign-in must still be tried in a browser.

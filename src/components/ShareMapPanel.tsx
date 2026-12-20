@@ -3,7 +3,6 @@ import {
   CloudApiError,
   createShareLink,
   getShareLink,
-  inviteMapMember,
   listMapMembers,
   removeMapMember,
   updateMyDisplayName,
@@ -49,16 +48,13 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
   const role: MapRole = mapRoles[mapId] ?? "owner";
   const play = normalizeCampaignPlay(campaign.play);
 
-  const [ownerEmail, setOwnerEmail] = useState("");
+  const [ownerId, setOwnerId] = useState("");
   const [members, setMembers] = useState<CloudMapMember[]>([]);
   const [shareLink, setShareLink] = useState<CloudShareLink | null>(null);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
   const [linkRole, setLinkRole] = useState<"editor" | "viewer">("editor");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showEmailInvite, setShowEmailInvite] = useState(false);
   const [myName, setMyName] = useState(getGuestDisplayName() ?? "");
 
   const labelFor = useCallback(
@@ -79,9 +75,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     try {
       const data = await listMapMembers(mapId);
       const nextMembers = Array.isArray(data.members) ? data.members : [];
-      setOwnerEmail(
-        typeof data.ownerEmail === "string" ? data.ownerEmail : "",
-      );
+      setOwnerId(typeof data.ownerId === "string" ? data.ownerId : "");
       setMembers(nextMembers);
       if (role === "owner") {
         try {
@@ -94,19 +88,19 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
       }
 
       const order = [
-        typeof data.ownerEmail === "string" ? data.ownerEmail : "",
-        ...nextMembers.map((m) => m.email),
+        typeof data.ownerId === "string" ? data.ownerId : "",
+        ...nextMembers.map((m) => m.userId),
       ].filter(Boolean);
       const names: Record<string, string> = {};
-      if (data.ownerEmail === cloudUserEmail) {
+      if (data.ownerId === cloudUserEmail) {
         const self = getGuestDisplayName();
-        if (self) names[data.ownerEmail] = self;
+        if (self) names[data.ownerId] = self;
       }
       for (const m of nextMembers) {
-        if (m.displayName?.trim()) names[m.email] = m.displayName.trim();
-        if (m.email === cloudUserEmail) {
+        if (m.displayName?.trim()) names[m.userId] = m.displayName.trim();
+        if (m.userId === cloudUserEmail) {
           const self = getGuestDisplayName();
-          if (self) names[m.email] = self;
+          if (self) names[m.userId] = self;
         }
       }
       // Keep existing campaign names when API has none.
@@ -145,19 +139,19 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const roster: RosterPlayer[] = useMemo(() => {
     const list: RosterPlayer[] = [];
-    const ownerId = ownerEmail || (role === "owner" ? cloudUserEmail : null);
-    if (ownerId) {
+    const owner = ownerId || (role === "owner" ? cloudUserEmail : null);
+    if (owner) {
       list.push({
-        id: ownerId,
-        label: labelFor(ownerId),
+        id: owner,
+        label: labelFor(owner),
         role: "owner",
       });
     }
     for (const m of members) {
-      if (ownerId && m.email === ownerId) continue;
+      if (owner && m.userId === owner) continue;
       list.push({
-        id: m.email,
-        label: labelFor(m.email, m.displayName),
+        id: m.userId,
+        label: labelFor(m.userId, m.displayName),
         role: m.role,
       });
     }
@@ -171,7 +165,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
       });
     }
     return list;
-  }, [ownerEmail, members, labelFor, role, cloudUserEmail, play.playerOrder]);
+  }, [ownerId, members, labelFor, role, cloudUserEmail, play.playerOrder]);
 
   const editors = roster.filter((p) => p.role !== "viewer");
   const heads = rootFactions(campaign.factions ?? []);
@@ -262,37 +256,15 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     }
   };
 
-  const onInvite = async () => {
+  const onRemove = async (userId: string) => {
     setBusy(true);
     setError(null);
     try {
-      const data = await inviteMapMember(mapId, inviteEmail, inviteRole);
-      setOwnerEmail(data.ownerEmail);
-      setMembers(data.members);
-      setInviteEmail("");
-      await refresh();
-    } catch (err) {
-      setError(
-        err instanceof CloudApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "Invite failed",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onRemove = async (email: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await removeMapMember(mapId, email);
+      await removeMapMember(mapId, userId);
       for (const [fid, assigned] of Object.entries(
         play.playerEmailsByFactionId ?? {},
       )) {
-        if (assigned === email) setPlayerEmailForFaction(fid, null);
+        if (assigned === userId) setPlayerEmailForFaction(fid, null);
       }
       await refresh();
     } catch (err) {
@@ -342,7 +314,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                 const order =
                   (play.playerOrder?.length ?? 0) > 0
                     ? (play.playerOrder ?? [])
-                    : [self, ...members.map((m) => m.email)].filter(Boolean);
+                    : [self, ...members.map((m) => m.userId)].filter(Boolean);
                 syncPlayerRoster({
                   playerOrder: order,
                   displayNames: { [self]: trimmed },
@@ -458,50 +430,6 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             <p className="text-[9px] text-muted break-all leading-relaxed">
               {inviteUrl(shareLink.token, mapId)}
             </p>
-          )}
-
-          <button
-            type="button"
-            className="text-[10px] text-muted hover:text-cyan underline-offset-2 hover:underline"
-            onClick={() => setShowEmailInvite((v) => !v)}
-          >
-            {showEmailInvite ? "Hide email invite" : "Invite by Access email…"}
-          </button>
-
-          {showEmailInvite && (
-            <div className="space-y-1.5 pt-1">
-              <input
-                type="email"
-                className="hud-input w-full text-[11px]"
-                placeholder="player@email.com"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                disabled={busy}
-              />
-              <div className="flex gap-1.5">
-                <select
-                  className="hud-input flex-1 text-[11px]"
-                  value={inviteRole}
-                  onChange={(e) =>
-                    setInviteRole(
-                      e.target.value === "viewer" ? "viewer" : "editor",
-                    )
-                  }
-                  disabled={busy}
-                >
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button
-                  type="button"
-                  className="hud-btn text-[11px]"
-                  disabled={busy || !inviteEmail.includes("@")}
-                  onClick={() => void onInvite()}
-                >
-                  Invite
-                </button>
-              </div>
-            </div>
           )}
         </div>
       )}

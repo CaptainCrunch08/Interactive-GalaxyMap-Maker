@@ -1,10 +1,8 @@
 import type { Env } from "../../types";
-import { requireUserEmail } from "../../_shared/auth";
+import { requireUser } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
-import {
-  getShareLinkByToken,
-  upsertMapMember,
-} from "../../_shared/mapsDb";
+import { rateLimit } from "../../_shared/limits";
+import { getShareLinkByToken, upsertMapAccess } from "../../_shared/mapsDb";
 
 type Body = {
   token?: string;
@@ -15,15 +13,16 @@ type Body = {
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
-    const identity = await requireUserEmail(context.request, context.env);
+    const user = requireUser(context);
+    await rateLimit(context.env, `join:${user.id}`, 20, 3600);
     const body = await readJson<Body>(context.request);
-    const token = body.token?.trim() ?? "";
+    const token = typeof body.token === "string" ? body.token.trim() : "";
     if (!token) return json({ error: "token required" }, 400);
 
     const link = await getShareLinkByToken(context.env, token);
     if (!link) return json({ error: "Invite not found" }, 404);
 
-    const expectedMapId = body.mapId?.trim();
+    const expectedMapId = typeof body.mapId === "string" ? body.mapId.trim() : "";
     if (expectedMapId && expectedMapId !== link.mapId) {
       return json(
         {
@@ -35,35 +34,23 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
+    const displayName =
+      (typeof body.displayName === "string" && body.displayName.trim().slice(0, 48)) || null;
+
     // Owner already has access — joining is a no-op membership-wise.
-    if (link.ownerEmail === identity) {
-      return json({
-        mapId: link.mapId,
-        role: "owner" as const,
-        identity,
-        displayName: body.displayName?.trim().slice(0, 48) || null,
-      });
+    if (link.ownerId === user.id) {
+      return json({ mapId: link.mapId, role: "owner" as const, identity: user.id, displayName });
     }
 
-    const displayName =
-      body.displayName?.trim().slice(0, 48) ||
-      context.request.headers.get("X-Guest-Display-Name")?.trim().slice(0, 48) ||
-      null;
-
-    await upsertMapMember(context.env, {
+    await upsertMapAccess(context.env, {
       mapId: link.mapId,
-      email: identity,
+      userId: user.id,
       role: link.role,
       createdAt: new Date().toISOString(),
       displayName,
     });
 
-    return json({
-      mapId: link.mapId,
-      role: link.role,
-      identity,
-      displayName,
-    });
+    return json({ mapId: link.mapId, role: link.role, identity: user.id, displayName });
   } catch (err) {
     return handleError(err);
   }

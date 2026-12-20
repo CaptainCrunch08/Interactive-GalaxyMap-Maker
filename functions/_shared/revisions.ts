@@ -1,6 +1,6 @@
 import type { Env, MapMeta } from "../types";
 import { ApiError } from "./http";
-import type { MapRow } from "./mapsDb";
+import { MAP_COLUMNS, type MapRow } from "./mapsDb";
 
 /** Newest revisions kept per map, including the active one. */
 export const KEEP_REVISIONS = 5;
@@ -137,9 +137,9 @@ export async function commitRevision(
         `UPDATE maps SET name = ?, updated_at = ?, r2_key = ?, size_bytes = ?,
            revision = revision + 1
          WHERE id = ? AND revision = ?
-           AND (owner_email = ? OR EXISTS (
-             SELECT 1 FROM map_members
-             WHERE map_id = maps.id AND email = ? AND role = 'editor'))`,
+           AND (owner_user_id = ? OR EXISTS (
+             SELECT 1 FROM map_access
+             WHERE map_id = maps.id AND user_id = ? AND role = 'editor'))`,
       ).bind(
         args.name,
         at,
@@ -172,7 +172,7 @@ export async function createMapWithRevision(
   env: Env,
   args: {
     id: string;
-    ownerEmail: string;
+    ownerId: string;
     name: string;
     body: string;
     sizeBytes: number;
@@ -188,7 +188,7 @@ export async function createMapWithRevision(
     createdAt: at,
     revision: 1,
     role: "owner",
-    ownerEmail: args.ownerEmail,
+    ownerId: args.ownerId,
   };
   await stageUpload(env, key, args.body, args.now);
 
@@ -197,10 +197,11 @@ export async function createMapWithRevision(
     const [insert] = await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO maps
-           (id, owner_email, name, r2_key, updated_at, created_at, revision, size_bytes)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+           (id, owner_email, owner_user_id, name, r2_key, updated_at, created_at, revision,
+            size_bytes)
+         VALUES (?, '', ?, ?, ?, ?, ?, 1, ?)
          ON CONFLICT(id) DO NOTHING`,
-      ).bind(args.id, args.ownerEmail, args.name, key, at, at, args.sizeBytes),
+      ).bind(args.id, args.ownerId, args.name, key, at, at, args.sizeBytes),
       env.DB.prepare(
         `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
          SELECT id, 1, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
@@ -233,8 +234,7 @@ export async function readActiveRevision(
   let row: MapRow | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     row = await env.DB.prepare(
-      `SELECT id, owner_email, name, r2_key, updated_at, created_at, revision
-       FROM maps WHERE id = ?`,
+      `SELECT ${MAP_COLUMNS} FROM maps WHERE id = ?`,
     )
       .bind(mapId)
       .first<MapRow>();
@@ -248,30 +248,30 @@ export async function readActiveRevision(
 /** Delete a map's rows and queue every revision object for cleanup. */
 export async function deleteMapWithRevisions(
   env: Env,
-  ownerEmail: string,
+  ownerId: string,
   mapId: string,
   now: Date,
 ): Promise<boolean> {
   const at = now.toISOString();
-  const owned = `EXISTS (SELECT 1 FROM maps WHERE id = ?1 AND owner_email = ?2)`;
+  const owned = `EXISTS (SELECT 1 FROM maps WHERE id = ?1 AND owner_user_id = ?2)`;
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
        SELECT r2_key, ?3 FROM map_revisions WHERE map_id = ?1 AND ${owned}`,
-    ).bind(mapId, ownerEmail, at),
+    ).bind(mapId, ownerId, at),
     env.DB.prepare(
       `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
-       SELECT r2_key, ?3 FROM maps WHERE id = ?1 AND owner_email = ?2`,
-    ).bind(mapId, ownerEmail, at),
-    ...["map_share_links", "map_members", "map_revisions"].map((table) =>
+       SELECT r2_key, ?3 FROM maps WHERE id = ?1 AND owner_user_id = ?2`,
+    ).bind(mapId, ownerId, at),
+    ...["map_share_links", "map_members", "map_access", "map_revisions"].map((table) =>
       env.DB.prepare(`DELETE FROM ${table} WHERE map_id = ?1 AND ${owned}`).bind(
         mapId,
-        ownerEmail,
+        ownerId,
       ),
     ),
-    env.DB.prepare(`DELETE FROM maps WHERE id = ?1 AND owner_email = ?2`).bind(
+    env.DB.prepare(`DELETE FROM maps WHERE id = ?1 AND owner_user_id = ?2`).bind(
       mapId,
-      ownerEmail,
+      ownerId,
     ),
   ]);
   return (results.at(-1)?.meta.changes ?? 0) > 0;
