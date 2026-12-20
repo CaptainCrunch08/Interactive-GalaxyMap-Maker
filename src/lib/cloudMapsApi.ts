@@ -1,6 +1,21 @@
 import type { Campaign } from "../types/campaign";
 
-export type MapRole = "owner" | "editor" | "viewer";
+/** owner > gm (game master) > player > viewer (spectator). */
+export type MapRole = "owner" | "gm" | "player" | "viewer";
+export type MemberRole = Exclude<MapRole, "owner">;
+export type InviteRole = "player" | "viewer";
+
+export const ROLE_LABELS: Record<MapRole, string> = {
+  owner: "Owner",
+  gm: "Game master",
+  player: "Player",
+  viewer: "Spectator",
+};
+
+/** Owners and game masters may edit the galaxy and run the campaign at any time. */
+export function canRunCampaign(role: MapRole | undefined): boolean {
+  return role === "owner" || role === "gm";
+}
 
 export type CloudMapMeta = {
   id: string;
@@ -9,7 +24,8 @@ export type CloudMapMeta = {
   createdAt: string;
   revision: number;
   role: MapRole;
-  ownerId: string;
+  /** The signed-in account's player id in this campaign (seats, turns, names). */
+  playerId: string;
 };
 
 export type CloudMapDetail = CloudMapMeta & {
@@ -17,22 +33,23 @@ export type CloudMapDetail = CloudMapMeta & {
 };
 
 export type CloudMapMember = {
-  userId: string;
-  role: Exclude<MapRole, "owner">;
+  playerId: string;
+  role: MemberRole;
   createdAt: string;
   displayName?: string | null;
 };
 
 export type CloudMapBlock = {
-  userId: string;
+  playerId: string;
   displayName: string | null;
   createdAt: string;
 };
 
 export type CloudMapMembersResponse = {
-  ownerId: string;
-  members: CloudMapMember[];
+  you: string;
   role: MapRole;
+  owner: { playerId: string; displayName: string | null };
+  members: CloudMapMember[];
   /** Removed players (owner only). */
   blocked?: CloudMapBlock[];
 };
@@ -45,21 +62,22 @@ export type CloudAccount = {
 
 export type CloudShareLink = {
   token: string;
-  role: Exclude<MapRole, "owner">;
+  role: InviteRole;
   createdAt: string;
+  expiresAt: string;
 };
 
 export type CloudSharePeek = {
   mapId: string;
   mapName: string;
-  role: Exclude<MapRole, "owner">;
+  role: InviteRole;
+  expiresAt?: string;
 };
 
 export type CloudShareJoinResult = {
   mapId: string;
   role: MapRole;
-  identity: string;
-  displayName: string | null;
+  playerId: string;
 };
 
 export class CloudApiError extends Error {
@@ -127,7 +145,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw err;
   }
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204 || res.status === 304) return undefined as T;
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -186,10 +204,10 @@ function normalizeMeta(raw: Partial<CloudMapMeta> & { id: string }): CloudMapMet
     revision:
       typeof raw.revision === "number" && raw.revision >= 1 ? raw.revision : 1,
     role:
-      raw.role === "editor" || raw.role === "viewer" || raw.role === "owner"
+      raw.role === "gm" || raw.role === "player" || raw.role === "viewer" || raw.role === "owner"
         ? raw.role
         : "owner",
-    ownerId: raw.ownerId ?? "",
+    playerId: raw.playerId ?? "",
   };
 }
 
@@ -231,6 +249,26 @@ export async function getCloudMap(id: string): Promise<CloudMapDetail> {
   };
 }
 
+/** Matches the server's ETag for a revision the client already holds. */
+export function mapEtag(revision: number, role: MapRole): string {
+  return `"r${revision}-${role}"`;
+}
+
+/**
+ * Revision check: `null` when the client's copy (revision and role) is
+ * current, which costs the server one D1 read and no storage read.
+ */
+export async function getCloudMapIfChanged(
+  id: string,
+  known: { revision: number; role: MapRole },
+): Promise<CloudMapDetail | null> {
+  const data = await api<CloudMapDetail | undefined>(`/api/maps/${encodeURIComponent(id)}`, {
+    headers: { "If-None-Match": mapEtag(known.revision, known.role) },
+  });
+  if (!data) return null;
+  return { ...normalizeMeta(data), campaign: data.campaign };
+}
+
 export async function createCloudMap(args: {
   id?: string;
   name?: string;
@@ -249,13 +287,15 @@ export async function putCloudMap(
     name?: string;
     campaign: Campaign;
     expectedRevision: number;
+    /** Reused when retrying the same save so a lost response is not applied twice. */
+    saveId: string;
   },
 ): Promise<CloudMapMeta> {
   const data = await api<CloudMapMeta>(
     `/api/maps/${encodeURIComponent(id)}`,
     {
       method: "PUT",
-      headers: { "If-Match": String(args.expectedRevision) },
+      headers: { "If-Match": String(args.expectedRevision), "X-Save-Id": args.saveId },
       body: JSON.stringify({
         name: args.name,
         campaign: args.campaign,
@@ -287,22 +327,42 @@ export async function updateMyDisplayName(
   });
 }
 
+/** Owner removes (and bans) a member, or a member passes their own id to leave. */
 export async function removeMapMember(
   mapId: string,
-  userId: string,
+  playerId: string,
 ): Promise<void> {
   await api(
-    `/api/maps/${encodeURIComponent(mapId)}/members?user=${encodeURIComponent(userId)}`,
+    `/api/maps/${encodeURIComponent(mapId)}/members?player=${encodeURIComponent(playerId)}`,
     { method: "DELETE" },
   );
 }
 
 /** Let a removed player join again through an invite link. */
-export async function unblockMapMember(mapId: string, userId: string): Promise<void> {
+export async function unblockMapMember(mapId: string, playerId: string): Promise<void> {
   await api(
-    `/api/maps/${encodeURIComponent(mapId)}/members?unblock=${encodeURIComponent(userId)}`,
+    `/api/maps/${encodeURIComponent(mapId)}/members?unblock=${encodeURIComponent(playerId)}`,
     { method: "DELETE" },
   );
+}
+
+export async function setMapMemberRole(
+  mapId: string,
+  playerId: string,
+  role: MemberRole,
+): Promise<CloudMapMembersResponse> {
+  return api(
+    `/api/maps/${encodeURIComponent(mapId)}/members?player=${encodeURIComponent(playerId)}`,
+    { method: "PATCH", body: JSON.stringify({ role }) },
+  );
+}
+
+/** Hand the galaxy to a member; the caller stays on as game master. */
+export async function transferMapOwnership(mapId: string, playerId: string): Promise<void> {
+  await api(`/api/maps/${encodeURIComponent(mapId)}/transfer`, {
+    method: "POST",
+    body: JSON.stringify({ playerId }),
+  });
 }
 
 export async function getShareLink(
@@ -311,14 +371,22 @@ export async function getShareLink(
   return api(`/api/maps/${encodeURIComponent(mapId)}/share-link`);
 }
 
+export const INVITE_EXPIRY_DAYS = [1, 7, 30] as const;
+export type InviteExpiryDays = (typeof INVITE_EXPIRY_DAYS)[number];
+
 export async function createShareLink(
   mapId: string,
-  role: "editor" | "viewer" = "editor",
+  role: InviteRole = "player",
+  expiresInDays: InviteExpiryDays = 7,
 ): Promise<{ link: CloudShareLink }> {
   return api(`/api/maps/${encodeURIComponent(mapId)}/share-link`, {
     method: "POST",
-    body: JSON.stringify({ role }),
+    body: JSON.stringify({ role, expiresInDays }),
   });
+}
+
+export async function revokeShareLink(mapId: string): Promise<void> {
+  await api(`/api/maps/${encodeURIComponent(mapId)}/share-link`, { method: "DELETE" });
 }
 
 export async function peekShareLink(token: string): Promise<CloudSharePeek> {

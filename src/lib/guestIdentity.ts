@@ -1,6 +1,8 @@
 const GUEST_NAME_KEY = "galaxy-guest-display-name";
 
-const ACCOUNT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Account ids (older seats) and campaign player ids. */
+const ACCOUNT_ID_RE =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{18})$/i;
 
 /** Display name for turn seats, remembered in this browser. */
 export function getGuestDisplayName(): string | null {

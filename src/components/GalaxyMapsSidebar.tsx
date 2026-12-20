@@ -12,6 +12,8 @@ import {
 import { ShareMapPanel } from "./ShareMapPanel";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useAccountControls } from "../lib/accountContext";
+import { ROLE_LABELS } from "../lib/cloudMapsApi";
+import { SyncStatusBadge } from "./SyncStatusBadge";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -113,7 +115,7 @@ export function GalaxyMapsSidebar() {
               <>
                 <p className="min-w-0 text-[10px] text-muted">
                   <span className="block font-display uppercase tracking-wider text-cyan">
-                    Cloud
+                    Cloud · <SyncStatusBadge />
                   </span>
                   <span className="block truncate text-star">
                     {accountControls.account.displayName ?? accountControls.account.email}
@@ -181,7 +183,7 @@ export function GalaxyMapsSidebar() {
                   </span>
                   {role !== "owner" && (
                     <span className="block text-[9px] uppercase tracking-wider text-muted truncate">
-                      Shared · {role}
+                      Shared · {ROLE_LABELS[role]}
                     </span>
                   )}
                 </button>

@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSession, LOGIN_COOKIE, SESSION_COOKIE } from "../functions/_shared/auth";
-import { onRequest as middleware } from "../functions/api/_middleware";
 import * as google from "../functions/api/auth/google";
 import * as logout from "../functions/api/auth/logout";
 import * as start from "../functions/api/auth/start";
@@ -12,64 +11,11 @@ import * as shareLink from "../functions/api/maps/[id]/share-link";
 import * as join from "../functions/api/share/join";
 import * as peek from "../functions/api/share/[token]";
 import type { Env } from "../functions/types";
-import { FakeD1, addUser, fakeEnv } from "./cloudflareFakes";
+import { addUser, fakeEnv } from "./cloudflareFakes";
 import { CLIENT_ID, testSigner, type TestSigner } from "./testGoogle";
-
-const ORIGIN = "https://gmm.test";
-type Handler = PagesFunction<Env>;
-
-type CallOpts = {
-  method?: string;
-  params?: Record<string, string>;
-  cookie?: string;
-  body?: unknown;
-  headers?: Record<string, string>;
-};
-
-async function call(env: Env, handler: Handler, path: string, opts: CallOpts = {}) {
-  const method = opts.method ?? "GET";
-  const headers = new Headers(opts.headers);
-  if (method !== "GET" && !headers.has("Origin")) headers.set("Origin", ORIGIN);
-  if (opts.cookie) headers.set("Cookie", opts.cookie);
-  if (opts.body !== undefined) headers.set("Content-Type", "application/json");
-  const request = new Request(ORIGIN + path, {
-    method,
-    headers,
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-  });
-  const pending: Promise<unknown>[] = [];
-  const context = {
-    request,
-    env,
-    params: opts.params ?? {},
-    data: {} as Record<string, unknown>,
-    waitUntil: (p: Promise<unknown>) => void pending.push(p),
-    next: async () => handler(context as never),
-  };
-  const res = await middleware(context as never);
-  await Promise.all(pending);
-  return res;
-}
+import { call, createMap, grant, playerIdOf, setup, signedIn } from "./apiHarness";
 
 const sessionOf = (setCookie: string) => setCookie.split(";")[0]!;
-
-async function signedIn(db: FakeD1, env: Env, id: string): Promise<string> {
-  addUser(db, id);
-  return sessionOf(await createSession(env, id, new Date()));
-}
-
-function setup() {
-  const ctx = fakeEnv(undefined, undefined, { GOOGLE_CLIENT_ID: CLIENT_ID });
-  return ctx;
-}
-
-async function createMap(env: Env, cookie: string, id: string, campaign: unknown = { v: 1 }) {
-  return call(env, mapsIndex.onRequestPost, "/api/maps", {
-    method: "POST",
-    cookie,
-    body: { id, name: "Galaxy", campaign },
-  });
-}
 
 describe("middleware", () => {
   it("adds API security headers and no-store to every response", async () => {
@@ -287,14 +233,17 @@ describe("map access", () => {
       method: "POST",
       cookie: owner,
       params,
-      body: { role: "editor" },
+      body: { role: "player" },
     });
     const { link } = (await linkRes.json()) as { link: { token: string } };
 
     const peeked = await call(env, peek.onRequestGet, `/api/share/${link.token}`, {
       params: { token: link.token },
     });
-    expect(await peeked.json()).toMatchObject({ mapId: "m1", role: "editor" });
+    const peekBody = (await peeked.json()) as Record<string, unknown>;
+    expect(peekBody).toMatchObject({ mapId: "m1", mapName: "Galaxy", role: "player" });
+    // Nothing about the campaign or its people is visible without joining.
+    expect(Object.keys(peekBody).sort()).toEqual(["expiresAt", "mapId", "mapName", "role"]);
 
     // Joining requires a session.
     const anon = await call(env, join.onRequestPost, "/api/share/join", {
@@ -308,8 +257,23 @@ describe("map access", () => {
       cookie: friend,
       body: { token: link.token, displayName: "Friend", mapId: "m1" },
     });
-    expect(await joined.json()).toMatchObject({ mapId: "m1", role: "editor", identity: "friend" });
+    const friendId = playerIdOf(db, "m1", "friend");
+    expect(await joined.json()).toEqual({ mapId: "m1", role: "player", playerId: friendId });
 
+    // Players only save on their turn; promoted to game master, they edit freely.
+    const outsideTurn = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: friend,
+      params,
+      body: { campaign: { v: 2 }, expectedRevision: 1 },
+    });
+    expect(outsideTurn.status).toBe(403);
+    await call(env, members.onRequestPatch, `/api/maps/m1/members?player=${friendId}`, {
+      method: "PATCH",
+      cookie: owner,
+      params,
+      body: { role: "gm" },
+    });
     const save = await call(env, mapById.onRequestPut, "/api/maps/m1", {
       method: "PUT",
       cookie: friend,
@@ -325,7 +289,7 @@ describe("map access", () => {
     });
     expect(del.status).toBe(403);
 
-    const removed = await call(env, members.onRequestDelete, "/api/maps/m1/members?user=friend", {
+    const removed = await call(env, members.onRequestDelete, `/api/maps/m1/members?player=${friendId}`, {
       method: "DELETE",
       cookie: owner,
       params,
@@ -340,7 +304,9 @@ describe("map access", () => {
     expect(after.status).toBe(404);
 
     const got = await call(env, mapById.onRequestGet, "/api/maps/m1", { cookie: owner, params });
-    expect(await got.json()).toMatchObject({ revision: 2, ownerId: "owner", campaign: { v: 2 } });
+    const gotBody = (await got.json()) as Record<string, unknown>;
+    expect(gotBody).toMatchObject({ revision: 2, role: "owner", campaign: { v: 2 } });
+    expect(gotBody).not.toHaveProperty("ownerId");
     expect(r2.objects.size).toBeGreaterThan(0);
   });
 
@@ -366,9 +332,11 @@ describe("map access", () => {
       });
     expect((await joinAs(friend)).status).toBe(200);
     expect((await joinAs(quitter)).status).toBe(200);
+    const friendId = playerIdOf(db, "m1", "friend");
+    const quitterId = playerIdOf(db, "m1", "quitter");
 
     // Owner removes friend: access ends and the old link no longer works for them.
-    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=friend", {
+    await call(env, members.onRequestDelete, `/api/maps/m1/members?player=${friendId}`, {
       method: "DELETE",
       cookie: owner,
       params,
@@ -380,18 +348,21 @@ describe("map access", () => {
 
     // Only the owner sees the removed list.
     const ownerView = await call(env, members.onRequestGet, "/api/maps/m1/members", { cookie: owner, params });
-    expect(await ownerView.json()).toMatchObject({ blocked: [{ userId: "friend", displayName: "Friend" }] });
+    expect(await ownerView.json()).toMatchObject({ blocked: [{ playerId: friendId, displayName: "Friend" }] });
     const memberView = await call(env, members.onRequestGet, "/api/maps/m1/members", { cookie: quitter, params });
-    expect(await memberView.json()).not.toHaveProperty("blocked");
+    const memberBody = await memberView.json();
+    expect(memberBody).not.toHaveProperty("blocked");
+    // Account ids never reach other members.
+    expect(JSON.stringify(memberBody)).not.toMatch(/:"(owner|friend|quitter)"/);
 
     // A member cannot unblock; leaving voluntarily does not block.
-    const notOwner = await call(env, members.onRequestDelete, "/api/maps/m1/members?unblock=friend", {
+    const notOwner = await call(env, members.onRequestDelete, `/api/maps/m1/members?unblock=${friendId}`, {
       method: "DELETE",
       cookie: quitter,
       params,
     });
     expect(notOwner.status).toBe(403);
-    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=quitter", {
+    await call(env, members.onRequestDelete, `/api/maps/m1/members?player=${quitterId}`, {
       method: "DELETE",
       cookie: quitter,
       params,
@@ -399,7 +370,7 @@ describe("map access", () => {
     expect((await joinAs(quitter)).status).toBe(200);
 
     // Owner allows friend back.
-    await call(env, members.onRequestDelete, "/api/maps/m1/members?unblock=friend", {
+    await call(env, members.onRequestDelete, `/api/maps/m1/members?unblock=${friendId}`, {
       method: "DELETE",
       cookie: owner,
       params,
@@ -407,7 +378,7 @@ describe("map access", () => {
     expect((await joinAs(friend)).status).toBe(200);
 
     // Deleting a map with removal records still works.
-    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=friend", {
+    await call(env, members.onRequestDelete, `/api/maps/m1/members?player=${playerIdOf(db, "m1", "friend")}`, {
       method: "DELETE",
       cookie: owner,
       params,
@@ -422,22 +393,27 @@ describe("map access", () => {
     const owner = await signedIn(db, env, "owner");
     const p2 = await signedIn(db, env, "p2");
     const p3 = await signedIn(db, env, "p3");
-    const seats = { fa: "owner", fb: "p2", fc: "p3" };
-    const play = (extra: Record<string, unknown>) => ({
-      play: { active: true, round: 1, turnOrder: ["fa", "fb", "fc"], playerEmailsByFactionId: seats, ...extra },
-    });
-    await createMap(env, owner, "m1", play({ activeFactionId: "fb" }));
+    await createMap(env, owner, "m1");
     const params = { id: "m1" };
     const linkRes = await call(env, shareLink.onRequestPost, "/api/maps/m1/share-link", {
       method: "POST",
       cookie: owner,
       params,
-      body: { role: "editor" },
+      body: { role: "player" },
     });
     const { link } = (await linkRes.json()) as { link: { token: string } };
     for (const cookie of [p2, p3]) {
       await call(env, join.onRequestPost, "/api/share/join", { method: "POST", cookie, body: { token: link.token } });
     }
+    // Seats hold campaign player ids, not account ids.
+    const seats = {
+      fa: playerIdOf(db, "m1", "owner"),
+      fb: playerIdOf(db, "m1", "p2"),
+      fc: playerIdOf(db, "m1", "p3"),
+    };
+    const play = (extra: Record<string, unknown>) => ({
+      play: { active: true, round: 1, turnOrder: ["fa", "fb", "fc"], playerEmailsByFactionId: seats, ...extra },
+    });
     let revision = 1;
     const save = async (cookie: string, campaign: unknown) => {
       const res = await call(env, mapById.onRequestPut, "/api/maps/m1", {
@@ -450,6 +426,7 @@ describe("map access", () => {
       return { status: res.status, body: (await res.json()) as { code?: string } };
     };
 
+    expect((await save(owner, play({ activeFactionId: "fb" }))).status).toBe(200);
     expect(await save(p3, play({ activeFactionId: "fb" }))).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
     expect((await save(p2, play({ activeFactionId: "fc" }))).status).toBe(200);
     expect((await save(p2, play({ activeFactionId: "fc" }))).status).toBe(403);
@@ -465,7 +442,7 @@ describe("map access", () => {
     const owner = await signedIn(db, env, "owner");
     const viewer = await signedIn(db, env, "viewer");
     await createMap(env, owner, "m1");
-    db.sqlite.prepare(`INSERT INTO map_access VALUES ('m1', 'viewer', 'viewer', NULL, '')`).run();
+    grant(db, "m1", "viewer", "viewer");
     const params = { id: "m1" };
     expect((await call(env, mapById.onRequestGet, "/api/maps/m1", { cookie: viewer, params })).status).toBe(200);
     const put = await call(env, mapById.onRequestPut, "/api/maps/m1", {
@@ -514,12 +491,12 @@ describe("map access", () => {
     expect(r2.objects.get("maps/guest/legacy.json")).toBe("{}");
   });
 
-  it("concurrent saves from two editors: one wins, the other gets a conflict", async () => {
+  it("concurrent saves from the owner and a game master: one wins, the other gets a conflict", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");
     const friend = await signedIn(db, env, "friend");
     await createMap(env, owner, "m1");
-    db.sqlite.prepare(`INSERT INTO map_access VALUES ('m1', 'friend', 'editor', NULL, '')`).run();
+    grant(db, "m1", "friend", "gm");
     const save = (cookie: string, v: number) =>
       call(env, mapById.onRequestPut, "/api/maps/m1", {
         method: "PUT",

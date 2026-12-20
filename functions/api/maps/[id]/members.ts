@@ -7,61 +7,81 @@ import {
   noContent,
   readJson,
 } from "../../../_shared/http";
+import { limitRequests } from "../../../_shared/limits";
 import {
-  deleteMapAccess,
+  can,
   getAccessibleMap,
+  leaveMap,
   listMapBlocks,
-  listMapMembers,
+  listRoster,
+  parseMemberRole,
   removeAndBlockMember,
-  setMemberDisplayName,
+  requirePermission,
+  setMemberRole,
+  setMyDisplayName,
   unblockMember,
   type AccessibleMap,
 } from "../../../_shared/mapsDb";
 
+/**
+ * Members see the roster by campaign player id; account ids never leave the
+ * server. Only the owner sees removed players.
+ */
 async function membersResponse(env: Env, mapId: string, access: AccessibleMap) {
+  const roster = await listRoster(env, mapId);
   return json({
-    ownerId: access.row.owner_user_id,
-    members: await listMapMembers(env, mapId),
+    you: access.playerId,
     role: access.role,
-    ...(access.role === "owner" ? { blocked: await listMapBlocks(env, mapId) } : {}),
+    owner: roster.owner,
+    members: roster.members,
+    ...(can(access.role, "manageMembers") ? { blocked: await listMapBlocks(env, mapId) } : {}),
   });
+}
+
+async function loadAccess(context: Parameters<PagesFunction<Env>>[0]) {
+  const user = requireUser(context);
+  const mapId = context.params.id;
+  if (typeof mapId !== "string" || !mapId) throw new ApiError("Missing map id", 400);
+  const access = await getAccessibleMap(context.env, user.id, mapId);
+  if (!access) throw new ApiError("Not found", 404);
+  return { user, mapId, access };
 }
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
-    const user = requireUser(context);
-    const mapId = context.params.id;
-    if (typeof mapId !== "string" || !mapId) {
-      return json({ error: "Missing map id" }, 400);
-    }
-    const access = await getAccessibleMap(context.env, user.id, mapId);
-    if (!access) return json({ error: "Not found" }, 404);
+    const { mapId, access } = await loadAccess(context);
     return membersResponse(context.env, mapId, access);
   } catch (err) {
     return handleError(err);
   }
 };
 
-type Body = {
-  /** The caller's own display name on this map. */
-  displayName?: string;
-};
-
+/** Set the caller's own display name in this campaign. */
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
-    const user = requireUser(context);
-    const mapId = context.params.id;
-    if (typeof mapId !== "string" || !mapId) {
-      return json({ error: "Missing map id" }, 400);
-    }
-    const access = await getAccessibleMap(context.env, user.id, mapId);
-    if (!access) return json({ error: "Not found" }, 404);
-
-    const body = await readJson<Body>(context.request);
+    const { user, mapId, access } = await loadAccess(context);
+    const body = await readJson<{ displayName?: string }>(context.request);
     const name = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 48) : "";
     if (!name) return json({ error: "displayName required" }, 400);
-    if (access.role !== "owner") {
-      await setMemberDisplayName(context.env, mapId, user.id, name);
+    await setMyDisplayName(context.env, access, user.id, name);
+    return membersResponse(context.env, mapId, access);
+  } catch (err) {
+    return handleError(err);
+  }
+};
+
+/** Owner: change a member's role (`?player=<id>`, body `{ role }`). */
+export const onRequestPatch: PagesFunction<Env> = async (context) => {
+  try {
+    const { user, mapId, access } = await loadAccess(context);
+    requirePermission(access, "manageMembers");
+    await limitRequests(context.env, "membership", user.id);
+    const player = new URL(context.request.url).searchParams.get("player")?.trim() ?? "";
+    const body = await readJson<{ role?: unknown }>(context.request);
+    const role = parseMemberRole(body.role);
+    if (!player || !role) return json({ error: "player and a valid role are required" }, 400);
+    if (!(await setMemberRole(context.env, mapId, player, role))) {
+      return json({ error: "Player not found" }, 404);
     }
     return membersResponse(context.env, mapId, access);
   } catch (err) {
@@ -70,47 +90,37 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 };
 
 /**
- * `?user=<id>`: the owner removes a player (who then cannot rejoin through
- * invite links), or a player leaves. `?unblock=<id>`: the owner lets a
- * removed player join again.
+ * `?player=<id>`: the owner removes and bans a member, or a member leaves
+ * (their own id; leaving does not ban). `?unblock=<id>`: the owner lifts a ban.
  */
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   try {
-    const user = requireUser(context);
-    const mapId = context.params.id;
-    if (typeof mapId !== "string" || !mapId) {
-      return json({ error: "Missing map id" }, 400);
-    }
-    const access = await getAccessibleMap(context.env, user.id, mapId);
-    if (!access) return json({ error: "Not found" }, 404);
-
+    const { user, mapId, access } = await loadAccess(context);
     const params = new URL(context.request.url).searchParams;
+
     const unblock = params.get("unblock")?.trim() ?? "";
     if (unblock) {
-      if (access.role !== "owner") {
-        throw new ApiError("Only the owner can allow players back", 403, {
-          code: "owner_required",
-        });
-      }
+      requirePermission(access, "manageMembers");
       await unblockMember(context.env, mapId, unblock);
       return noContent();
     }
 
-    const target = params.get("user")?.trim() ?? "";
-    if (!target) return json({ error: "user query param required" }, 400);
-    if (target === access.row.owner_user_id) {
-      return json({ error: "Cannot remove the owner" }, 400);
-    }
-    if (target === user.id) {
-      await deleteMapAccess(context.env, mapId, target);
+    const player = params.get("player")?.trim() ?? "";
+    if (!player) return json({ error: "player query param required" }, 400);
+    if (player === access.playerId) {
+      if (access.role === "owner") {
+        throw new ApiError("Transfer ownership before leaving this galaxy", 400, {
+          code: "owner_cannot_leave",
+        });
+      }
+      await leaveMap(context.env, mapId, user.id);
       return noContent();
     }
-    if (access.role !== "owner") {
-      throw new ApiError("Only the owner can remove other players", 403, {
-        code: "owner_required",
-      });
+    requirePermission(access, "manageMembers");
+    await limitRequests(context.env, "membership", user.id);
+    if (!(await removeAndBlockMember(context.env, mapId, player, new Date().toISOString()))) {
+      return json({ error: "Player not found" }, 404);
     }
-    await removeAndBlockMember(context.env, mapId, target, new Date().toISOString());
     return noContent();
   } catch (err) {
     return handleError(err);

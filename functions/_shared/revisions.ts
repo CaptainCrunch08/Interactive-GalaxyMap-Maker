@@ -1,6 +1,6 @@
 import type { Env, MapMeta } from "../types";
 import { ApiError } from "./http";
-import { MAP_COLUMNS, type MapRow } from "./mapsDb";
+import { MAP_COLUMNS, WRITER_MEMBER_ROLES, newPlayerId, type MapRow } from "./mapsDb";
 
 /** Newest revisions kept per map, including the active one. */
 export const KEEP_REVISIONS = 5;
@@ -93,11 +93,14 @@ async function rejectionFor(
   env: Env,
   mapId: string,
   expectedRevision: number,
-): Promise<ApiError> {
-  const current = await env.DB.prepare(`SELECT revision FROM maps WHERE id = ?`)
+  saveId: string | null,
+): Promise<ApiError | number> {
+  const current = await env.DB.prepare(`SELECT revision, last_save_id FROM maps WHERE id = ?`)
     .bind(mapId)
-    .first<{ revision: number }>();
+    .first<{ revision: number; last_save_id: string | null }>();
   if (!current) return new ApiError("Not found", 404);
+  // A retry of a save that already committed (its response was lost).
+  if (saveId && current.last_save_id === saveId) return current.revision;
   if (current.revision !== expectedRevision) {
     return new ApiError("Map was updated elsewhere — reload and try again", 409, {
       code: "revision_conflict",
@@ -120,6 +123,8 @@ export async function commitRevision(
     mapId: string;
     actor: string;
     expectedRevision: number;
+    /** Client id for this save attempt; retries reuse it. */
+    saveId?: string | null;
     name: string;
     body: string;
     sizeBytes: number;
@@ -135,16 +140,17 @@ export async function commitRevision(
     const [update] = await env.DB.batch([
       env.DB.prepare(
         `UPDATE maps SET name = ?, updated_at = ?, r2_key = ?, size_bytes = ?,
-           revision = revision + 1
+           last_save_id = ?, revision = revision + 1
          WHERE id = ? AND revision = ?
            AND (owner_user_id = ? OR EXISTS (
              SELECT 1 FROM map_access
-             WHERE map_id = maps.id AND user_id = ? AND role = 'editor'))`,
+             WHERE map_id = maps.id AND user_id = ? AND role IN ${WRITER_MEMBER_ROLES}))`,
       ).bind(
         args.name,
         at,
         key,
         args.sizeBytes,
+        args.saveId ?? null,
         args.mapId,
         args.expectedRevision,
         args.actor,
@@ -162,7 +168,9 @@ export async function commitRevision(
 
   if (changes === 0) {
     await discardUpload(env, key);
-    throw await rejectionFor(env, args.mapId, args.expectedRevision);
+    const outcome = await rejectionFor(env, args.mapId, args.expectedRevision, args.saveId ?? null);
+    if (typeof outcome === "number") return outcome;
+    throw outcome;
   }
   await forgetStaged(env, key);
   return args.expectedRevision + 1;
@@ -188,7 +196,7 @@ export async function createMapWithRevision(
     createdAt: at,
     revision: 1,
     role: "owner",
-    ownerId: args.ownerId,
+    playerId: newPlayerId(),
   };
   await stageUpload(env, key, args.body, args.now);
 
@@ -197,11 +205,11 @@ export async function createMapWithRevision(
     const [insert] = await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO maps
-           (id, owner_email, owner_user_id, name, r2_key, updated_at, created_at, revision,
-            size_bytes)
-         VALUES (?, '', ?, ?, ?, ?, ?, 1, ?)
+           (id, owner_email, owner_user_id, owner_player_id, name, r2_key, updated_at,
+            created_at, revision, size_bytes)
+         VALUES (?, '', ?, ?, ?, ?, ?, ?, 1, ?)
          ON CONFLICT(id) DO NOTHING`,
-      ).bind(args.id, args.ownerId, args.name, key, at, at, args.sizeBytes),
+      ).bind(args.id, args.ownerId, meta.playerId, args.name, key, at, at, args.sizeBytes),
       env.DB.prepare(
         `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
          SELECT id, 1, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
@@ -215,6 +223,23 @@ export async function createMapWithRevision(
 
   if (changes === 0) {
     await discardUpload(env, key);
+    // A retried create whose first attempt committed: return the existing map.
+    const existing = await env.DB.prepare(
+      `SELECT ${MAP_COLUMNS} FROM maps WHERE id = ? AND owner_user_id = ?`,
+    )
+      .bind(args.id, args.ownerId)
+      .first<MapRow>();
+    if (existing) {
+      return {
+        id: existing.id,
+        name: existing.name,
+        updatedAt: existing.updated_at,
+        createdAt: existing.created_at,
+        revision: existing.revision ?? 1,
+        role: "owner",
+        playerId: existing.owner_player_id ?? "",
+      };
+    }
     throw new ApiError("A map with this id already exists", 409, {
       code: "id_taken",
     });

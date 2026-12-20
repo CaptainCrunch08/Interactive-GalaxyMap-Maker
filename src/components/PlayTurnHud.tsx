@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { formatPlayerLabel } from "../lib/guestIdentity";
+import { canRunCampaign } from "../lib/cloudMapsApi";
 import {
   isUsersPlayTurn,
   playerDisplayName,
@@ -48,7 +49,7 @@ export function PlayTurnHud() {
     !myTurn &&
     role !== "viewer";
   const isViewer = role === "viewer";
-  const isOwner = role === "owner";
+  const runsCampaign = canRunCampaign(role);
   const roundBreak = play.active && Boolean(play.roundBreak);
   const mySeat = myTurn && Boolean(seatEmail);
 
@@ -75,10 +76,10 @@ export function PlayTurnHud() {
         <button
           type="button"
           className="hud-btn"
-          disabled={!hasFactions || !isOwner}
+          disabled={!hasFactions || !runsCampaign}
           title={
-            !isOwner
-              ? "Only the owner can start the campaign"
+            !runsCampaign
+              ? "Only the owner or a game master can start the campaign"
               : hasFactions
                 ? "Start hotseat — turns rotate across players one faction at a time (assign under Maps → Multiplayer)"
                 : "Add factions in Maps → Edit Galaxy first"
@@ -125,7 +126,7 @@ export function PlayTurnHud() {
             )}
           </div>
           {roundBreak &&
-            (isOwner ? (
+            (runsCampaign ? (
               <button
                 type="button"
                 className="hud-btn"
@@ -136,18 +137,18 @@ export function PlayTurnHud() {
               </button>
             ) : (
               <span className="text-[11px] text-brass whitespace-nowrap">
-                Waiting for the owner to start round {play.round}
+                Waiting for the host to start round {play.round}
               </span>
             ))}
           {!roundBreak &&
-            (myTurn || (!seatEmail && !isViewer) || role === "owner") &&
+            (myTurn || (!seatEmail && !isViewer) || runsCampaign) &&
             !isViewer && (
               <button
                 type="button"
                 className="hud-btn"
                 onClick={() => endTurn()}
                 title={
-                  role === "owner" && waitingForOther
+                  runsCampaign && waitingForOther
                     ? "Host override — end their turn"
                     : "End turn and pass to the next player/faction"
                 }
@@ -157,7 +158,7 @@ export function PlayTurnHud() {
             )}
           {waitingForOther ? (
             <span className="text-[11px] text-brass whitespace-nowrap hidden sm:inline">
-              {role === "owner"
+              {runsCampaign
                 ? "Their turn — you can't move their fleets or detachments"
                 : "Their device will sync here"}
             </span>
@@ -182,7 +183,7 @@ export function PlayTurnHud() {
               </button>
             </span>
           ) : (
-            !isViewer && (isOwner || (!roundBreak && (myTurn || !seatEmail))) && (
+            runsCampaign && (
               <button
                 type="button"
                 className="hud-btn"

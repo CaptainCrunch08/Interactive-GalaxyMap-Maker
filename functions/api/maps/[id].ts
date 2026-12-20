@@ -12,10 +12,16 @@ import {
   assertCampaignSize,
   assertOwnerQuota,
   campaignLimitFor,
-  rateLimit,
+  limitRequests,
   requestLimitFor,
 } from "../../_shared/limits";
-import { assertCanWriteCampaign, getAccessibleMap } from "../../_shared/mapsDb";
+import {
+  accessMeta,
+  assertCanWriteCampaign,
+  can,
+  getAccessibleMap,
+  requirePermission,
+} from "../../_shared/mapsDb";
 import {
   commitRevision,
   deleteMapWithRevisions,
@@ -29,6 +35,13 @@ function mapRevision(row: { revision: number | null }): number {
     ? Math.floor(row.revision)
     : 1;
 }
+
+/** A role change must also invalidate the client's copy (it carries the role). */
+function etagFor(revision: number, role: string): string {
+  return `"r${revision}-${role}"`;
+}
+
+const SAVE_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 function logBackground(task: Promise<unknown>): Promise<void> {
   return task.then(
@@ -46,23 +59,24 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
+    // Revision polls: answer from D1 alone when the client is current.
+    const known = etagFor(mapRevision(access.row), access.role);
+    if (context.request.headers.get("If-None-Match") === known) {
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: known, "Cache-Control": "no-store" },
+      });
+    }
     const active = await readActiveRevision(context.env, mapId);
     if (!active || active.row.owner_user_id == null) return json({ error: "Not found" }, 404);
     if (active.body == null) return json({ error: "Map data missing" }, 404);
-    const meta = JSON.stringify({
-      id: active.row.id,
-      name: active.row.name,
-      updatedAt: active.row.updated_at,
-      createdAt: active.row.created_at,
-      revision: mapRevision(active.row),
-      role: access.role,
-      ownerId: active.row.owner_user_id,
-    });
+    const meta = JSON.stringify({ ...accessMeta({ ...access, row: active.row }) });
     // Stored bodies are JSON.stringify output; splice without re-parsing large campaigns.
     return new Response(`${meta.slice(0, -1)},"campaign":${active.body}}`, {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
+        ETag: etagFor(mapRevision(active.row), access.role),
       },
     });
   } catch (err) {
@@ -85,7 +99,10 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     }
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
-    await rateLimit(context.env, `map-save:${user.id}`, 120, 60);
+    if (!can(access.role, "playTurn")) {
+      throw new ApiError("Spectators cannot edit this galaxy", 403, { code: "viewer_readonly" });
+    }
+    await limitRequests(context.env, "mapSave", user.id);
 
     const limit = campaignLimitFor(access.row);
     const body = await readJson<PutBody>(context.request, requestLimitFor(limit));
@@ -96,14 +113,12 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
 
-    if (access.role !== "owner") {
-      const current = access.role === "viewer" ? null : await readActiveRevision(context.env, mapId);
-      assertCanWriteCampaign(
-        user.id,
-        access.role,
-        current?.body ? JSON.parse(current.body) : null,
-      );
+    if (!can(access.role, "editAnytime")) {
+      const current = await readActiveRevision(context.env, mapId);
+      assertCanWriteCampaign(access, current?.body ? JSON.parse(current.body) : null);
     }
+    const saveIdHeader = context.request.headers.get("X-Save-Id")?.trim() ?? "";
+    const saveId = SAVE_ID_RE.test(saveIdHeader) ? saveIdHeader : null;
 
     const ifMatch = context.request.headers.get("If-Match");
     const expected =
@@ -140,6 +155,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       mapId,
       actor: user.id,
       expectedRevision: expected,
+      saveId,
       name,
       body: serialized,
       sizeBytes,
@@ -154,7 +170,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       createdAt: access.row.created_at,
       revision: newRevision,
       role: access.role,
-      ownerId,
+      playerId: access.playerId,
     });
   } catch (err) {
     return handleError(err);
@@ -170,11 +186,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     }
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
-    if (access.role !== "owner") {
-      throw new ApiError("Only the owner can delete this map", 403, {
-        code: "owner_required",
-      });
-    }
+    requirePermission(access, "ownCampaign");
     const now = new Date();
     await deleteMapWithRevisions(context.env, user.id, mapId, now);
     context.waitUntil(logBackground(sweepGarbage(context.env, now)));

@@ -18,10 +18,24 @@ vi.stubGlobal("localStorage", new MemoryStorage());
 vi.stubGlobal("window", new EventTarget());
 vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
 
-type ServerMap = { rev: number; campaign: Campaign; role: "owner" | "editor" | "viewer" };
+type ServerMap = {
+  rev: number;
+  campaign: Campaign;
+  role: "owner" | "gm" | "player" | "viewer";
+  playerId?: string;
+  lastSaveId?: string;
+};
+/**
+ * `fail`: the next write throws a network error, either before it reaches the
+ * server ("offline") or after it committed ("lost-response").
+ */
 const server = vi.hoisted(() => ({
   maps: new Map<string, ServerMap>(),
-  calls: [] as { op: string; id: string; name: string }[],
+  calls: [] as { op: string; id: string; name: string; saveId?: string }[],
+  fullReads: 0,
+  fail: null as null | "offline" | "lost-response",
+  /** Resolves to let a held PUT continue (overlapping-save tests). */
+  holdPut: null as null | Promise<void>,
 }));
 
 vi.mock("../src/lib/cloudMapsApi", async (importOriginal) => {
@@ -33,31 +47,58 @@ vi.mock("../src/lib/cloudMapsApi", async (importOriginal) => {
     createdAt: "",
     revision: m.rev,
     role: m.role,
-    ownerId: "",
+    playerId: m.playerId ?? `pid-${id}`,
   });
+  const takeFailure = () => {
+    const f = server.fail;
+    server.fail = null;
+    return f;
+  };
   return {
     ...actual,
     listCloudMaps: async () => [...server.maps].map(([id, m]) => meta(id, m)),
     getCloudMap: async (id: string) => {
       const m = server.maps.get(id);
       if (!m) throw new actual.CloudApiError("Not found", 404);
+      server.fullReads++;
       return { ...meta(id, m), campaign: structuredClone(m.campaign) };
     },
-    putCloudMap: async (id: string, args: { campaign: Campaign; expectedRevision: number }) => {
+    getCloudMapIfChanged: async (id: string, known: { revision: number; role: string }) => {
       const m = server.maps.get(id);
       if (!m) throw new actual.CloudApiError("Not found", 404);
+      if (m.rev === known.revision && m.role === known.role) return null;
+      server.fullReads++;
+      return { ...meta(id, m), campaign: structuredClone(m.campaign) };
+    },
+    putCloudMap: async (
+      id: string,
+      args: { campaign: Campaign; expectedRevision: number; saveId: string },
+    ) => {
+      if (server.holdPut) await server.holdPut;
+      const failure = takeFailure();
+      if (failure === "offline") throw new TypeError("Failed to fetch");
+      const m = server.maps.get(id);
+      if (!m) throw new actual.CloudApiError("Not found", 404);
+      if (m.lastSaveId === args.saveId) return meta(id, m);
       if (m.rev !== args.expectedRevision) {
         throw new actual.CloudApiError("conflict", 409, { code: "revision_conflict" });
       }
-      server.calls.push({ op: "put", id, name: args.campaign.name });
+      server.calls.push({ op: "put", id, name: args.campaign.name, saveId: args.saveId });
       m.rev++;
+      m.lastSaveId = args.saveId;
       m.campaign = structuredClone(args.campaign);
+      if (failure === "lost-response") throw new TypeError("Failed to fetch");
       return meta(id, m);
     },
     createCloudMap: async (args: { id: string; campaign: Campaign }) => {
+      const failure = takeFailure();
+      if (failure === "offline") throw new TypeError("Failed to fetch");
+      const existing = server.maps.get(args.id);
+      if (existing) return meta(args.id, existing);
       server.calls.push({ op: "create", id: args.id, name: args.campaign.name });
       const m: ServerMap = { rev: 1, campaign: structuredClone(args.campaign), role: "owner" };
       server.maps.set(args.id, m);
+      if (failure === "lost-response") throw new TypeError("Failed to fetch");
       return meta(args.id, m);
     },
     deleteCloudMap: async (id: string) => {
@@ -84,6 +125,9 @@ beforeAll(async () => {
 beforeEach(() => {
   server.maps.clear();
   server.calls = [];
+  server.fullReads = 0;
+  server.fail = null;
+  server.holdPut = null;
 });
 
 /** What CloudBootstrap does on page load for a signed-in account. */
@@ -120,7 +164,7 @@ describe("cloud hydration", () => {
   });
 
   it("a new account that joined a galaxy only shows the shared galaxy", async () => {
-    server.maps.set("shared", serverMap("Shared galaxy", "editor"));
+    server.maps.set("shared", serverMap("Shared galaxy", "player"));
     await boot("u-joiner");
     expect(names()).toEqual(["Shared galaxy"]);
     await flush();
@@ -129,7 +173,7 @@ describe("cloud hydration", () => {
 
   it("keeps the galaxy that was open across reloads", async () => {
     server.maps.set("a", serverMap("Alpha"));
-    server.maps.set("b", serverMap("Beta", "editor"));
+    server.maps.set("b", serverMap("Beta", "player"));
     await boot("u-active");
     store.getState().switchMap("b");
     ws.flushWorkspace();
@@ -196,7 +240,7 @@ describe("cloud hydration", () => {
 
   it("drops a shared galaxy from this browser once access is removed, without uploading it", async () => {
     server.maps.set("own", serverMap("Mine"));
-    server.maps.set("shared", serverMap("Theirs", "editor"));
+    server.maps.set("shared", serverMap("Theirs", "player"));
     await boot("u-revoked");
     store.getState().switchMap("shared");
     rename("Theirs, edited");
@@ -228,7 +272,7 @@ describe("saving", () => {
 
   it("losing access while editing removes the shared galaxy and uploads nothing", async () => {
     server.maps.set("own", serverMap("Mine"));
-    server.maps.set("shared", serverMap("Theirs", "editor"));
+    server.maps.set("shared", serverMap("Theirs", "player"));
     await boot("u-404");
     store.getState().switchMap("shared");
     server.maps.delete("shared");
@@ -255,5 +299,130 @@ describe("account isolation", () => {
     await flush();
     expect(server.calls.map((c) => c.name)).toEqual(["B's edit"]);
     expect(server.calls.some((c) => c.name.startsWith("A's"))).toBe(false);
+  });
+});
+
+describe("phase 3 sync reliability", () => {
+  it("a conflict on another owner's galaxy keeps the copy in this browser only", async () => {
+    server.maps.set("shared", serverMap("Theirs", "gm"));
+    await boot("u-gm-conflict");
+    server.maps.get("shared")!.rev = 2;
+    server.maps.get("shared")!.campaign.name = "Owner's edit";
+    rename("My edit");
+    await flush();
+    expect(names()).toEqual(["Owner's edit", "My edit (unsynced copy)"]);
+    await flush();
+    expect(server.calls).toEqual([]);
+    // Still local-only after a reload.
+    ws.flushWorkspace();
+    await boot("u-gm-conflict");
+    expect(names()).toContain("My edit (unsynced copy)");
+    await flush();
+    expect(server.calls).toEqual([]);
+  });
+
+  it("overlapping saves run one at a time and never conflict with themselves", async () => {
+    server.maps.set("m", serverMap("Galaxy"));
+    await boot("u-overlap");
+    const stop = sync.enableCloudSync();
+    try {
+      let release!: () => void;
+      server.holdPut = new Promise<void>((r) => (release = r));
+      rename("First");
+      const first = sync.flushCloudSavesNow();
+      rename("Second");
+      const second = sync.flushCloudSavesNow();
+      server.holdPut = null;
+      release();
+      await Promise.all([first, second]);
+    } finally {
+      stop();
+    }
+    expect(server.calls.map((c) => c.name)).toEqual(["First", "Second"]);
+    expect(server.maps.get("m")).toMatchObject({ rev: 3, campaign: { name: "Second" } });
+    expect(names()).toEqual(["Second"]);
+  });
+
+  it("a save whose response was lost is retried without a false conflict", async () => {
+    server.maps.set("m", serverMap("Galaxy"));
+    await boot("u-lost");
+    rename("Saved once");
+    server.fail = "lost-response";
+    await expect(flush()).rejects.toThrow("Failed to fetch");
+    await flush();
+    expect(server.calls).toHaveLength(1);
+    expect(server.maps.get("m")!.rev).toBe(2);
+    expect(names()).toEqual(["Saved once"]);
+  });
+
+  it("publishing a new galaxy after a lost response creates it once", async () => {
+    await boot("u-lost-create");
+    rename("Brand new");
+    server.fail = "lost-response";
+    await expect(flush()).rejects.toThrow("Failed to fetch");
+    await flush();
+    expect(server.calls.filter((c) => c.op === "create")).toHaveLength(1);
+    expect(server.maps.size).toBe(1);
+    expect(names()).toEqual(["Brand new"]);
+  });
+
+  it("offline saves keep the edit, report reconnecting, and upload on retry", async () => {
+    server.maps.set("m", serverMap("Galaxy"));
+    await boot("u-net");
+    const stop = sync.enableCloudSync();
+    try {
+      server.fail = "offline";
+      rename("Kept while offline");
+      sync.scheduleCloudSave(0);
+      await vi.waitFor(() => expect(sync.getSyncStatus()).toBe("reconnecting"));
+      expect(store.getState().campaign.name).toBe("Kept while offline");
+      expect(store.getState().cloudSyncHint).toMatch(/kept in this browser/);
+      await sync.flushCloudSavesNow();
+      expect(sync.getSyncStatus()).toBe("saved");
+    } finally {
+      stop();
+    }
+    expect(server.maps.get("m")!.campaign.name).toBe("Kept while offline");
+  });
+
+  it("polling an unchanged galaxy does not download it", async () => {
+    server.maps.set("m", serverMap("Galaxy"));
+    await boot("u-poll");
+    const stop = sync.enableCloudSync();
+    try {
+      server.fullReads = 0;
+      await sync.pollActiveMapFromCloud();
+      await sync.pollActiveMapFromCloud();
+      expect(server.fullReads).toBe(0);
+      server.maps.get("m")!.rev = 2;
+      server.maps.get("m")!.campaign.name = "Other device";
+      await sync.pollActiveMapFromCloud();
+      expect(server.fullReads).toBe(1);
+      expect(store.getState().campaign.name).toBe("Other device");
+    } finally {
+      stop();
+    }
+  });
+
+  it("polls quickly while active, slowly when idle, and backs off on failures", () => {
+    const now = 10_000_000;
+    expect(sync.nextPollDelay(now, now - 1_000, 0)).toBe(4_000);
+    expect(sync.nextPollDelay(now, now - 3 * 60_000, 0)).toBe(20_000);
+    expect(sync.nextPollDelay(now, now - 30 * 60_000, 0)).toBe(60_000);
+    expect(sync.nextPollDelay(now, now, 1)).toBe(2_000);
+    expect(sync.nextPollDelay(now, now, 3)).toBe(8_000);
+    expect(sync.nextPollDelay(now, now, 20)).toBe(60_000);
+  });
+
+  it("the play identity is the campaign player id of the active galaxy", async () => {
+    server.maps.set("a", { ...serverMap("Alpha"), playerId: "pid-in-a" });
+    server.maps.set("b", { ...serverMap("Beta", "player"), playerId: "pid-in-b" });
+    await boot("u-identity");
+    store.getState().switchMap("a");
+    expect(store.getState().cloudUserEmail).toBe("pid-in-a");
+    store.getState().switchMap("b");
+    expect(store.getState().cloudUserEmail).toBe("pid-in-b");
+    sync.setCloudUserId(null);
+    expect(store.getState().cloudUserEmail).toBeNull();
   });
 });

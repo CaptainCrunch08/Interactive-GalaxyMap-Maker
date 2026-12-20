@@ -5,7 +5,7 @@ import {
   MAX_CAMPAIGN_BYTES,
   assertCampaignSize,
   assertOwnerQuota,
-  rateLimit,
+  limitRequests,
   requestLimitFor,
 } from "../../_shared/limits";
 import { listMapsForUser } from "../../_shared/mapsDb";
@@ -32,7 +32,7 @@ const MAP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
-    await rateLimit(context.env, `map-create:${user.id}`, 30, 3600);
+    await limitRequests(context.env, "mapCreate", user.id);
     const body = await readJson<CreateBody>(
       context.request,
       requestLimitFor(MAX_CAMPAIGN_BYTES),

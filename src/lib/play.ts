@@ -32,12 +32,16 @@ export function isUsersPlayTurn(
 ): boolean {
   const play = normalizeCampaignPlay(campaign.play);
   if (!play.active || !play.activeFactionId) return !play.active;
-  const seat =
-    play.playerEmailsByFactionId?.[play.activeFactionId]?.trim().toLowerCase() ||
-    null;
-  if (!seat) return true;
+  const holders = seatHolders(play, play.activeFactionId);
+  if (holders.length === 0) return true;
   const actor = (identity ?? playActorIdentity)?.trim().toLowerCase() || null;
-  return Boolean(actor && actor === seat);
+  return Boolean(actor && holders.includes(actor));
+}
+
+/** Seated player plus any co-players of a faction (normalized play). */
+export function seatHolders(play: CampaignPlay, factionId: string): string[] {
+  const primary = play.playerEmailsByFactionId?.[factionId];
+  return primary ? [primary, ...(play.coPlayersByFactionId?.[factionId] ?? [])] : [];
 }
 
 /**

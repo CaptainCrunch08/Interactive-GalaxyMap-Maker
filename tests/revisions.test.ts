@@ -97,13 +97,16 @@ describe("commitRevision", () => {
     expectNoDanglingReferences(ctx);
   });
 
-  it("lets an editor save, and rejects the save once access is revoked", async () => {
+  it("lets a member save, and rejects the save once access is revoked", async () => {
     const ctx = fakeEnv();
     await createMap(ctx);
     addUser(ctx.db, "u-editor");
     const grant = (role: string) =>
       ctx.db.sqlite
-        .prepare(`INSERT OR REPLACE INTO map_access VALUES ('m1', 'u-editor', ?, NULL, ?)`)
+        .prepare(
+          `INSERT OR REPLACE INTO map_access (map_id, user_id, player_id, role, created_at)
+           VALUES ('m1', 'u-editor', 'p-editor', ?, ?)`,
+        )
         .run(role, T0.toISOString());
     const editorSave = (expectedRevision: number) =>
       commitRevision(ctx.env, {
@@ -116,17 +119,20 @@ describe("commitRevision", () => {
         now: T0,
       });
 
-    grant("editor");
+    grant("gm");
     expect(await editorSave(1)).toBe(2);
+    // Players reach the commit only after the API's turn check.
+    grant("player");
+    expect(await editorSave(2)).toBe(3);
 
     grant("viewer");
-    await expect(editorSave(2)).rejects.toMatchObject({ status: 403 });
+    await expect(editorSave(3)).rejects.toMatchObject({ status: 403 });
 
     ctx.db.sqlite.prepare(`DELETE FROM map_access`).run();
     const before = activeKey(ctx);
-    await expect(editorSave(2)).rejects.toMatchObject({ status: 403 });
+    await expect(editorSave(3)).rejects.toMatchObject({ status: 403 });
     expect(activeKey(ctx)).toBe(before);
-    expect(ctx.r2.objects.size).toBe(2);
+    expect(ctx.r2.objects.size).toBe(3);
   });
 
   it("revocation racing a save: the save fails if access is gone at commit time", async () => {
@@ -134,7 +140,10 @@ describe("commitRevision", () => {
     await createMap(ctx);
     addUser(ctx.db, "u-editor");
     ctx.db.sqlite
-      .prepare(`INSERT INTO map_access VALUES ('m1', 'u-editor', 'editor', NULL, ?)`)
+      .prepare(
+        `INSERT INTO map_access (map_id, user_id, player_id, role, created_at)
+         VALUES ('m1', 'u-editor', 'p-editor', 'gm', ?)`,
+      )
       .run(T0.toISOString());
     const put = ctx.r2.put.bind(ctx.r2);
     // The owner revokes access while the editor's upload is in flight.
@@ -291,6 +300,8 @@ describe("legacy maps", () => {
     db.migrate("0004_map_revisions.sql");
     db.migrate("0005_limits.sql");
     db.migrate("0006_accounts.sql");
+    db.migrate("0007_map_blocks.sql");
+    db.migrate("0008_campaign_roles.sql");
     const ctx = fakeEnv(db);
     await ctx.r2.put(legacyKey, JSON.stringify({ v: "legacy" }));
     expect(revisionKeys(ctx)).toEqual([legacyKey]);
@@ -342,13 +353,63 @@ describe("legacy maps", () => {
 });
 
 describe("create and delete", () => {
-  it("concurrent creates with the same id: one wins, the loser's upload is removed", async () => {
+  it("a repeated create by the same owner returns the original; the duplicate upload is removed", async () => {
     const ctx = fakeEnv();
-    const results = await Promise.allSettled([createMap(ctx), createMap(ctx)]);
-    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
-    expect(loser.reason).toMatchObject({ status: 409, body: { code: "id_taken" } });
+    const results = await Promise.all([createMap(ctx), createMap(ctx)]);
+    expect(results.map((r) => r.id)).toEqual(["m1", "m1"]);
+    expect(results[0]!.playerId).toBe(results[1]!.playerId);
+    expect(ctx.db.rows(`SELECT id FROM maps`)).toHaveLength(1);
     expect([...ctx.r2.objects.keys()]).toEqual([activeKey(ctx)]);
+  });
+
+  it("creating an id another account owns is refused and keeps their data", async () => {
+    const ctx = fakeEnv();
+    await createMap(ctx);
+    addUser(ctx.db, "someone-else");
+    await expect(
+      createMapWithRevision(ctx.env, {
+        id: "m1",
+        ownerId: "someone-else",
+        name: "Mine now",
+        body: "{}",
+        sizeBytes: 2,
+        now: T0,
+      }),
+    ).rejects.toMatchObject({ status: 409, body: { code: "id_taken" } });
+    expect([...ctx.r2.objects.keys()]).toEqual([activeKey(ctx)]);
+  });
+
+  it("a retried save whose first attempt committed is not applied twice", async () => {
+    const ctx = fakeEnv();
+    await createMap(ctx);
+    const attempt = () =>
+      commitRevision(ctx.env, {
+        mapId: "m1",
+        actor: OWNER,
+        expectedRevision: 1,
+        saveId: "save-0001",
+        name: "x",
+        body: JSON.stringify({ v: 2 }),
+        sizeBytes: 7,
+        now: T0,
+      });
+    expect(await attempt()).toBe(2);
+    // The response was lost; the client retries the same save.
+    expect(await attempt()).toBe(2);
+    expect(ctx.db.rows(`SELECT revision FROM maps`)).toEqual([{ revision: 2 }]);
+    // A different save against the old revision is still a conflict.
+    await expect(
+      commitRevision(ctx.env, {
+        mapId: "m1",
+        actor: OWNER,
+        expectedRevision: 1,
+        saveId: "save-0002",
+        name: "x",
+        body: "{}",
+        sizeBytes: 2,
+        now: T0,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it("uncertain create that landed is reported as created", async () => {

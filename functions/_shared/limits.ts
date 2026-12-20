@@ -13,6 +13,30 @@ export const MAX_CAMPAIGN_ALLOWANCE_BYTES = 32 * MiB;
 export const MAX_MAPS_PER_USER = 25;
 export const MAX_ACCOUNT_BYTES = 100 * MiB;
 
+/** Invite links expire after one of these periods (days); default 7. */
+export const INVITE_EXPIRY_DAYS = [1, 7, 30] as const;
+export const DEFAULT_INVITE_EXPIRY_DAYS = 7;
+
+/**
+ * Per-account (or per hashed IP for `invitePeek`) request budgets. Each check
+ * costs one D1 write, so reads that run on every poll are not limited here.
+ */
+export const RATE_LIMITS = {
+  mapCreate: { limit: 30, windowSeconds: 3600 },
+  mapSave: { limit: 120, windowSeconds: 60 },
+  inviteCreate: { limit: 30, windowSeconds: 3600 },
+  invitePeek: { limit: 30, windowSeconds: 60 },
+  join: { limit: 20, windowSeconds: 3600 },
+  membership: { limit: 60, windowSeconds: 3600 },
+} as const;
+
+export type RateLimitName = keyof typeof RATE_LIMITS;
+
+export function limitRequests(env: Env, name: RateLimitName, subject: string): Promise<void> {
+  const { limit, windowSeconds } = RATE_LIMITS[name];
+  return rateLimit(env, `${name}:${subject}`, limit, windowSeconds);
+}
+
 /** Room for the request envelope around the campaign JSON. */
 const ENVELOPE_BYTES = 64 * 1024;
 

@@ -5,26 +5,70 @@ import {
   createCloudMap,
   deleteCloudMap,
   getCloudMap,
+  getCloudMapIfChanged,
   listCloudMaps,
   putCloudMap,
   type CloudMapMeta,
   type MapRole,
 } from "./cloudMapsApi";
 import { useCampaignStore } from "../store/useCampaignStore";
-import { setPlayActorIdentity } from "./play";
 import { createDemoCampaign } from "./seed";
 
-const SAVE_DEBOUNCE_MS = 800;
-const POLL_MS = 4_000;
+const SAVE_DEBOUNCE_MS = 1_200;
+/** Poll intervals: someone is interacting, recently idle, long idle. */
+const POLL_ACTIVE_MS = 4_000;
+const POLL_IDLE_MS = 20_000;
+const POLL_AWAY_MS = 60_000;
+const IDLE_AFTER_MS = 2 * 60_000;
+const AWAY_AFTER_MS = 10 * 60_000;
+/** Network retry backoff (saves and polls). */
+const RETRY_MIN_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 const SYNC_KEY_PREFIX = "galaxy-campaign-map:sync:";
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let syncEnabled = false;
 let lastSerialized = new Map<string, string>();
 let revisions = new Map<string, number>();
 let roles = new Map<string, MapRole>();
+let playerIds = new Map<string, string>();
 let userId: string | null = null;
+let actorId: string | null = null;
 let syncHint: string | null = null;
+
+/** In-flight flush; later requests wait for it and then run once more. */
+let flushing: Promise<void> | null = null;
+let flushAgain = false;
+let saveFailures = 0;
+let pollFailures = 0;
+let lastActivity = Date.now();
+
+/**
+ * One id per save attempt, reused while retrying the same content against the
+ * same revision, so the server can recognise a retry whose first attempt
+ * committed. Publishing a never-synced map likewise reuses its chosen cloud id.
+ */
+const pendingSaves = new Map<string, { serialized: string; revision: number; saveId: string }>();
+const pendingPublishIds = new Map<string, string>();
+
+export type SyncStatus = "local" | "saved" | "saving" | "offline" | "reconnecting" | "conflict" | "error";
+let status: SyncStatus = "local";
+const statusListeners = new Set<() => void>();
+
+function setStatus(next: SyncStatus) {
+  if (status === next) return;
+  status = next;
+  for (const listener of statusListeners) listener();
+}
+
+export function getSyncStatus(): SyncStatus {
+  return status;
+}
+
+export function subscribeSyncStatus(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
 
 /**
  * What this browser last synced for each map of the signed-in account, kept
@@ -33,9 +77,10 @@ let syncHint: string | null = null;
  * workspace, which is only published once the user changes it. `pending` is
  * set when the map is edited in this browser and cleared once the cloud has
  * it; the fingerprint alone is not enough because loading a cached campaign
- * can normalize it.
+ * can normalize it. `localOnly` maps (kept copies of other owners' galaxies)
+ * are never uploaded automatically.
  */
-type SyncRecord = { rev: number; hash: string; own: boolean; pending?: boolean };
+type SyncRecord = { rev: number; hash: string; own: boolean; pending?: boolean; localOnly?: boolean };
 let records: Record<string, SyncRecord> = {};
 let trackingEdits = false;
 let applyingSyncState = false;
@@ -51,6 +96,7 @@ function applySyncState(partial: Partial<ReturnType<typeof useCampaignStore.getS
 }
 
 useCampaignStore.subscribe((state, prev) => {
+  if (state.activeMapId !== prev.activeMapId) updateActor();
   if (!trackingEdits || applyingSyncState) return;
   if (state.activeMapId !== prev.activeMapId || state.campaign === prev.campaign) return;
   const record = records[state.activeMapId];
@@ -59,6 +105,15 @@ useCampaignStore.subscribe((state, prev) => {
     saveRecords();
   }
 });
+
+/** Seats and turns use the campaign-specific player id of the active map. */
+function updateActor() {
+  const { activeMapId } = useCampaignStore.getState();
+  const next = userId ? (playerIds.get(activeMapId) ?? null) : null;
+  if (next === actorId) return;
+  actorId = next;
+  useCampaignStore.getState().setCloudUserEmail(next);
+}
 
 function isEdited(record: SyncRecord | undefined, campaign: Campaign): boolean {
   return Boolean(record?.pending) && fingerprint(serializeCampaign(campaign)) !== record!.hash;
@@ -116,7 +171,7 @@ export function getCloudUserId(): string | null {
   return userId;
 }
 
-/** The signed-in account; also the Play actor identity for turn checks. */
+/** The signed-in account (sync records); play identity follows the active map. */
 export function setCloudUserId(id: string | null) {
   userId = id?.trim().toLowerCase() || null;
   trackingEdits = false;
@@ -124,8 +179,14 @@ export function setCloudUserId(id: string | null) {
   lastSerialized = new Map();
   revisions = new Map();
   roles = new Map();
-  setPlayActorIdentity(userId);
-  useCampaignStore.getState().setCloudUserEmail(userId);
+  playerIds = new Map();
+  pendingSaves.clear();
+  pendingPublishIds.clear();
+  saveFailures = 0;
+  pollFailures = 0;
+  actorId = null;
+  useCampaignStore.getState().setCloudUserEmail(null);
+  setStatus(userId ? "saved" : "local");
 }
 
 export function getMapRole(mapId: string): MapRole {
@@ -139,12 +200,15 @@ export function getMapRevision(mapId: string): number {
 function rememberMeta(meta: CloudMapMeta) {
   revisions.set(meta.id, meta.revision);
   roles.set(meta.id, meta.role);
+  if (meta.playerId) playerIds.set(meta.id, meta.playerId);
+  updateActor();
 }
 
 /** Record that `serialized` is exactly what the cloud holds at `revision`. */
 function markSynced(mapId: string, revision: number, serialized: string) {
   lastSerialized.set(mapId, serialized);
   revisions.set(mapId, revision);
+  pendingSaves.delete(mapId);
   records[mapId] = {
     rev: revision,
     hash: fingerprint(serialized),
@@ -157,6 +221,8 @@ function forgetMap(mapId: string) {
   lastSerialized.delete(mapId);
   revisions.delete(mapId);
   roles.delete(mapId);
+  playerIds.delete(mapId);
+  pendingSaves.delete(mapId);
   delete records[mapId];
   saveRecords();
 }
@@ -166,10 +232,19 @@ function currentMaps(): Record<string, Campaign> {
   return { ...s.maps, [s.activeMapId]: s.campaign };
 }
 
-/** A new, unpublished map holding local changes that could not be saved in place. */
-function unsyncedCopy(campaign: Campaign): { id: string; campaign: Campaign } {
+/**
+ * A new map holding local changes that could not be saved in place. Copies
+ * of another owner's galaxy stay in this browser: uploading them would put
+ * that owner's campaign into this account without their say.
+ */
+function unsyncedCopy(campaign: Campaign, own: boolean): { id: string; campaign: Campaign } {
+  const id = crypto.randomUUID();
+  if (!own) {
+    records[id] = { rev: -1, hash: "", own: false, localOnly: true };
+    saveRecords();
+  }
   return {
-    id: crypto.randomUUID(),
+    id,
     campaign: { ...campaign, name: `${campaign.name} (unsynced copy)`.slice(0, 120) },
   };
 }
@@ -254,7 +329,7 @@ export async function hydrateMapsFromCloud(opts?: {
     maps[meta.id] = detail.campaign;
     markSynced(meta.id, detail.revision, serializeCampaign(detail.campaign));
     if (editedLocally && meta.role !== "viewer") {
-      const copy = unsyncedCopy(local!);
+      const copy = unsyncedCopy(local!, meta.role === "owner");
       maps[copy.id] = copy.campaign;
       extraOrder.push(copy.id);
       conflicts.push(local!.name);
@@ -266,8 +341,8 @@ export async function hydrateMapsFromCloud(opts?: {
     const record = records[id];
     const serialized = serializeCampaign(campaign);
     const edited = isEdited(record, campaign);
-    if (!record) {
-      // Created in this account's workspace but never published: keep (and publish).
+    if (!record || record.localOnly) {
+      // Never published (kept and published) or a local-only copy (kept).
       maps[id] = campaign;
     } else if (record.rev === 0) {
       // Starter galaxy: keep while it is the whole workspace or once edited.
@@ -282,7 +357,7 @@ export async function hydrateMapsFromCloud(opts?: {
       // never keep another owner's galaxy after access ends.
       forgetMap(id);
       if (edited && record.own) {
-        const copy = unsyncedCopy(campaign);
+        const copy = unsyncedCopy(campaign, true);
         maps[copy.id] = copy.campaign;
         extraOrder.push(copy.id);
         conflicts.push(campaign.name);
@@ -320,6 +395,8 @@ export async function hydrateMapsFromCloud(opts?: {
     mapRoles: Object.fromEntries(roles),
   });
   saveRecords();
+  updateActor();
+  setStatus("saved");
 
   return { metas, empty: metas.length === 0, conflicts };
 }
@@ -351,6 +428,7 @@ export async function focusCloudMap(mapId: string): Promise<void> {
     isDirty: false,
     mapRoles: Object.fromEntries(roles),
   });
+  updateActor();
 }
 
 /**
@@ -413,10 +491,16 @@ function remapLocalMapId(fromId: string, toId: string, campaign: Campaign) {
   });
 }
 
-/** Publish a never-synced map under a fresh id (local ids may collide with legacy rows). */
+/**
+ * Publish a never-synced map under a fresh id (local ids may collide with
+ * legacy rows). The id is kept across retries: the server treats a repeated
+ * create of the same id by the same owner as the original.
+ */
 async function publishUnsyncedMap(mapId: string, campaign: Campaign): Promise<string> {
-  const newId = crypto.randomUUID();
+  const newId = pendingPublishIds.get(mapId) ?? crypto.randomUUID();
+  pendingPublishIds.set(mapId, newId);
   const meta = await createCloudMap({ id: newId, name: campaign.name, campaign });
+  pendingPublishIds.delete(mapId);
   rememberMeta(meta);
   markSynced(newId, meta.revision, serializeCampaign(campaign));
   remapLocalMapId(mapId, newId, campaign);
@@ -442,7 +526,7 @@ function handleMapGone(mapId: string, campaign: Campaign, edited: boolean) {
   const own = role ? role === "owner" : (records[mapId]?.own ?? false);
   dropLocalMap(mapId);
   if (own && edited) {
-    const copy = unsyncedCopy(campaign);
+    const copy = unsyncedCopy(campaign, true);
     addLocalMap(copy.id, copy.campaign);
     setSyncHint(`"${campaign.name}" was deleted elsewhere. Your changes were kept as a copy.`);
   } else {
@@ -450,16 +534,82 @@ function handleMapGone(mapId: string, campaign: Campaign, edited: boolean) {
   }
 }
 
-async function flushDirtyMaps(): Promise<void> {
-  if (!syncEnabled) return;
+/** Worth retrying later: no response, server trouble, or rate limiting. */
+function isTransient(err: unknown): boolean {
+  if (err instanceof CloudApiError) {
+    return err.status >= 500 || err.status === 429 || err.code === "save_uncertain";
+  }
+  return err instanceof TypeError || (err instanceof DOMException && err.name !== "AbortError");
+}
+
+function backoff(failures: number): number {
+  return Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, failures - 1));
+}
+
+function saveIdFor(mapId: string, serialized: string, revision: number): string {
+  const pending = pendingSaves.get(mapId);
+  if (pending && pending.serialized === serialized && pending.revision === revision) {
+    return pending.saveId;
+  }
+  const saveId = crypto.randomUUID();
+  pendingSaves.set(mapId, { serialized, revision, saveId });
+  return saveId;
+}
+
+/** Saves one map. Returns false when it is waiting on a conflict or turn. */
+async function saveMap(id: string, c: Campaign, serialized: string): Promise<boolean> {
+  if (!revisions.has(id)) {
+    await publishUnsyncedMap(id, c);
+    return true;
+  }
+  const expectedRevision = revisions.get(id)!;
+  try {
+    const meta = await putCloudMap(id, {
+      name: c.name,
+      campaign: c,
+      expectedRevision,
+      saveId: saveIdFor(id, serialized, expectedRevision),
+    });
+    rememberMeta(meta);
+    markSynced(id, meta.revision, serialized);
+    return true;
+  } catch (err) {
+    if (err instanceof CloudApiError && (err.status === 404 || err.code === "access_revoked")) {
+      handleMapGone(id, c, true);
+      return true;
+    }
+    if (err instanceof CloudApiError && err.status === 409 && err.code === "revision_conflict") {
+      const copy = unsyncedCopy(c, roles.get(id) === "owner");
+      addLocalMap(copy.id, copy.campaign);
+      await reloadMapFromCloud(id);
+      setSyncHint(
+        `"${c.name}" changed on another device. Loaded the newer version; your changes were kept as "${copy.campaign.name}".`,
+      );
+      setStatus("conflict");
+      return false;
+    }
+    if (err instanceof CloudApiError && err.code === "not_your_turn") {
+      setSyncHint(err.message);
+      await reloadMapFromCloud(id);
+      return false;
+    }
+    if (err instanceof CloudApiError && err.code === "viewer_readonly") {
+      roles.set(id, "viewer");
+      setSyncHint("Spectator access: edits are not saved");
+      return false;
+    }
+    throw err;
+  }
+}
+
+async function flushOnce(): Promise<void> {
   const nextMaps = currentMaps();
   const { mapOrder } = useCampaignStore.getState();
-
+  let settled = true;
   for (const id of mapOrder) {
     const c = nextMaps[id];
     if (!c) continue;
-    const role = roles.get(id) ?? "owner";
-    if (role === "viewer") continue;
+    if ((roles.get(id) ?? "owner") === "viewer" || records[id]?.localOnly) continue;
     const serialized = serializeCampaign(c);
     if (lastSerialized.get(id) === serialized) {
       const record = records[id];
@@ -469,61 +619,64 @@ async function flushDirtyMaps(): Promise<void> {
       }
       continue;
     }
-    if (!revisions.has(id)) {
-      await publishUnsyncedMap(id, c);
-      setSyncHint(null);
-      continue;
-    }
-    try {
-      const meta = await putCloudMap(id, {
-        name: c.name,
-        campaign: c,
-        expectedRevision: revisions.get(id)!,
-      });
-      rememberMeta(meta);
-      markSynced(id, meta.revision, serialized);
-      setSyncHint(null);
-    } catch (err) {
-      if (err instanceof CloudApiError && (err.status === 404 || err.code === "access_revoked")) {
-        handleMapGone(id, c, true);
-        continue;
-      }
-      if (err instanceof CloudApiError && err.status === 409 && err.code === "revision_conflict") {
-        const copy = unsyncedCopy(c);
-        addLocalMap(copy.id, copy.campaign);
-        await reloadMapFromCloud(id);
-        setSyncHint(
-          `"${c.name}" changed on another device. Loaded the newer version; your changes were kept as "${copy.campaign.name}".`,
-        );
-        continue;
-      }
-      if (err instanceof CloudApiError && err.code === "not_your_turn") {
-        setSyncHint(err.message);
-        await reloadMapFromCloud(id);
-        continue;
-      }
-      if (err instanceof CloudApiError && err.code === "viewer_readonly") {
-        setSyncHint("View-only access — edits are not saved");
-        continue;
-      }
-      throw err;
-    }
+    setStatus("saving");
+    if (!(await saveMap(id, c, serialized))) settled = false;
   }
   applySyncState({ mapRoles: Object.fromEntries(roles) });
+  // A conflict stays visible until the next real save.
+  if (settled && status !== "conflict") setStatus("saved");
+  if (saveFailures > 0) setSyncHint(null);
+  saveFailures = 0;
 }
 
-export function scheduleCloudSave(): void {
+async function flushDirtyMaps(): Promise<void> {
+  if (!syncEnabled) return;
+  if (flushing) {
+    flushAgain = true;
+    return flushing;
+  }
+  flushing = (async () => {
+    try {
+      do {
+        flushAgain = false;
+        await flushOnce();
+      } while (flushAgain && syncEnabled);
+    } finally {
+      flushing = null;
+    }
+  })();
+  return flushing;
+}
+
+function retrySaveLater(err: unknown) {
+  saveFailures += 1;
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  setStatus(offline ? "offline" : "reconnecting");
+  const delay = backoff(saveFailures);
+  setSyncHint(
+    offline
+      ? "Offline: changes are kept in this browser and will upload when you reconnect"
+      : `Cloud save failed; retrying in ${Math.round(delay / 1000)}s. Your changes are kept in this browser.`,
+  );
+  console.warn("[cloudSync] save failed", err);
+  scheduleCloudSave(delay);
+}
+
+export function scheduleCloudSave(delay = SAVE_DEBOUNCE_MS): void {
   if (!syncEnabled) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     void flushDirtyMaps().catch((err) => {
+      if (isTransient(err)) {
+        retrySaveLater(err);
+        return;
+      }
       console.warn("[cloudSync] save failed", err);
-      setSyncHint(
-        err instanceof Error ? err.message : "Cloud save failed",
-      );
+      setStatus("error");
+      setSyncHint(err instanceof Error ? err.message : "Cloud save failed");
     });
-  }, SAVE_DEBOUNCE_MS);
+  }, delay);
 }
 
 /** Pull the active map if the server revision moved ahead (multi-device play). */
@@ -531,11 +684,24 @@ export async function pollActiveMapFromCloud(): Promise<void> {
   if (!syncEnabled) return;
   const { activeMapId, campaign } = useCampaignStore.getState();
   if (!activeMapId || !revisions.has(activeMapId)) return;
+  const localRev = revisions.get(activeMapId) ?? 1;
   try {
-    const detail = await getCloudMap(activeMapId);
-    const localRev = revisions.get(activeMapId) ?? 1;
+    const detail = await getCloudMapIfChanged(activeMapId, {
+      revision: localRev,
+      role: roles.get(activeMapId) ?? "owner",
+    });
+    if (pollFailures > 0) {
+      pollFailures = 0;
+      if (status === "offline" || status === "reconnecting") {
+        setStatus("saved");
+        setSyncHint(null);
+        scheduleCloudSave(0);
+      }
+    }
+    if (!detail) return;
     if (detail.revision <= localRev) {
       rememberMeta({ ...detail, revision: localRev });
+      applySyncState({ mapRoles: Object.fromEntries(roles) });
       return;
     }
     const current = useCampaignStore.getState();
@@ -558,17 +724,50 @@ export async function pollActiveMapFromCloud(): Promise<void> {
       handleMapGone(activeMapId, campaign, lastSerialized.get(activeMapId) !== serializeCampaign(campaign));
       return;
     }
+    if (isTransient(err)) {
+      pollFailures += 1;
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      setStatus(offline ? "offline" : "reconnecting");
+    }
     console.warn("[cloudSync] poll failed", err);
   }
 }
 
+/** Next poll delay: quick while someone is active, slower when idle, backed off on failure. */
+export function nextPollDelay(now: number, lastInput: number, failures: number): number {
+  if (failures > 0) return backoff(failures);
+  const idle = now - lastInput;
+  if (idle >= AWAY_AFTER_MS) return POLL_AWAY_MS;
+  if (idle >= IDLE_AFTER_MS) return POLL_IDLE_MS;
+  return POLL_ACTIVE_MS;
+}
+
+function schedulePoll(delay: number) {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = null;
+  if (!syncEnabled || document.visibilityState === "hidden") return;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    void pollActiveMapFromCloud().finally(() => {
+      schedulePoll(nextPollDelay(Date.now(), lastActivity, pollFailures));
+    });
+  }, delay);
+}
+
 export function enableCloudSync(): () => void {
   syncEnabled = true;
+  lastActivity = Date.now();
   const unsub = useCampaignStore.subscribe(() => {
     scheduleCloudSave();
   });
   // Catch dirty state from before subscribe (e.g. join roster write).
   scheduleCloudSave();
+  const pollSoon = () => schedulePoll(0);
+  const onActivity = () => {
+    const wasIdle = Date.now() - lastActivity >= IDLE_AFTER_MS;
+    lastActivity = Date.now();
+    if (wasIdle) pollSoon();
+  };
   const onHide = () => {
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -576,30 +775,47 @@ export function enableCloudSync(): () => void {
     }
     void flushDirtyMaps().catch(() => undefined);
   };
-  const onFocus = () => {
-    void pollActiveMapFromCloud();
-  };
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") onHide();
-    else void pollActiveMapFromCloud();
+    if (document.visibilityState === "hidden") {
+      onHide();
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = null;
+    } else {
+      lastActivity = Date.now();
+      pollSoon();
+    }
   };
+  const onOnline = () => {
+    pollFailures = 0;
+    saveFailures = 0;
+    setStatus("reconnecting");
+    scheduleCloudSave(0);
+    pollSoon();
+  };
+  const onOffline = () => setStatus("offline");
+  const activityEvents = ["pointerdown", "keydown", "wheel"] as const;
+  for (const e of activityEvents) window.addEventListener(e, onActivity, { passive: true });
   window.addEventListener("pagehide", onHide);
-  window.addEventListener("focus", onFocus);
+  window.addEventListener("focus", onActivity);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
   document.addEventListener("visibilitychange", onVisibility);
-  pollTimer = setInterval(() => {
-    void pollActiveMapFromCloud();
-  }, POLL_MS);
+  schedulePoll(POLL_ACTIVE_MS);
 
   return () => {
     syncEnabled = false;
     unsub();
+    for (const e of activityEvents) window.removeEventListener(e, onActivity);
     window.removeEventListener("pagehide", onHide);
-    window.removeEventListener("focus", onFocus);
+    window.removeEventListener("focus", onActivity);
+    window.removeEventListener("online", onOnline);
+    window.removeEventListener("offline", onOffline);
     document.removeEventListener("visibilitychange", onVisibility);
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = null;
-    if (pollTimer) clearInterval(pollTimer);
+    if (pollTimer) clearTimeout(pollTimer);
     pollTimer = null;
+    setStatus("local");
   };
 }
 
@@ -633,6 +849,11 @@ export async function deleteMapOnCloud(mapId: string): Promise<void> {
   }
   forgetMap(mapId);
   useCampaignStore.getState().deleteMap(mapId);
+}
+
+/** Drop a shared map from this browser after leaving it (no copy is kept). */
+export function forgetLeftMap(mapId: string): void {
+  dropLocalMap(mapId);
 }
 
 export function getCloudSyncHint(): string | null {

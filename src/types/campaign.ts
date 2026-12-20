@@ -703,10 +703,13 @@ export interface CampaignPlay {
    */
   incomePaidThroughRound?: Record<string, number>;
   /**
-   * Banner faction id → player account id.
-   * When set, only that identity (or the map owner) may save during that turn.
+   * Banner faction id → campaign player id of the seated player (the key name
+   * predates player ids). Players may only save during their faction's turn;
+   * the owner and game masters may always save.
    */
   playerEmailsByFactionId?: Record<string, string>;
+  /** Banner faction id → additional players sharing that faction's seat. */
+  coPlayersByFactionId?: Record<string, string[]>;
   /**
    * Preferred rotation order of player identities for interleaved turns.
    * Owner first, then join order — used when building turnOrder on Start.
@@ -1049,6 +1052,21 @@ export function normalizeCampaignPlay(
       }
     }
   }
+  const coPlayersByFactionId: Record<string, string[]> = {};
+  if (play.coPlayersByFactionId && typeof play.coPlayersByFactionId === "object") {
+    for (const [id, list] of Object.entries(play.coPlayersByFactionId)) {
+      if (!playerEmailsByFactionId[id] || !Array.isArray(list)) continue;
+      const ids = [
+        ...new Set(
+          list
+            .filter((p): p is string => typeof p === "string")
+            .map((p) => p.trim().toLowerCase())
+            .filter((p) => p && p !== playerEmailsByFactionId[id]),
+        ),
+      ];
+      if (ids.length > 0) coPlayersByFactionId[id] = ids;
+    }
+  }
   const playerOrder: string[] = [];
   if (Array.isArray(play.playerOrder)) {
     for (const id of play.playerOrder) {
@@ -1100,6 +1118,7 @@ export function normalizeCampaignPlay(
     armyCampEnteredRound,
     incomePaidThroughRound,
     playerEmailsByFactionId,
+    ...(Object.keys(coPlayersByFactionId).length > 0 ? { coPlayersByFactionId } : {}),
     playerOrder,
     playerDisplayNamesById,
   };

@@ -647,7 +647,7 @@ interface CampaignState {
   /** True when the active galaxy has changes since last Save. */
   isDirty: boolean;
   /** Cloud ACL role per map id (owner / editor / viewer). */
-  mapRoles: Record<string, "owner" | "editor" | "viewer">;
+  mapRoles: Record<string, "owner" | "gm" | "player" | "viewer">;
   /** Signed-in Access email (from CloudBootstrap). */
   cloudUserEmail: string | null;
   /** Ephemeral cloud sync / turn-wait message. */
@@ -1079,6 +1079,8 @@ interface CampaignState {
    * seats change only between rounds (clearing a seat is always allowed).
    */
   setPlayerEmailForFaction: (factionId: string, playerId: string | null) => void;
+  /** Players who share a seated faction with its seated player (same timing rules). */
+  setFactionCoPlayers: (factionId: string, playerIds: string[]) => void;
   /** Sync roster order + display names from Maps → Multiplayer. */
   syncPlayerRoster: (args: {
     playerOrder: string[];
@@ -6748,6 +6750,25 @@ export const useCampaignStore = create<CampaignState>()(
             s,
             withPlay(s.campaign, { playerEmailsByFactionId: next, turnOrder }),
           );
+        }),
+
+      setFactionCoPlayers: (factionId, playerIds) =>
+        set((s) => {
+          const play = normalizeCampaignPlay(s.campaign.play);
+          const primary = play.playerEmailsByFactionId?.[factionId];
+          const ids = [
+            ...new Set(playerIds.map((p) => p.trim().toLowerCase())),
+          ].filter((p) => p && p !== primary);
+          const prev = play.coPlayersByFactionId?.[factionId] ?? [];
+          if (play.active && !play.roundBreak && ids.some((p) => !prev.includes(p))) {
+            return {
+              playMoveHint: "Factions can be reassigned once the current round ends",
+            };
+          }
+          const next = { ...(play.coPlayersByFactionId ?? {}) };
+          if (primary && ids.length > 0) next[factionId] = ids;
+          else delete next[factionId];
+          return withCampaign(s, withPlay(s.campaign, { coPlayersByFactionId: next }));
         }),
 
       syncPlayerRoster: ({ playerOrder, displayNames }) =>

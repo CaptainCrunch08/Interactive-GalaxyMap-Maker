@@ -1,8 +1,8 @@
 import type { Env } from "../../types";
 import { requireUser } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
-import { rateLimit } from "../../_shared/limits";
-import { getShareLinkByToken, isBlockedFromMap, upsertMapAccess } from "../../_shared/mapsDb";
+import { limitRequests } from "../../_shared/limits";
+import { getAccessibleMap, getShareLinkByToken, joinWithInvite } from "../../_shared/mapsDb";
 
 type Body = {
   token?: string;
@@ -14,14 +14,16 @@ type Body = {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
-    await rateLimit(context.env, `join:${user.id}`, 20, 3600);
+    await limitRequests(context.env, "join", user.id);
     const body = await readJson<Body>(context.request);
     const token = typeof body.token === "string" ? body.token.trim() : "";
     if (!token) return json({ error: "token required" }, 400);
+    const now = new Date().toISOString();
 
-    const link = await getShareLinkByToken(context.env, token);
-    if (!link) return json({ error: "Invite not found" }, 404);
-
+    const link = await getShareLinkByToken(context.env, token, now);
+    if (!link) {
+      return json({ error: "This invite has expired or was revoked", code: "invite_invalid" }, 404);
+    }
     const expectedMapId = typeof body.mapId === "string" ? body.mapId.trim() : "";
     if (expectedMapId && expectedMapId !== link.mapId) {
       return json(
@@ -36,13 +38,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const displayName =
       (typeof body.displayName === "string" && body.displayName.trim().slice(0, 48)) || null;
-
-    // Owner already has access — joining is a no-op membership-wise.
-    if (link.ownerId === user.id) {
-      return json({ mapId: link.mapId, role: "owner" as const, identity: user.id, displayName });
-    }
-
-    if (await isBlockedFromMap(context.env, link.mapId, user.id)) {
+    const outcome = await joinWithInvite(context.env, { token, userId: user.id, displayName, now });
+    if (outcome === "blocked") {
       return json(
         {
           error: "The owner removed you from this galaxy. Ask them to allow you back.",
@@ -51,16 +48,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         403,
       );
     }
-
-    await upsertMapAccess(context.env, {
-      mapId: link.mapId,
-      userId: user.id,
-      role: link.role,
-      createdAt: new Date().toISOString(),
-      displayName,
-    });
-
-    return json({ mapId: link.mapId, role: link.role, identity: user.id, displayName });
+    if (outcome === "invalid") {
+      return json({ error: "This invite has expired or was revoked", code: "invite_invalid" }, 404);
+    }
+    const access = await getAccessibleMap(context.env, user.id, link.mapId);
+    if (!access) {
+      return json({ error: "This invite has expired or was revoked", code: "invite_invalid" }, 404);
+    }
+    return json({ mapId: link.mapId, role: access.role, playerId: access.playerId });
   } catch (err) {
     return handleError(err);
   }

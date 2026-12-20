@@ -271,14 +271,8 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
       }
       setPhase({ kind: "loading", message: "Joining galaxy…" });
       await enterAccount(joiner, joined.mapId);
+      // The display name is stored with the membership; hosts copy it into the campaign roster.
       await focusCloudMap(joined.mapId);
-      // Seat roster and display name live in the campaign so every device sees them.
-      const play = useCampaignStore.getState().campaign.play;
-      const order = play?.playerOrder ?? [];
-      useCampaignStore.getState().syncPlayerRoster({
-        playerOrder: order.includes(joiner.id) ? order : [...order, joiner.id],
-        displayNames: { [joiner.id]: name },
-      });
       clearJoinParam();
       setBusy(false);
       setPhase({ kind: "ready", account: joiner });

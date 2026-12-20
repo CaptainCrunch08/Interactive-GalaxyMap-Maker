@@ -10,6 +10,8 @@ import { PlayTurnHud } from "./PlayTurnHud";
 import { SiteTitle } from "./SiteTitle";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { formatPlayerLabel } from "../lib/guestIdentity";
+import { isUsersPlayTurn } from "../lib/play";
 import { GalaxyView } from "../views/GalaxyView";
 import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
@@ -31,22 +33,21 @@ export function AppShell() {
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
   const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
-  const play = useCampaignStore((s) => s.campaign.play);
+  const campaign = useCampaignStore((s) => s.campaign);
+  const play = campaign.play;
   const seatEmail = (() => {
     if (!play?.active || !play.activeFactionId) return null;
     const email = play.playerEmailsByFactionId?.[play.activeFactionId];
     return email?.trim().toLowerCase() || null;
   })();
-  const seatLabel = (() => {
-    if (!seatEmail) return null;
-    const named = play?.playerDisplayNamesById?.[seatEmail]?.trim();
-    return named || seatEmail;
-  })();
+  const seatLabel = seatEmail
+    ? formatPlayerLabel(seatEmail, play?.playerDisplayNamesById?.[seatEmail])
+    : null;
   const waitingForOther =
     playActive &&
     Boolean(seatEmail) &&
     Boolean(cloudUserEmail) &&
-    seatEmail !== cloudUserEmail;
+    !isUsersPlayTurn(campaign, cloudUserEmail);
   // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
 

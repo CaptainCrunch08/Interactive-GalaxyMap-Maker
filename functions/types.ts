@@ -7,7 +7,16 @@ export interface Env {
   PUBLIC_REGISTRATION?: string;
 }
 
-export type MapRole = "owner" | "editor" | "viewer";
+/**
+ * owner: everything, including membership, transfer and deletion.
+ * gm: edits the galaxy and runs the campaign (seats, rounds, host overrides).
+ * player: plays assigned factions on their turn.
+ * viewer: spectator, read-only.
+ */
+export type MapRole = "owner" | "gm" | "player" | "viewer";
+export type MemberRole = Exclude<MapRole, "owner">;
+/** Roles an invite link can grant. */
+export type InviteRole = "player" | "viewer";
 
 export type MapMeta = {
   id: string;
@@ -16,12 +25,13 @@ export type MapMeta = {
   createdAt: string;
   revision: number;
   role: MapRole;
-  ownerId: string;
+  /** The caller's campaign-specific player id. */
+  playerId: string;
 };
 
 export type MapMember = {
-  userId: string;
-  role: Exclude<MapRole, "owner">;
+  playerId: string;
+  role: MemberRole;
   createdAt: string;
   displayName?: string | null;
 };
@@ -29,7 +39,8 @@ export type MapMember = {
 export type MapShareLink = {
   token: string;
   mapId: string;
-  role: Exclude<MapRole, "owner">;
+  role: InviteRole;
   createdAt: string;
   createdBy: string;
+  expiresAt: string;
 };
