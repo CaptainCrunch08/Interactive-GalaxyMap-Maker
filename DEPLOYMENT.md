@@ -142,9 +142,26 @@ automatically; signed-in users choose which ones to upload.
 
 ### Shared galaxies
 
-Owners share with invite links. Removing a player deletes their `map_access` row and adds a
-`map_blocks` row, so the link no longer lets them rejoin (`removed_by_owner`) until the owner
-chooses "Allow back". A player who leaves on their own is not blocked.
+Roles (enforced by the API; see `PERMISSIONS` in `functions/_shared/mapsDb.ts`):
+
+| Role | Can |
+|---|---|
+| Owner (`maps.owner_user_id`) | everything, incl. invites, roles, removal, transfer, deletion |
+| Game master (`gm`) | edit the galaxy and run the campaign at any time |
+| Player (`player`) | save only while one of their factions holds the active turn |
+| Spectator (`viewer`) | read only |
+
+Each member has a campaign-specific `player_id`; faction seats, turn order and display names in
+the campaign JSON use it, so account ids never reach other members. Invite links grant player or
+spectator (never game master), expire after 1, 7 or 30 days, and can be revoked; creating a new
+link revokes the old one. Joining is one statement that checks the link and the ban list, so a
+join racing a removal cannot undo it, and rejoining never changes an existing member's role.
+
+Removing a player deletes their `map_access` row and adds a `map_blocks` row, so the link no
+longer lets them rejoin (`removed_by_owner`) until the owner chooses "Allow back". A player who
+leaves on their own is not blocked. The owner cannot leave; they transfer ownership to a member
+first and stay on as game master. Rate limits live in `RATE_LIMITS` in
+`functions/_shared/limits.ts`.
 
 ### Browser cache and cloud sync
 
@@ -156,12 +173,18 @@ unsent edits. On load:
 
 - unsent edits with the cloud unchanged are kept and uploaded;
 - unsent edits with a newer cloud revision: the cloud version loads and the edits are kept as a
-  local "(unsynced copy)" galaxy (owners and editors only);
+  local "(unsynced copy)" galaxy; copies of another owner's galaxy stay in this browser and
+  are never uploaded automatically;
 - galaxies the account can no longer open are removed from the cache; owned edits are kept
   as a local copy, never uploaded to the old galaxy;
 - the starter galaxy of a new account is uploaded only after it is edited.
 
 A save rejected as a revision conflict also keeps the local edits as a copy before reloading.
+Saves run one at a time, are retried with backoff after network errors, and carry an
+`X-Save-Id` so a retry of a save that already committed is recognised instead of reported as a
+conflict. The open galaxy is polled with `If-None-Match` (answered 304 from D1 alone) every 4 s
+while the user is active, 20 s after 2 minutes idle, 60 s after 10 minutes, and not at all
+while the tab is hidden.
 
 ### Verifying an environment
 
@@ -174,13 +197,14 @@ The script creates two temporary accounts and sessions in the target D1, checks 
 sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
 fixtures. It refuses production. Real Google sign-in must still be tried in a browser.
 
-## Production release (accounts, migrations 0004–0007)
+## Production release (accounts, migrations 0004–0008)
 
 Every step that touches production requires the owner's explicit approval.
 
 1. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
    Note the time for D1 Time Travel.
-2. **Migrate** (additive only: new tables and columns, revision backfill):
+2. **Migrate** (new tables and columns, revision backfill; 0008 rebuilds `map_access`, which
+   is still empty in production at this point):
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
