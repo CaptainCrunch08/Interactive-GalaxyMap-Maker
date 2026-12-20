@@ -1,5 +1,5 @@
-# Cloudflare Pages project `galaxy-map-maker` (Direct Upload; custom domain galaxymapmaker.com).
-# This file is the source of truth for Pages bindings once deployed with it.
+# Cloudflare Pages project `galaxy-map-maker` (Git-connected; custom domain galaxymapmaker.com).
+# This file is the source of truth for Pages bindings and variables.
 #
 # Top-level bindings apply to preview deployments and `wrangler pages dev` (staging data).
 # [env.production] applies only to production deployments (Pages branch "main").
@@ -8,6 +8,10 @@
 name = "galaxy-map-maker"
 pages_build_output_dir = "dist"
 compatibility_date = "2025-11-01"
+
+# Public OAuth client id (not a secret). The client secret is unused and must not be stored here.
+[vars]
+GOOGLE_CLIENT_ID = "191166285287-icdgvekp4rq205l255ee7bks62loikeg.apps.googleusercontent.com"
 
 [[d1_databases]]
 binding = "DB"
@@ -21,6 +25,9 @@ bucket_name = "galaxy-map-saves-staging"
 
 [env.production]
 compatibility_date = "2025-11-01"
+
+[env.production.vars]
+GOOGLE_CLIENT_ID = "191166285287-icdgvekp4rq205l255ee7bks62loikeg.apps.googleusercontent.com"
 
 [[env.production.d1_databases]]
 binding = "DB"

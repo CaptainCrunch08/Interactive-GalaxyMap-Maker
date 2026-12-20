@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   MAPS: R2Bucket;
+  GOOGLE_CLIENT_ID: string;
 }
 
 export type MapRole = "owner" | "editor" | "viewer";
