@@ -18,6 +18,8 @@ class MemoryStorage {
 
 const storage = new MemoryStorage();
 vi.stubGlobal("localStorage", storage);
+vi.stubGlobal("window", new EventTarget());
+vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
 
 type Workspace = typeof import("../src/lib/accountWorkspace");
 type Store = typeof import("../src/store/useCampaignStore");

@@ -7172,7 +7172,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       },
     });
 
-export const useCampaignStore = create<CampaignState>()(
+function createAppStore() {
+  return create<CampaignState>()(
   devtools(
     persist(
     campaignStateCreator,
@@ -7288,6 +7289,14 @@ export const useCampaignStore = create<CampaignState>()(
     },
   ),
 );
+}
+
+/**
+ * The browser's store. Not created on the server: Workers forbid random values
+ * at startup, and the server applies actions with its own headless store.
+ */
+export const useCampaignStore: ReturnType<typeof createAppStore> =
+  typeof window === "undefined" ? (undefined as never) : createAppStore();
 
 export function getDominantFactionForSystem(
   campaign: Campaign,
