@@ -664,6 +664,11 @@ export interface CampaignPlay {
   turnOrder: string[];
   activeFactionId: string | null;
   /**
+   * Between rounds: `round` is the upcoming round, nobody is active, and the
+   * owner may reassign factions before starting it. Absent when false.
+   */
+  roundBreak?: boolean;
+  /**
    * Move points each fleet has already spent this turn
    * (cap = FLEET_MOVE_POINTS).
    */
@@ -698,7 +703,7 @@ export interface CampaignPlay {
    */
   incomePaidThroughRound?: Record<string, number>;
   /**
-   * Banner faction id → player identity (Access email or guest id).
+   * Banner faction id → player account id.
    * When set, only that identity (or the map owner) may save during that turn.
    */
   playerEmailsByFactionId?: Record<string, string>;
@@ -1038,9 +1043,9 @@ export function normalizeCampaignPlay(
     play.playerEmailsByFactionId &&
     typeof play.playerEmailsByFactionId === "object"
   ) {
-    for (const [id, email] of Object.entries(play.playerEmailsByFactionId)) {
-      if (typeof email === "string" && email.trim().includes("@")) {
-        playerEmailsByFactionId[id] = email.trim().toLowerCase();
+    for (const [id, player] of Object.entries(play.playerEmailsByFactionId)) {
+      if (typeof player === "string" && player.trim()) {
+        playerEmailsByFactionId[id] = player.trim().toLowerCase();
       }
     }
   }
@@ -1082,6 +1087,7 @@ export function normalizeCampaignPlay(
       : [],
     activeFactionId:
       typeof play.activeFactionId === "string" ? play.activeFactionId : null,
+    ...(play.active && play.roundBreak ? { roundBreak: true } : {}),
     fleetMovementUsed,
     fleetBattledIds: Array.isArray(play.fleetBattledIds)
       ? play.fleetBattledIds.filter((id): id is string => typeof id === "string")

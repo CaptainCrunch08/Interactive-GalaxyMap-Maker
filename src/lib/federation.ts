@@ -130,20 +130,17 @@ export function interleavedPlayerTurnOrder(
 
   const rootOrder = federationTurnOrder(factions, preferredFactionOrder);
   const assignment = playerEmailsByFactionId ?? {};
-  const hasAssignment = rootOrder.some((id) => {
-    const email = assignment[id]?.trim();
-    return Boolean(email && email.includes("@"));
-  });
+  const hasAssignment = rootOrder.some((id) => Boolean(assignment[id]?.trim()));
   if (!hasAssignment) return rootOrder;
 
   const queues = new Map<string, string[]>();
   const unassigned: string[] = [];
   for (const id of rootOrder) {
-    const email = assignment[id]?.trim().toLowerCase();
-    if (email && email.includes("@")) {
-      const q = queues.get(email) ?? [];
+    const player = assignment[id]?.trim().toLowerCase();
+    if (player) {
+      const q = queues.get(player) ?? [];
       q.push(id);
-      queues.set(email, q);
+      queues.set(player, q);
     } else {
       unassigned.push(id);
     }

@@ -188,14 +188,16 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const previewOrder = useMemo(
     () =>
-      interleavedPlayerTurnOrder(
-        campaign.factions,
-        play.playerEmailsByFactionId,
-        (play.playerOrder?.length ?? 0) > 0
-          ? (play.playerOrder ?? [])
-          : roster.map((p) => p.id),
-      ),
-    [campaign.factions, play.playerEmailsByFactionId, play.playerOrder, roster],
+      play.active
+        ? play.turnOrder
+        : interleavedPlayerTurnOrder(
+            campaign.factions,
+            play.playerEmailsByFactionId,
+            (play.playerOrder?.length ?? 0) > 0
+              ? (play.playerOrder ?? [])
+              : roster.map((p) => p.id),
+          ),
+    [campaign.factions, play.active, play.turnOrder, play.playerEmailsByFactionId, play.playerOrder, roster],
   );
 
   const onCopyLink = async () => {
@@ -502,7 +504,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
               <select
                 className="hud-input w-full text-[11px]"
                 value={play.playerEmailsByFactionId?.[f.id] ?? ""}
-                disabled={role !== "owner"}
+                disabled={role !== "owner" || (play.active && !play.roundBreak)}
                 onChange={(e) =>
                   setPlayerEmailForFaction(f.id, e.target.value || null)
                 }
@@ -535,9 +537,14 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             </div>
           )}
 
-          {play.active ? (
+          {play.roundBreak ? (
             <p className="text-[10px] text-muted">
-              Active:{" "}
+              Round {play.round - 1} is over. The owner can reassign factions, then
+              start round {play.round}.
+            </p>
+          ) : play.active ? (
+            <p className="text-[10px] text-muted">
+              Factions can be reassigned between rounds. Active:{" "}
               {play.activeFactionId
                 ? (() => {
                     const fid = play.activeFactionId;
@@ -549,8 +556,8 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             </p>
           ) : (
             <p className="text-[10px] text-muted">
-              Assign factions, then Start campaign. Order rotates across
-              players one faction at a time.
+              Assign factions, then Start campaign. Turns go around the
+              circle one faction at a time, starting with the owner.
             </p>
           )}
         </div>

@@ -272,24 +272,33 @@ export async function getShareLinkByToken(
   return { ...shareRowToLink(row), mapName: row.map_name, ownerId: row.owner_user_id };
 }
 
-/** Server-side write gate for Play hotseat across devices. */
+/**
+ * Server-side write gate for Play hotseat across devices. `current` is the
+ * campaign as currently saved: whoever holds its active turn may save, which
+ * includes the save that passes the turn on.
+ */
 export function assertCanWriteCampaign(
   actorId: string,
   role: MapRole,
-  campaign: unknown,
+  current: unknown,
 ): void {
   if (role === "viewer") {
     throw new ApiError("Viewers cannot edit this map", 403, {
       code: "viewer_readonly",
     });
   }
-  if (!campaign || typeof campaign !== "object") return;
-  const play = (campaign as { play?: unknown }).play;
+  // Owners may always write (host override for stuck turns).
+  if (role === "owner") return;
+  if (!current || typeof current !== "object") return;
+  const play = (current as { play?: unknown }).play;
   if (!play || typeof play !== "object") return;
   const active = Boolean((play as { active?: unknown }).active);
   if (!active) return;
-  // Owners may always write (host override for stuck turns).
-  if (role === "owner") return;
+  if ((play as { roundBreak?: unknown }).roundBreak === true) {
+    throw new ApiError("Waiting for the owner to start the next round", 403, {
+      code: "not_your_turn",
+    });
+  }
 
   const activeFactionId = (play as { activeFactionId?: unknown })
     .activeFactionId;

@@ -281,7 +281,7 @@ export function sanitizePlayFederationTurn(
     if (activeFactionId && !turnOrder.includes(activeFactionId)) {
       activeFactionId = turnOrder[0] ?? null;
     }
-  } else if (play.active && turnOrder.length > 0) {
+  } else if (play.active && !play.roundBreak && turnOrder.length > 0) {
     activeFactionId = turnOrder[0]!;
   }
   return {

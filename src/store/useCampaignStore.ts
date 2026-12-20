@@ -1069,10 +1069,16 @@ interface CampaignState {
     playerEmailsByFactionId?: Record<string, string>,
   ) => boolean;
   stopPlayCampaign: () => void;
+  /** Pass the turn; after the last faction the campaign pauses between rounds. */
   endTurn: () => void;
+  /** Owner action: end the break between rounds and start the next one. */
+  startNextRound: () => void;
   clearPlayMoveHint: () => void;
-  /** Assign a human Access email to a federation head for multi-device hotseat. */
-  setPlayerEmailForFaction: (factionId: string, email: string | null) => void;
+  /**
+   * Seat a player account on a federation head. While a campaign is running,
+   * seats change only between rounds (clearing a seat is always allowed).
+   */
+  setPlayerEmailForFaction: (factionId: string, playerId: string | null) => void;
   /** Sync roster order + display names from Maps → Multiplayer. */
   syncPlayerRoster: (args: {
     playerOrder: string[];
@@ -6649,7 +6655,7 @@ export const useCampaignStore = create<CampaignState>()(
         };
         if (playerEmailsByFactionId) {
           for (const [fid, email] of Object.entries(playerEmailsByFactionId)) {
-            if (email.trim().includes("@")) {
+            if (email.trim()) {
               emails[fid] = email.trim().toLowerCase();
             } else {
               delete emails[fid];
@@ -6713,18 +6719,34 @@ export const useCampaignStore = create<CampaignState>()(
         return true;
       },
 
-      setPlayerEmailForFaction: (factionId, email) =>
+      setPlayerEmailForFaction: (factionId, playerId) =>
         set((s) => {
           const play = normalizeCampaignPlay(s.campaign.play);
-          const next = { ...(play.playerEmailsByFactionId ?? {}) };
-          if (email && email.trim().includes("@")) {
-            next[factionId] = email.trim().toLowerCase();
-          } else {
-            delete next[factionId];
+          const seat = playerId?.trim().toLowerCase() || null;
+          if (play.active && !play.roundBreak && seat) {
+            return {
+              playMoveHint: "Factions can be reassigned once the current round ends",
+            };
           }
+          const next = { ...(play.playerEmailsByFactionId ?? {}) };
+          if (seat) next[factionId] = seat;
+          else delete next[factionId];
+          if (!play.roundBreak) {
+            return withCampaign(
+              s,
+              withPlay(s.campaign, { playerEmailsByFactionId: next }),
+            );
+          }
+          // Between rounds a new seating rebuilds the circle for the next round.
+          const turnOrder = interleavedPlayerTurnOrder(
+            s.campaign.factions,
+            next,
+            play.playerOrder,
+            play.turnOrder,
+          );
           return withCampaign(
             s,
-            withPlay(s.campaign, { playerEmailsByFactionId: next }),
+            withPlay(s.campaign, { playerEmailsByFactionId: next, turnOrder }),
           );
         }),
 
@@ -6777,6 +6799,7 @@ export const useCampaignStore = create<CampaignState>()(
               ...normalizeCampaignPlay(s.campaign.play),
               active: false,
               activeFactionId: null,
+              roundBreak: false,
               fleetMovementUsed: {},
               fleetBattledIds: [],
               fleetLandingsUsed: {},
@@ -6797,7 +6820,7 @@ export const useCampaignStore = create<CampaignState>()(
       endTurn: () => {
         const state = get();
         const play = sanitizePlayFederationTurn(state.campaign);
-        if (!play.active || play.turnOrder.length === 0) return;
+        if (!play.active || play.roundBreak || play.turnOrder.length === 0) return;
 
         const currentId = play.activeFactionId;
         const idx = currentId
@@ -6806,13 +6829,38 @@ export const useCampaignStore = create<CampaignState>()(
         const nextIdx =
           idx < 0 ? 0 : (idx + 1) % play.turnOrder.length;
         const wrapped = idx >= 0 && nextIdx === 0;
-        const nextRound = wrapped ? play.round + 1 : play.round;
         const nextFactionId = play.turnOrder[nextIdx] ?? null;
+
+        if (wrapped) {
+          set((s) => ({
+            ...withCampaign(
+              s,
+              withHistoryCapture(
+                withPlay(s.campaign, {
+                  round: play.round + 1,
+                  turnOrder: play.turnOrder,
+                  activeFactionId: null,
+                  roundBreak: true,
+                  fleetMovementUsed: {},
+                  fleetBattledIds: [],
+                  fleetLandingsUsed: {},
+                  movedArmyIds: [],
+                  armyMovementUsed: {},
+                }),
+              ),
+            ),
+            fleetMoveModeId: null,
+            placingArmyId: null,
+            playBuildMode: null,
+            playMoveHint: `Round ${play.round} complete`,
+          }));
+          return;
+        }
 
         set((s) => {
           let campaign = withPlay(s.campaign, {
             active: true,
-            round: nextRound,
+            round: play.round,
             turnOrder: play.turnOrder,
             activeFactionId: nextFactionId,
             fleetMovementUsed: {},
@@ -6837,6 +6885,29 @@ export const useCampaignStore = create<CampaignState>()(
             placingArmyId: null,
             playBuildMode: null,
             playMoveHint: healHint,
+          };
+        });
+      },
+
+      startNextRound: () => {
+        const play = sanitizePlayFederationTurn(get().campaign);
+        if (!play.active || !play.roundBreak) return;
+        const firstFactionId = play.turnOrder[0] ?? null;
+        if (!firstFactionId) return;
+        set((s) => {
+          let campaign = withPlay(s.campaign, {
+            turnOrder: play.turnOrder,
+            activeFactionId: firstFactionId,
+            roundBreak: false,
+          });
+          const healed = applyWarCampHeals(campaign);
+          campaign = grantFederationTurnIncome(healed.campaign, firstFactionId);
+          return {
+            ...withCampaign(s, withHistoryCapture(campaign)),
+            playMoveHint:
+              healed.healedIds.length > 0
+                ? `${healed.healedIds.length} detachment${healed.healedIds.length === 1 ? "" : "s"} restored at War Camp`
+                : null,
           };
         });
       },

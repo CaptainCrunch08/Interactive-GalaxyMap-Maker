@@ -96,7 +96,14 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
 
-    assertCanWriteCampaign(user.id, access.role, body.campaign);
+    if (access.role !== "owner") {
+      const current = access.role === "viewer" ? null : await readActiveRevision(context.env, mapId);
+      assertCanWriteCampaign(
+        user.id,
+        access.role,
+        current?.body ? JSON.parse(current.body) : null,
+      );
+    }
 
     const ifMatch = context.request.headers.get("If-Match");
     const expected =

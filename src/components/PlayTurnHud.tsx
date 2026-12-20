@@ -22,6 +22,7 @@ export function PlayTurnHud() {
   const startPlayCampaign = useCampaignStore((s) => s.startPlayCampaign);
   const stopPlayCampaign = useCampaignStore((s) => s.stopPlayCampaign);
   const endTurn = useCampaignStore((s) => s.endTurn);
+  const startNextRound = useCampaignStore((s) => s.startNextRound);
   const clearPlayMoveHint = useCampaignStore((s) => s.clearPlayMoveHint);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
   const activeMapId = useCampaignStore((s) => s.activeMapId);
@@ -47,6 +48,8 @@ export function PlayTurnHud() {
     !myTurn &&
     role !== "viewer";
   const isViewer = role === "viewer";
+  const isOwner = role === "owner";
+  const roundBreak = play.active && Boolean(play.roundBreak);
   const mySeat = myTurn && Boolean(seatEmail);
 
   const playerCount = useMemo(() => {
@@ -72,10 +75,10 @@ export function PlayTurnHud() {
         <button
           type="button"
           className="hud-btn"
-          disabled={!hasFactions || isViewer}
+          disabled={!hasFactions || !isOwner}
           title={
-            isViewer
-              ? "View-only — ask the owner to start the campaign"
+            !isOwner
+              ? "Only the owner can start the campaign"
               : hasFactions
                 ? "Start hotseat — turns rotate across players one faction at a time (assign under Maps → Multiplayer)"
                 : "Add factions in Maps → Edit Galaxy first"
@@ -104,7 +107,7 @@ export function PlayTurnHud() {
               </span>
             )}
             <span className="text-cyan font-display uppercase tracking-wider whitespace-nowrap">
-              {activeFaction?.name ?? "—"}
+              {roundBreak ? "Between rounds" : (activeFaction?.name ?? "—")}
             </span>
             {seatName && (
               <span
@@ -121,7 +124,23 @@ export function PlayTurnHud() {
               </span>
             )}
           </div>
-          {(myTurn || (!seatEmail && !isViewer) || role === "owner") &&
+          {roundBreak &&
+            (isOwner ? (
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => startNextRound()}
+                title="Faction seats can be changed under Maps → Multiplayer before starting"
+              >
+                Start round {play.round}
+              </button>
+            ) : (
+              <span className="text-[11px] text-brass whitespace-nowrap">
+                Waiting for the owner to start round {play.round}
+              </span>
+            ))}
+          {!roundBreak &&
+            (myTurn || (!seatEmail && !isViewer) || role === "owner") &&
             !isViewer && (
               <button
                 type="button"
@@ -163,7 +182,7 @@ export function PlayTurnHud() {
               </button>
             </span>
           ) : (
-            !isViewer && (myTurn || role === "owner" || !seatEmail) && (
+            !isViewer && (isOwner || (!roundBreak && (myTurn || !seatEmail))) && (
               <button
                 type="button"
                 className="hud-btn"
