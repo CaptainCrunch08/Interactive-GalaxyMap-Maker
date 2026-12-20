@@ -6,11 +6,11 @@ Allows for custom or procedural generation of interactive galaxies for long term
 
 Interactive sector map for narrative wargame campaigns. Pan and zoom a galaxy view, drill into star systems and planets, and track factions, notes, and battle logs. Maps sync to Cloudflare (D1 + R2) after invite-only login; the browser keeps a local cache. Export/Import JSON remains available as backup.
 
-**Live site:** [galaxymapmaker.com](https://galaxymapmaker.com) (Cloudflare Access — allowlisted emails only)
+**Live site:** [galaxymapmaker.com](https://galaxymapmaker.com) (cloud saves temporarily paused; local saves work)
 
 ## Features
 
-- **Private login** — Cloudflare Access OTP / IdP; unauthenticated visitors never reach the app
+- **Accounts** — Google sign-in (in development; cloud features are paused until it ships)
 - **Cloud saves** — galaxy maps stored per allowlisted email (D1 metadata + R2 JSON blobs)
 - **Share-link multiplayer** — copy an invite URL (Maps → Multiplayer); guests join with a display name (no Access required). Assign federation turn seats, then hotseat across devices. Autosave uses revision locks; off-turn editors wait and poll until the active seat saves. Access email invites still work as a parallel path.
 - **Galaxy view** — pan/zoom (mouse wheel, drag), click a star to open its system
@@ -46,85 +46,12 @@ npm run pages:dev          # Pages Functions + local D1/R2 on :8788
 Vite proxies `/api/*` to port `8788`. Open [http://localhost:5173](http://localhost:5173). Cloud sign-in is temporarily disabled: authenticated `/api` routes return `503` and the app runs on local saves until Google sign-in ships.
 
 ```bash
-npm run build          # production build → dist/
-npm run pages:deploy   # deploy dist + functions/ to Cloudflare Pages
-npm run preview        # vite preview of dist only (no Functions)
+npm run build              # production build -> dist/
+npm run deploy:staging     # preview deployment with staging D1/R2 (clean tree only)
+npm run preview            # vite preview of dist only (no Functions)
 ```
 
-## Cloudflare setup (production)
-
-### 1. D1 + R2
-
-```bash
-npx wrangler d1 create galaxy-map-saves
-npx wrangler r2 bucket create galaxy-map-saves
-```
-
-Paste the D1 `database_id` into `wrangler.toml` (`REPLACE_WITH_D1_DATABASE_ID`). Then:
-
-```bash
-npm run db:migrate:remote
-```
-
-In the Pages project → **Settings → Bindings**, confirm:
-
-| Binding | Type | Resource |
-|---------|------|----------|
-| `DB` | D1 | `galaxy-map-saves` |
-| `MAPS` | R2 | `galaxy-map-saves` |
-
-### 2. Cloudflare Access (invite-only login)
-
-1. Zero Trust → **Access** → **Applications** → Add application → **Self-hosted**
-2. Application domain: `galaxymapmaker.com` (and optionally `*.pages.dev` for preview URLs)
-3. Policy: **Allow** → include specific emails (or an email domain). This allowlist is the invite list — there is no public signup.
-4. Copy:
-   - **Team domain** (e.g. `yourteam.cloudflareaccess.com`)
-   - Application **Audience (AUD)** tag
-5. Pages → **Settings → Environment variables** (production):
-
-| Name | Value |
-|------|--------|
-| `CF_ACCESS_TEAM_DOMAIN` | `yourteam.cloudflareaccess.com` |
-| `CF_ACCESS_AUD` | *(AUD tag from the Access app)* |
-
-### 3. Deploy
-
-**Git auto-deploy** uses Cloudflare **Workers Builds** for `interactive-galaxymap-maker` (`wrangler.toml` → static `dist/` SPA). That is what updates galaxymapmaker.com on push to `main`.
-
-Cloud map saves (D1 / R2 / `functions/`) are configured in [`wrangler.pages.toml`](wrangler.pages.toml) — enable those bindings with real resource IDs before relying on `/api`.
-
-```bash
-npx wrangler login
-npm run workers:deploy   # same SPA path as Git Workers Builds
-# optional Pages API host once D1/R2 IDs are set in wrangler.pages.toml:
-# npm run pages:deploy
-```
-
-### Verify
-
-1. Incognito → `https://galaxymapmaker.com` → Access login (email OTP or IdP), not the public SPA
-2. After login, app shows your email (corner) and loads maps from `/api/maps`
-3. Edit a galaxy → wait ~1s → reload → changes persist
-4. Second allowlisted email sees only their own maps (until invited / share-joined)
-5. Local share-link test: see **Share-link multiplayer** below
-
-### Share-link multiplayer (local test, no Access)
-
-1. `npm run db:migrate:local` (applies `0003_share_links.sql`)
-2. Run Vite + `npm run pages:dev`
-3. **Browser A:** open the app → **Maps → Multiplayer → Copy invite link**
-4. **Browser B** (incognito / other profile): open the invite URL → enter a display name → Join
-5. On A, assign turn seats to each player → **Start campaign**
-6. Only the seated player can cloud-save on their turn; the other browser polls and reloads when the revision advances
-
-**Note:** galaxymapmaker.com Access still blocks anonymous browsers. Share-link testing is local (or a deploy with Access disabled). Guest ids (`g_<uuid>@guest.local`) are designed to be replaced by real accounts later without changing turn/revision logic.
-
-### Access email invites (optional)
-
-1. Both players on the Cloudflare Access allowlist.
-2. Owner uses **Invite by Access email…** under Maps → Multiplayer.
-3. Same turn-seat + Start campaign flow as above.
+Production deploys, bindings and external configuration: see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## API
 

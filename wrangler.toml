@@ -1,12 +1,33 @@
-# Cloudflare Workers Builds (Git → interactive-galaxymap-maker).
-# Dashboard build: npm run build · output: dist
+# Cloudflare Pages project `galaxy-map-maker` (Direct Upload; custom domain galaxymapmaker.com).
+# This file is the source of truth for Pages bindings once deployed with it.
 #
-# Invalid D1/R2 placeholders here break Workers CI — keep cloud-save
-# bindings in wrangler.pages.toml until real resource IDs exist.
+# Top-level bindings apply to preview deployments and `wrangler pages dev` (staging data).
+# [env.production] applies only to production deployments (Pages branch "main").
+# See DEPLOYMENT.md.
 
-name = "interactive-galaxymap-maker"
+name = "galaxy-map-maker"
+pages_build_output_dir = "dist"
 compatibility_date = "2025-11-01"
 
-[assets]
-directory = "./dist"
-not_found_handling = "single-page-application"
+[[d1_databases]]
+binding = "DB"
+database_name = "galaxy-map-saves-staging"
+database_id = "41816ecb-6d54-4ee8-b02e-c29cb20443ac"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MAPS"
+bucket_name = "galaxy-map-saves-staging"
+
+[env.production]
+compatibility_date = "2025-11-01"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "galaxy-map-saves"
+database_id = "93ba8c81-b4ba-497b-81b7-bcc69998f601"
+migrations_dir = "migrations"
+
+[[env.production.r2_buckets]]
+binding = "MAPS"
+bucket_name = "galaxy-map-saves"

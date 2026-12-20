@@ -1,39 +1,40 @@
 /**
- * Cloudflare Pages rejects `-c wrangler.pages.toml`, so temporarily swap
- * wrangler.toml for the Pages config during deploy, then restore Workers config.
+ * Direct Upload to the Pages project from a clean, committed tree.
+ *   node scripts/pages-deploy.mjs staging     -> preview deployment (staging bindings)
+ *   node scripts/pages-deploy.mjs production  -> production deployment (Pages branch "main")
  */
-import { copyFileSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const workers = join(root, "wrangler.toml");
-const pages = join(root, "wrangler.pages.toml");
-const backup = join(root, "wrangler.workers.toml.bak");
-
-copyFileSync(workers, backup);
-copyFileSync(pages, workers);
-
-let code = 1;
-try {
-  const result = spawnSync(
-    "npx",
-    [
-      "wrangler",
-      "pages",
-      "deploy",
-      "dist",
-      "--project-name",
-      "galaxy-map-maker",
-      "--commit-dirty=true",
-    ],
-    { cwd: root, stdio: "inherit", shell: true },
-  );
-  code = result.status ?? 1;
-} finally {
-  copyFileSync(backup, workers);
-  unlinkSync(backup);
+const target = process.argv[2];
+const pagesBranch = { staging: "staging", production: "main" }[target];
+if (!pagesBranch) {
+  console.error("Usage: node scripts/pages-deploy.mjs <staging|production>");
+  process.exit(1);
 }
 
-process.exit(code);
+const git = (args) =>
+  spawnSync("git", args, { encoding: "utf8", shell: true }).stdout.trim();
+
+if (git(["status", "--porcelain"])) {
+  console.error("Refusing to deploy: working tree has uncommitted changes.");
+  process.exit(1);
+}
+
+const commit = git(["rev-parse", "--short", "HEAD"]);
+const result = spawnSync(
+  "npx",
+  [
+    "wrangler",
+    "pages",
+    "deploy",
+    "dist",
+    "--project-name",
+    "galaxy-map-maker",
+    "--branch",
+    pagesBranch,
+    "--commit-hash",
+    commit,
+  ],
+  { stdio: "inherit", shell: true },
+);
+process.exit(result.status ?? 1);
