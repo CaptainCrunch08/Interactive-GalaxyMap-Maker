@@ -1,7 +1,7 @@
 import type { Env, MapMember, MapMeta, MapRole, MapShareLink } from "../types";
 import { ApiError } from "./http";
 
-type MapRow = {
+export type MapRow = {
   id: string;
   owner_email: string;
   name: string;
@@ -15,10 +15,6 @@ export type AccessibleMap = {
   row: MapRow;
   role: MapRole;
 };
-
-export function r2KeyFor(ownerEmail: string, mapId: string): string {
-  return `maps/${encodeURIComponent(ownerEmail)}/${mapId}.json`;
-}
 
 function revisionOf(row: MapRow): number {
   return typeof row.revision === "number" && row.revision >= 1
@@ -99,144 +95,6 @@ export async function getAccessibleMap(
   const role =
     member.role === "viewer" ? ("viewer" as const) : ("editor" as const);
   return { row, role };
-}
-
-/** @deprecated Prefer getAccessibleMap — kept for create paths that need owner row. */
-export async function getMapRow(
-  env: Env,
-  ownerEmail: string,
-  mapId: string,
-): Promise<MapRow | null> {
-  return (
-    (await env.DB.prepare(
-      `SELECT id, owner_email, name, r2_key, updated_at, created_at, revision
-       FROM maps WHERE id = ? AND owner_email = ?`,
-    )
-      .bind(mapId, ownerEmail)
-      .first<MapRow>()) ?? null
-  );
-}
-
-export async function insertMapMeta(
-  env: Env,
-  args: {
-    id: string;
-    ownerEmail: string;
-    name: string;
-    r2Key: string;
-    updatedAt: string;
-    createdAt: string;
-  },
-): Promise<MapMeta> {
-  await env.DB.prepare(
-    `INSERT INTO maps (id, owner_email, name, r2_key, updated_at, created_at, revision)
-     VALUES (?, ?, ?, ?, ?, ?, 1)`,
-  )
-    .bind(
-      args.id,
-      args.ownerEmail,
-      args.name,
-      args.r2Key,
-      args.updatedAt,
-      args.createdAt,
-    )
-    .run();
-  return {
-    id: args.id,
-    name: args.name,
-    updatedAt: args.updatedAt,
-    createdAt: args.createdAt,
-    revision: 1,
-    role: "owner",
-    ownerEmail: args.ownerEmail,
-  };
-}
-
-/**
- * Update metadata + bump revision when expectedRevision matches.
- * Returns the new revision, or throws 409 on stale write.
- */
-export async function updateMapMetaWithRevision(
-  env: Env,
-  args: {
-    id: string;
-    name: string;
-    updatedAt: string;
-    expectedRevision: number;
-  },
-): Promise<number> {
-  const result = await env.DB.prepare(
-    `UPDATE maps
-     SET name = ?, updated_at = ?, revision = revision + 1
-     WHERE id = ? AND revision = ?`,
-  )
-    .bind(args.name, args.updatedAt, args.id, args.expectedRevision)
-    .run();
-
-  if ((result.meta.changes ?? 0) === 0) {
-    const current = await env.DB.prepare(
-      `SELECT revision FROM maps WHERE id = ?`,
-    )
-      .bind(args.id)
-      .first<{ revision: number }>();
-    throw new ApiError("Map was updated elsewhere — reload and try again", 409, {
-      code: "revision_conflict",
-      revision: current?.revision ?? args.expectedRevision,
-    });
-  }
-  return args.expectedRevision + 1;
-}
-
-/** Legacy upsert for owner-only create-or-replace without revision (avoid). */
-export async function upsertMapMeta(
-  env: Env,
-  args: {
-    id: string;
-    ownerEmail: string;
-    name: string;
-    r2Key: string;
-    updatedAt: string;
-    createdAt: string;
-  },
-): Promise<void> {
-  await env.DB.prepare(
-    `INSERT INTO maps (id, owner_email, name, r2_key, updated_at, created_at, revision)
-     VALUES (?, ?, ?, ?, ?, ?, 1)
-     ON CONFLICT(id) DO UPDATE SET
-       name = excluded.name,
-       r2_key = excluded.r2_key,
-       updated_at = excluded.updated_at,
-       revision = maps.revision + 1
-     WHERE maps.owner_email = excluded.owner_email`,
-  )
-    .bind(
-      args.id,
-      args.ownerEmail,
-      args.name,
-      args.r2Key,
-      args.updatedAt,
-      args.createdAt,
-    )
-    .run();
-}
-
-export async function deleteMapRow(
-  env: Env,
-  ownerEmail: string,
-  mapId: string,
-): Promise<boolean> {
-  await env.DB.prepare(`DELETE FROM map_share_links WHERE map_id = ?`)
-    .bind(mapId)
-    .run();
-  await env.DB.prepare(`DELETE FROM map_members WHERE map_id = ?`)
-    .bind(mapId)
-    .run();
-  const result = await env.DB.prepare(
-    `DELETE FROM maps WHERE id = ? AND owner_email = ?`,
-  )
-    .bind(mapId, ownerEmail)
-    .run();
-  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function listMapMembers(
@@ -407,29 +265,6 @@ export async function deleteMapMember(
     .bind(mapId, email)
     .run();
   return (result.meta.changes ?? 0) > 0;
-}
-
-export async function putMapBlob(
-  env: Env,
-  key: string,
-  body: string,
-): Promise<void> {
-  await env.MAPS.put(key, body, {
-    httpMetadata: { contentType: "application/json" },
-  });
-}
-
-export async function getMapBlob(
-  env: Env,
-  key: string,
-): Promise<string | null> {
-  const obj = await env.MAPS.get(key);
-  if (!obj) return null;
-  return obj.text();
-}
-
-export async function deleteMapBlob(env: Env, key: string): Promise<void> {
-  await env.MAPS.delete(key);
 }
 
 /** Server-side write gate for Play hotseat across devices. */

@@ -13,6 +13,7 @@
     "db:migrate:production": "wrangler d1 migrations apply galaxy-map-saves --remote --env production",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
+    "vitest": "^5.1.2",
     "wrangler": "^4.156.2"
   }
 }

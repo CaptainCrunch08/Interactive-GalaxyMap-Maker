@@ -1,0 +1,330 @@
+import type { Env, MapMeta } from "../types";
+import { ApiError } from "./http";
+import type { MapRow } from "./mapsDb";
+
+/** Revisions kept per map, including the active one. */
+export const KEEP_REVISIONS = 5;
+
+/**
+ * Uploads are queued for cleanup before they are written. They must outlive
+ * any request that could still commit them, so cleanup waits this long.
+ */
+export const UPLOAD_GRACE_MS = 15 * 60 * 1000;
+
+const SWEEP_BATCH = 25;
+
+/** Unique, never reused object key for one write attempt. */
+export function newRevisionKey(mapId: string): string {
+  return `revisions/${encodeURIComponent(mapId)}/${crypto.randomUUID()}.json`;
+}
+
+const UNREFERENCED = `r2_key NOT IN (SELECT r2_key FROM maps)
+  AND r2_key NOT IN (SELECT r2_key FROM map_revisions)`;
+
+async function stageUpload(
+  env: Env,
+  key: string,
+  body: string,
+  now: Date,
+): Promise<void> {
+  const notBefore = new Date(now.getTime() + UPLOAD_GRACE_MS).toISOString();
+  await env.DB.prepare(`INSERT INTO r2_gc (r2_key, not_before) VALUES (?, ?)`)
+    .bind(key, notBefore)
+    .run();
+  await env.MAPS.put(key, body, {
+    httpMetadata: { contentType: "application/json" },
+  });
+}
+
+/** Only for uploads that D1 definitively did not commit. Cleanup retries on failure. */
+async function discardUpload(env: Env, key: string): Promise<void> {
+  try {
+    await env.MAPS.delete(key);
+    await env.DB.prepare(`DELETE FROM r2_gc WHERE r2_key = ?`).bind(key).run();
+  } catch (err) {
+    console.warn("[revisions] discard deferred to cleanup", err);
+  }
+}
+
+async function forgetStaged(env: Env, key: string): Promise<void> {
+  try {
+    await env.DB.prepare(`DELETE FROM r2_gc WHERE r2_key = ?`).bind(key).run();
+  } catch {
+    // Cleanup drops queue entries whose key is referenced.
+  }
+}
+
+/**
+ * The commit request failed without a definitive answer. Keep the upload
+ * staged (cleanup will only remove it if nothing references it) and report
+ * success only if D1 shows the commit landed.
+ */
+async function resolveUncertainCommit(
+  env: Env,
+  mapId: string,
+  key: string,
+  cause: unknown,
+): Promise<number> {
+  console.error("[revisions] commit outcome unknown", cause);
+  try {
+    const row = await env.DB.prepare(
+      `SELECT revision FROM maps WHERE id = ? AND r2_key = ?`,
+    )
+      .bind(mapId, key)
+      .first<{ revision: number }>();
+    if (row) {
+      await forgetStaged(env, key);
+      return row.revision;
+    }
+  } catch {
+    // Still unknown.
+  }
+  throw new ApiError(
+    "Save could not be confirmed. Reload to see the latest saved version.",
+    503,
+    { code: "save_uncertain" },
+  );
+}
+
+async function rejectionFor(
+  env: Env,
+  mapId: string,
+  expectedRevision: number,
+): Promise<ApiError> {
+  const current = await env.DB.prepare(`SELECT revision FROM maps WHERE id = ?`)
+    .bind(mapId)
+    .first<{ revision: number }>();
+  if (!current) return new ApiError("Not found", 404);
+  if (current.revision !== expectedRevision) {
+    return new ApiError("Map was updated elsewhere — reload and try again", 409, {
+      code: "revision_conflict",
+      revision: current.revision,
+    });
+  }
+  return new ApiError("You no longer have edit access to this map", 403, {
+    code: "access_revoked",
+  });
+}
+
+/**
+ * Commit a new campaign revision. Write access and the expected revision are
+ * checked inside the committing statement, so a concurrent save or membership
+ * removal can never be overwritten.
+ */
+export async function commitRevision(
+  env: Env,
+  args: {
+    mapId: string;
+    actor: string;
+    expectedRevision: number;
+    name: string;
+    body: string;
+    now: Date;
+  },
+): Promise<number> {
+  const key = newRevisionKey(args.mapId);
+  const at = args.now.toISOString();
+  await stageUpload(env, key, args.body, args.now);
+
+  let changes: number;
+  try {
+    const [update] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE maps SET name = ?, updated_at = ?, r2_key = ?, revision = revision + 1
+         WHERE id = ? AND revision = ?
+           AND (owner_email = ? OR EXISTS (
+             SELECT 1 FROM map_members
+             WHERE map_id = maps.id AND email = ? AND role = 'editor'))`,
+      ).bind(
+        args.name,
+        at,
+        key,
+        args.mapId,
+        args.expectedRevision,
+        args.actor,
+        args.actor,
+      ),
+      env.DB.prepare(
+        `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
+         SELECT id, revision, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
+      ).bind(at, args.mapId, key),
+    ]);
+    changes = update?.meta.changes ?? 0;
+  } catch (err) {
+    return resolveUncertainCommit(env, args.mapId, key, err);
+  }
+
+  if (changes === 0) {
+    await discardUpload(env, key);
+    throw await rejectionFor(env, args.mapId, args.expectedRevision);
+  }
+  await forgetStaged(env, key);
+  return args.expectedRevision + 1;
+}
+
+export async function createMapWithRevision(
+  env: Env,
+  args: { id: string; ownerEmail: string; name: string; body: string; now: Date },
+): Promise<MapMeta> {
+  const key = newRevisionKey(args.id);
+  const at = args.now.toISOString();
+  const meta: MapMeta = {
+    id: args.id,
+    name: args.name,
+    updatedAt: at,
+    createdAt: at,
+    revision: 1,
+    role: "owner",
+    ownerEmail: args.ownerEmail,
+  };
+  await stageUpload(env, key, args.body, args.now);
+
+  let changes: number;
+  try {
+    const [insert] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO maps (id, owner_email, name, r2_key, updated_at, created_at, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)
+         ON CONFLICT(id) DO NOTHING`,
+      ).bind(args.id, args.ownerEmail, args.name, key, at, at),
+      env.DB.prepare(
+        `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
+         SELECT id, 1, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
+      ).bind(at, args.id, key),
+    ]);
+    changes = insert?.meta.changes ?? 0;
+  } catch (err) {
+    await resolveUncertainCommit(env, args.id, key, err);
+    return meta;
+  }
+
+  if (changes === 0) {
+    await discardUpload(env, key);
+    throw new ApiError("A map with this id already exists", 409, {
+      code: "id_taken",
+    });
+  }
+  await forgetStaged(env, key);
+  return meta;
+}
+
+/**
+ * Read the active revision. Retention may remove a superseded object between
+ * reading the row and fetching the blob, so re-read the row and retry.
+ */
+export async function readActiveRevision(
+  env: Env,
+  mapId: string,
+): Promise<{ row: MapRow; body: string | null } | null> {
+  let row: MapRow | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    row = await env.DB.prepare(
+      `SELECT id, owner_email, name, r2_key, updated_at, created_at, revision
+       FROM maps WHERE id = ?`,
+    )
+      .bind(mapId)
+      .first<MapRow>();
+    if (!row) return null;
+    const obj = await env.MAPS.get(row.r2_key);
+    if (obj) return { row, body: await obj.text() };
+  }
+  return row ? { row, body: null } : null;
+}
+
+/** Delete a map's rows and queue every revision object for cleanup. */
+export async function deleteMapWithRevisions(
+  env: Env,
+  ownerEmail: string,
+  mapId: string,
+  now: Date,
+): Promise<boolean> {
+  const at = now.toISOString();
+  const owned = `EXISTS (SELECT 1 FROM maps WHERE id = ?1 AND owner_email = ?2)`;
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
+       SELECT r2_key, ?3 FROM map_revisions WHERE map_id = ?1 AND ${owned}`,
+    ).bind(mapId, ownerEmail, at),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
+       SELECT r2_key, ?3 FROM maps WHERE id = ?1 AND owner_email = ?2`,
+    ).bind(mapId, ownerEmail, at),
+    ...["map_share_links", "map_members", "map_revisions"].map((table) =>
+      env.DB.prepare(`DELETE FROM ${table} WHERE map_id = ?1 AND ${owned}`).bind(
+        mapId,
+        ownerEmail,
+      ),
+    ),
+    env.DB.prepare(`DELETE FROM maps WHERE id = ?1 AND owner_email = ?2`).bind(
+      mapId,
+      ownerEmail,
+    ),
+  ]);
+  return (results.at(-1)?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Keep the newest KEEP_REVISIONS revisions. The active revision is excluded
+ * twice over: it is always the newest, and its key is matched explicitly.
+ */
+export async function pruneRevisions(
+  env: Env,
+  mapId: string,
+  now: Date,
+): Promise<void> {
+  const old = `map_id = ?1
+    AND revision < (SELECT revision FROM map_revisions WHERE map_id = ?1
+                    ORDER BY revision DESC LIMIT 1 OFFSET ?2)
+    AND r2_key <> (SELECT r2_key FROM maps WHERE id = ?1)`;
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
+       SELECT r2_key, ?3 FROM map_revisions WHERE ${old}`,
+    ).bind(mapId, KEEP_REVISIONS - 1, now.toISOString()),
+    env.DB.prepare(`DELETE FROM map_revisions WHERE ${old}`).bind(
+      mapId,
+      KEEP_REVISIONS - 1,
+    ),
+  ]);
+}
+
+/**
+ * Delete queued objects that are due and referenced by nothing. A due entry
+ * can no longer become referenced: pruned and deleted keys are never reused,
+ * and uploads are only due after UPLOAD_GRACE_MS.
+ */
+export async function sweepGarbage(env: Env, now: Date): Promise<number> {
+  const at = now.toISOString();
+  const due = await env.DB.prepare(
+    `SELECT r2_key FROM r2_gc WHERE not_before <= ? AND ${UNREFERENCED}
+     ORDER BY not_before LIMIT ?`,
+  )
+    .bind(at, SWEEP_BATCH)
+    .all<{ r2_key: string }>();
+  const keys = (due.results ?? []).map((r) => r.r2_key);
+  if (keys.length > 0) {
+    await env.MAPS.delete(keys);
+    await env.DB.prepare(
+      `DELETE FROM r2_gc WHERE r2_key IN (${keys.map(() => "?").join(", ")})`,
+    )
+      .bind(...keys)
+      .run();
+  }
+  // Committed uploads whose queue entry could not be removed at commit time.
+  await env.DB.prepare(
+    `DELETE FROM r2_gc WHERE not_before <= ? AND NOT (${UNREFERENCED})`,
+  )
+    .bind(at)
+    .run();
+  return keys.length;
+}
+
+/** Background housekeeping after a successful commit. */
+export async function maintainRevisions(
+  env: Env,
+  mapId: string,
+  now: Date,
+): Promise<void> {
+  await pruneRevisions(env, mapId, now);
+  await sweepGarbage(env, now);
+}

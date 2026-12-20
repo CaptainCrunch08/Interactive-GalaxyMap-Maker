@@ -1,13 +1,8 @@
 import type { Env } from "../../types";
 import { requireUserEmail } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
-import {
-  getMapBlob,
-  insertMapMeta,
-  listMapsForUser,
-  putMapBlob,
-  r2KeyFor,
-} from "../../_shared/mapsDb";
+import { listMapsForUser } from "../../_shared/mapsDb";
+import { createMapWithRevision } from "../../_shared/revisions";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
@@ -39,40 +34,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       typeof (body.campaign as { name: unknown }).name === "string"
         ? (body.campaign as { name: string }).name
         : "Untitled Galaxy");
-    const now = new Date().toISOString();
-    const r2Key = r2KeyFor(email, id);
-    const campaignJson = JSON.stringify(body.campaign ?? { version: 1, name });
-
-    await putMapBlob(context.env, r2Key, campaignJson);
-    try {
-      const meta = await insertMapMeta(context.env, {
-        id,
-        ownerEmail: email,
-        name,
-        r2Key,
-        updatedAt: now,
-        createdAt: now,
-      });
-
-      const check = await getMapBlob(context.env, r2Key);
-      if (!check) {
-        return json({ error: "Failed to store map blob" }, 500);
-      }
-
-      return json(meta, 201);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/UNIQUE|PRIMARY KEY/i.test(msg)) {
-        return json(
-          {
-            error: "A map with this id already exists",
-            code: "id_taken",
-          },
-          409,
-        );
-      }
-      throw err;
-    }
+    const meta = await createMapWithRevision(context.env, {
+      id,
+      ownerEmail: email,
+      name,
+      body: JSON.stringify(body.campaign ?? { version: 1, name }),
+      now: new Date(),
+    });
+    return json(meta, 201);
   } catch (err) {
     return handleError(err);
   }

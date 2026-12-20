@@ -1,20 +1,26 @@
 import type { Env } from "../../types";
 import { requireUserEmail } from "../../_shared/auth";
 import { ApiError, handleError, json, noContent, readJson } from "../../_shared/http";
+import { assertCanWriteCampaign, getAccessibleMap } from "../../_shared/mapsDb";
 import {
-  assertCanWriteCampaign,
-  deleteMapBlob,
-  deleteMapRow,
-  getAccessibleMap,
-  getMapBlob,
-  putMapBlob,
-  updateMapMetaWithRevision,
-} from "../../_shared/mapsDb";
+  commitRevision,
+  deleteMapWithRevisions,
+  maintainRevisions,
+  readActiveRevision,
+  sweepGarbage,
+} from "../../_shared/revisions";
 
 function mapRevision(row: { revision: number | null }): number {
   return typeof row.revision === "number" && row.revision >= 1
     ? Math.floor(row.revision)
     : 1;
+}
+
+function logBackground(task: Promise<unknown>): Promise<void> {
+  return task.then(
+    () => undefined,
+    (err) => console.warn("[maps] background cleanup failed", err),
+  );
 }
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -26,23 +32,23 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
     const access = await getAccessibleMap(context.env, email, mapId);
     if (!access) return json({ error: "Not found" }, 404);
-    const blob = await getMapBlob(context.env, access.row.r2_key);
-    if (!blob) return json({ error: "Map data missing" }, 404);
+    const active = await readActiveRevision(context.env, mapId);
+    if (!active) return json({ error: "Not found" }, 404);
+    if (active.body == null) return json({ error: "Map data missing" }, 404);
     let campaign: unknown;
     try {
-      campaign = JSON.parse(blob);
+      campaign = JSON.parse(active.body);
     } catch {
       return json({ error: "Corrupt map data" }, 500);
     }
-    const revision = mapRevision(access.row);
     return json({
-      id: access.row.id,
-      name: access.row.name,
-      updatedAt: access.row.updated_at,
-      createdAt: access.row.created_at,
-      revision,
+      id: active.row.id,
+      name: active.row.name,
+      updatedAt: active.row.updated_at,
+      createdAt: active.row.created_at,
+      revision: mapRevision(active.row),
       role: access.role,
-      ownerEmail: access.row.owner_email,
+      ownerEmail: active.row.owner_email,
       campaign,
     });
   } catch (err) {
@@ -80,9 +86,14 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
         ? Math.floor(body.expectedRevision)
         : ifMatch && /^\d+$/.test(ifMatch.trim())
           ? Number(ifMatch.trim())
-          : mapRevision(access.row);
+          : null;
+    if (expected == null) {
+      throw new ApiError("expectedRevision is required", 428, {
+        code: "revision_required",
+      });
+    }
 
-    const now = new Date().toISOString();
+    const now = new Date();
     const nameFromCampaign =
       body.campaign &&
       typeof body.campaign === "object" &&
@@ -96,23 +107,20 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       nameFromCampaign ||
       access.row.name;
 
-    const newRevision = await updateMapMetaWithRevision(context.env, {
-      id: mapId,
-      name,
-      updatedAt: now,
+    const newRevision = await commitRevision(context.env, {
+      mapId,
+      actor: email,
       expectedRevision: expected,
+      name,
+      body: JSON.stringify(body.campaign),
+      now,
     });
-
-    await putMapBlob(
-      context.env,
-      access.row.r2_key,
-      JSON.stringify(body.campaign),
-    );
+    context.waitUntil(logBackground(maintainRevisions(context.env, mapId, now)));
 
     return json({
       id: mapId,
       name,
-      updatedAt: now,
+      updatedAt: now.toISOString(),
       createdAt: access.row.created_at,
       revision: newRevision,
       role: access.role,
@@ -137,8 +145,9 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
         code: "owner_required",
       });
     }
-    await deleteMapRow(context.env, email, mapId);
-    await deleteMapBlob(context.env, access.row.r2_key);
+    const now = new Date();
+    await deleteMapWithRevisions(context.env, email, mapId, now);
+    context.waitUntil(logBackground(sweepGarbage(context.env, now)));
     return noContent();
   } catch (err) {
     return handleError(err);
