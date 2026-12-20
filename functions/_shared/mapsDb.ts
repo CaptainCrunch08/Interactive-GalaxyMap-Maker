@@ -9,6 +9,7 @@ export type MapRow = {
   updated_at: string;
   created_at: string;
   revision: number | null;
+  size_limit_bytes?: number | null;
 };
 
 export type AccessibleMap = {
@@ -78,7 +79,8 @@ export async function getAccessibleMap(
 ): Promise<AccessibleMap | null> {
   const row =
     (await env.DB.prepare(
-      `SELECT id, owner_email, name, r2_key, updated_at, created_at, revision
+      `SELECT id, owner_email, name, r2_key, updated_at, created_at, revision,
+              size_limit_bytes
        FROM maps WHERE id = ?`,
     )
       .bind(mapId)

@@ -1,7 +1,7 @@
 /**
- * Direct Upload to the Pages project from a clean, committed tree.
+ * Manual Wrangler deployment to the Git-connected Pages project from a clean, committed tree.
  *   node scripts/pages-deploy.mjs staging     -> preview deployment (staging bindings)
- *   node scripts/pages-deploy.mjs production  -> production deployment (Pages branch "main")
+ *   node scripts/pages-deploy.mjs production  -> emergency production deployment (Pages branch "main")
  */
 import { spawnSync } from "node:child_process";
 

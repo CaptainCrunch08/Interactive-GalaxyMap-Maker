@@ -2,8 +2,11 @@ import type { Env, MapMeta } from "../types";
 import { ApiError } from "./http";
 import type { MapRow } from "./mapsDb";
 
-/** Revisions kept per map, including the active one. */
+/** Newest revisions kept per map, including the active one. */
 export const KEEP_REVISIONS = 5;
+
+/** Additionally keep the last revision of each UTC day for this many days. */
+export const RECOVERY_DAYS = 7;
 
 /**
  * Uploads are queued for cleanup before they are written. They must outlive
@@ -119,6 +122,7 @@ export async function commitRevision(
     expectedRevision: number;
     name: string;
     body: string;
+    sizeBytes: number;
     now: Date;
   },
 ): Promise<number> {
@@ -130,7 +134,8 @@ export async function commitRevision(
   try {
     const [update] = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE maps SET name = ?, updated_at = ?, r2_key = ?, revision = revision + 1
+        `UPDATE maps SET name = ?, updated_at = ?, r2_key = ?, size_bytes = ?,
+           revision = revision + 1
          WHERE id = ? AND revision = ?
            AND (owner_email = ? OR EXISTS (
              SELECT 1 FROM map_members
@@ -139,6 +144,7 @@ export async function commitRevision(
         args.name,
         at,
         key,
+        args.sizeBytes,
         args.mapId,
         args.expectedRevision,
         args.actor,
@@ -164,7 +170,14 @@ export async function commitRevision(
 
 export async function createMapWithRevision(
   env: Env,
-  args: { id: string; ownerEmail: string; name: string; body: string; now: Date },
+  args: {
+    id: string;
+    ownerEmail: string;
+    name: string;
+    body: string;
+    sizeBytes: number;
+    now: Date;
+  },
 ): Promise<MapMeta> {
   const key = newRevisionKey(args.id);
   const at = args.now.toISOString();
@@ -183,10 +196,11 @@ export async function createMapWithRevision(
   try {
     const [insert] = await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO maps (id, owner_email, name, r2_key, updated_at, created_at, revision)
-         VALUES (?, ?, ?, ?, ?, ?, 1)
+        `INSERT INTO maps
+           (id, owner_email, name, r2_key, updated_at, created_at, revision, size_bytes)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
          ON CONFLICT(id) DO NOTHING`,
-      ).bind(args.id, args.ownerEmail, args.name, key, at, at),
+      ).bind(args.id, args.ownerEmail, args.name, key, at, at, args.sizeBytes),
       env.DB.prepare(
         `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
          SELECT id, 1, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
@@ -264,26 +278,32 @@ export async function deleteMapWithRevisions(
 }
 
 /**
- * Keep the newest KEEP_REVISIONS revisions. The active revision is excluded
- * twice over: it is always the newest, and its key is matched explicitly.
+ * Keep the newest KEEP_REVISIONS revisions plus the last revision of each UTC
+ * day within RECOVERY_DAYS. The active revision is excluded twice over: it is
+ * always the newest, and its key is matched explicitly.
  */
 export async function pruneRevisions(
   env: Env,
   mapId: string,
   now: Date,
 ): Promise<void> {
+  const recoverySince = new Date(now.getTime() - RECOVERY_DAYS * 86_400_000).toISOString();
   const old = `map_id = ?1
     AND revision < (SELECT revision FROM map_revisions WHERE map_id = ?1
                     ORDER BY revision DESC LIMIT 1 OFFSET ?2)
-    AND r2_key <> (SELECT r2_key FROM maps WHERE id = ?1)`;
+    AND r2_key <> (SELECT r2_key FROM maps WHERE id = ?1)
+    AND revision NOT IN (SELECT MAX(revision) FROM map_revisions
+                         WHERE map_id = ?1 AND created_at >= ?3
+                         GROUP BY substr(created_at, 1, 10))`;
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
-       SELECT r2_key, ?3 FROM map_revisions WHERE ${old}`,
-    ).bind(mapId, KEEP_REVISIONS - 1, now.toISOString()),
+       SELECT r2_key, ?4 FROM map_revisions WHERE ${old}`,
+    ).bind(mapId, KEEP_REVISIONS - 1, recoverySince, now.toISOString()),
     env.DB.prepare(`DELETE FROM map_revisions WHERE ${old}`).bind(
       mapId,
       KEEP_REVISIONS - 1,
+      recoverySince,
     ),
   ]);
 }

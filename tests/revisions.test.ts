@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   KEEP_REVISIONS,
+  RECOVERY_DAYS,
   UPLOAD_GRACE_MS,
   commitRevision,
   createMapWithRevision,
@@ -53,6 +54,7 @@ async function createMap(ctx: Ctx, id = "m1") {
     ownerEmail: OWNER,
     name: "Galaxy",
     body: JSON.stringify({ v: 1 }),
+    sizeBytes: 2,
     now: T0,
   });
 }
@@ -64,6 +66,7 @@ async function save(ctx: Ctx, expectedRevision: number, v: number, now = T0) {
     expectedRevision,
     name: "Galaxy",
     body: JSON.stringify({ v }),
+    sizeBytes: 2,
     now,
   });
 }
@@ -104,6 +107,7 @@ describe("commitRevision", () => {
         expectedRevision: 1,
         name: "x",
         body: "{}",
+        sizeBytes: 2,
         now: T0,
       }),
     ).rejects.toMatchObject({ status: 403 });
@@ -172,6 +176,33 @@ describe("retention", () => {
     expect(gcKeys(ctx)).toEqual([]);
   });
 
+  it(`also keeps the last revision of each day for ${RECOVERY_DAYS} days`, async () => {
+    const ctx = fakeEnv();
+    await createMap(ctx);
+    const day = (n: number, hour: number) =>
+      new Date(T0.getTime() + n * 86_400_000 + hour * 3_600_000);
+    let rev = 1;
+    // Three saves per day across 10 days.
+    for (let d = 0; d < 10; d++) {
+      for (const hour of [9, 12, 18]) {
+        rev = await save(ctx, rev, rev + 1, day(d, hour));
+        await maintainRevisions(ctx.env, "m1", day(d, hour));
+      }
+    }
+    const kept = ctx.db.rows<{ created_at: string }>(
+      `SELECT created_at FROM map_revisions WHERE map_id = 'm1' ORDER BY revision`,
+    );
+    const newest = kept.slice(-KEEP_REVISIONS);
+    const daily = kept.slice(0, -KEEP_REVISIONS).map((r) => r.created_at);
+    // Days 2..7 (inside the 7-day window, before the newest five) keep their 18:00 save.
+    expect(daily).toEqual(
+      [2, 3, 4, 5, 6, 7].map((d) => day(d, 18).toISOString()),
+    );
+    expect(newest.at(-1)!.created_at).toBe(day(9, 18).toISOString());
+    expect(ctx.r2.objects.size).toBe(kept.length);
+    expectNoDanglingReferences(ctx);
+  });
+
   it("never prunes the active revision, even if newer revision rows exist", async () => {
     const ctx = fakeEnv();
     await createMap(ctx);
@@ -214,6 +245,7 @@ describe("legacy maps", () => {
       .prepare(`INSERT INTO maps VALUES ('m1', 'guest:abc', 'Old', ?, ?, ?, 7)`)
       .run(legacyKey, T0.toISOString(), T0.toISOString());
     db.migrate("0004_map_revisions.sql");
+    db.migrate("0005_limits.sql");
     const ctx = fakeEnv(db);
     await ctx.r2.put(legacyKey, JSON.stringify({ v: "legacy" }));
     expect(revisionKeys(ctx)).toEqual([legacyKey]);
@@ -225,6 +257,7 @@ describe("legacy maps", () => {
         expectedRevision: rev,
         name: "Old",
         body: "{}",
+        sizeBytes: 2,
         now: T0,
       });
       await maintainRevisions(ctx.env, "m1", T0);
@@ -237,6 +270,7 @@ describe("legacy maps", () => {
       expectedRevision: 7 + KEEP_REVISIONS - 1,
       name: "Old",
       body: "{}",
+      sizeBytes: 2,
       now: T0,
     });
     await maintainRevisions(ctx.env, "m1", T0);

@@ -1,0 +1,41 @@
+import type { Env } from "../types";
+import { handleError, json } from "../_shared/http";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+const API_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+};
+
+/**
+ * Cookie-authenticated state changes must come from this site's own pages.
+ * Browsers always send Origin on cross-origin and non-GET fetches.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  if (SAFE_METHODS.has(request.method)) return true;
+  const origin = request.headers.get("Origin");
+  if (origin) return origin === new URL(request.url).origin;
+  return request.headers.get("Sec-Fetch-Site") === "same-origin";
+}
+
+export const onRequest: PagesFunction<Env> = async (context) => {
+  let res: Response;
+  if (!isSameOriginRequest(context.request)) {
+    res = json({ error: "Cross-site request rejected", code: "cross_site" }, 403);
+  } else {
+    try {
+      res = await context.next();
+    } catch (err) {
+      res = handleError(err);
+    }
+  }
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(API_HEADERS)) out.headers.set(k, v);
+  out.headers.set("Cache-Control", "no-store");
+  return out;
+};

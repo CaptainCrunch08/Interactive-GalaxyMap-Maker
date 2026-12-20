@@ -1,6 +1,18 @@
 import type { Env } from "../../types";
 import { requireUserEmail } from "../../_shared/auth";
-import { ApiError, handleError, json, noContent, readJson } from "../../_shared/http";
+import {
+  ApiError,
+  handleError,
+  json,
+  noContent,
+  readJson,
+  utf8Bytes,
+} from "../../_shared/http";
+import {
+  assertCampaignSize,
+  campaignLimitFor,
+  requestLimitFor,
+} from "../../_shared/limits";
 import { assertCanWriteCampaign, getAccessibleMap } from "../../_shared/mapsDb";
 import {
   commitRevision,
@@ -69,13 +81,17 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     if (typeof mapId !== "string" || !mapId) {
       return json({ error: "Missing map id" }, 400);
     }
-    const body = await readJson<PutBody>(context.request);
+    const access = await getAccessibleMap(context.env, email, mapId);
+    if (!access) return json({ error: "Not found" }, 404);
+
+    const limit = campaignLimitFor(access.row);
+    const body = await readJson<PutBody>(context.request, requestLimitFor(limit));
     if (body.campaign === undefined) {
       return json({ error: "campaign is required" }, 400);
     }
-
-    const access = await getAccessibleMap(context.env, email, mapId);
-    if (!access) return json({ error: "Not found" }, 404);
+    const serialized = JSON.stringify(body.campaign);
+    const sizeBytes = utf8Bytes(serialized);
+    assertCampaignSize(sizeBytes, limit);
 
     assertCanWriteCampaign(email, access.role, body.campaign);
 
@@ -112,7 +128,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       actor: email,
       expectedRevision: expected,
       name,
-      body: JSON.stringify(body.campaign),
+      body: serialized,
+      sizeBytes,
       now,
     });
     context.waitUntil(logBackground(maintainRevisions(context.env, mapId, now)));
