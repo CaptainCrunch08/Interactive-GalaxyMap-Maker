@@ -80,8 +80,9 @@ Preview hosts are served with `X-Robots-Tag: noindex`.
 ## External configuration (dashboard)
 
 - **Pages project `galaxy-map-maker`**: custom domain `galaxymapmaker.com` (DNS managed by
-  Cloudflare; do not change). Production branch `main`. Preview branch control: limit preview
-  builds to `test/*` (Settings > Builds > Branch control).
+  Cloudflare; do not change). Production branch `main`. Preview branch control (Settings >
+  Builds > Branch control): "Custom branches" with `test/*` under "Include preview branches".
+  With an empty include list, pushes create preview deployments that stay queued and never build.
 - **Preview access**: Settings > General > "Enable access policy" protects all preview
   deployments with Cloudflare Access (free for up to 50 users). Production is not affected.
 - **Google OAuth client**: see "Google sign-in" below.
@@ -139,6 +140,29 @@ node scripts/recover-legacy-map.mjs staging <map id> <user id> --apply
 The user id is shown in the account dialog. Local campaigns in a browser are never uploaded
 automatically; signed-in users choose which ones to upload.
 
+### Shared galaxies
+
+Owners share with invite links. Removing a player deletes their `map_access` row and adds a
+`map_blocks` row, so the link no longer lets them rejoin (`removed_by_owner`) until the owner
+chooses "Allow back". A player who leaves on their own is not blocked.
+
+### Browser cache and cloud sync
+
+Each account caches its galaxies under its own browser key; switching accounts reloads the
+page, and the server rejects requests whose `X-Account-Id` no longer matches the session.
+Sync stays paused until the cloud list has loaded and while the session is invalid.
+For each cloud galaxy the browser remembers the last synced revision and whether it has
+unsent edits. On load:
+
+- unsent edits with the cloud unchanged are kept and uploaded;
+- unsent edits with a newer cloud revision: the cloud version loads and the edits are kept as a
+  local "(unsynced copy)" galaxy (owners and editors only);
+- galaxies the account can no longer open are removed from the cache; owned edits are kept
+  as a local copy, never uploaded to the old galaxy;
+- the starter galaxy of a new account is uploaded only after it is edited.
+
+A save rejected as a revision conflict also keeps the local edits as a copy before reloading.
+
 ### Verifying an environment
 
 ```bash
@@ -149,3 +173,30 @@ node scripts/smoke-cloud.mjs staging https://test-hardening.galaxy-map-maker.pag
 The script creates two temporary accounts and sessions in the target D1, checks headers,
 sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
 fixtures. It refuses production. Real Google sign-in must still be tried in a browser.
+
+## Production release (accounts, migrations 0004–0007)
+
+Every step that touches production requires the owner's explicit approval.
+
+1. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
+   Note the time for D1 Time Travel.
+2. **Migrate** (additive only: new tables and columns, revision backfill):
+   `npm run db:migrate:production`, then check
+   `SELECT COUNT(*) FROM maps` (unchanged), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
+   `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
+   The currently deployed code keeps working on the migrated schema.
+3. **Approve testers**: insert their emails into `beta_testers` (`--env production`).
+4. **Deploy**: merge `test/hardening` into `main`; the Git build deploys production.
+5. **Verify** on galaxymapmaker.com: `/api/me` signed out → 401; a tester signs in; a
+   non-tester gets "limited to approved testers"; create, reload, share, remove and block a
+   player with two tester accounts; response headers include the CSP and `no-store` on `/api`.
+6. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
+
+Rollback:
+
+- Code: Pages > Deployments > previous production deployment > "Rollback to this deployment"
+  (or revert the merge on `main`). The migrated schema stays compatible with the old code;
+  galaxies created under accounts are invisible to it but left intact.
+- Data: only if data was damaged, restore D1 with
+  `npx wrangler d1 time-travel restore galaxy-map-saves --env production --timestamp <step 1 time>`
+  or re-import the export. R2 revision objects are immutable and never overwritten.
