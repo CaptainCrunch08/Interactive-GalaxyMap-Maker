@@ -147,8 +147,8 @@ Roles (enforced by the API; see `PERMISSIONS` in `functions/_shared/mapsDb.ts`):
 | Role | Can |
 |---|---|
 | Owner (`maps.owner_user_id`) | everything, incl. invites, roles, removal, transfer, deletion |
-| Game master (`gm`) | edit the galaxy and run the campaign at any time |
-| Player (`player`) | save only while one of their factions holds the active turn |
+| Game master (`gm`) | edit the galaxy and run the campaign at any time (whole-campaign saves) |
+| Player (`player`) | send gameplay actions only; never saves whole campaigns |
 | Spectator (`viewer`) | read only |
 
 Each member has a campaign-specific `player_id`; faction seats, turn order and display names in
@@ -162,6 +162,25 @@ longer lets them rejoin (`removed_by_owner`) until the owner chooses "Allow back
 leaves on their own is not blocked. The owner cannot leave; they transfer ownership to a member
 first and stay on as game master. Rate limits live in `RATE_LIMITS` in
 `functions/_shared/limits.ts`.
+
+### Gameplay actions
+
+Players change a campaign only through `POST /api/maps/:id/actions` with
+`{actionId, baseRevision, action: {type, args}}`. The accepted actions and their argument
+schemas are `PLAY_ACTION_ARGS` in `src/lib/playActions.ts`; anything else is rejected (400).
+The server loads the committed campaign, checks role, play phase, round break and the active
+faction seat, then replays the action through the same store code the browser uses
+(`src/store/playRunner.ts`), so movement allowances, resources, ownership and stacking rules
+are identical. A rule rejection returns 422 with the store's message; a stale `baseRevision`
+returns 409. The result is committed atomically together with a `map_actions` row, so a
+retried `actionId` returns the original revision instead of applying twice, and a member
+removed mid-action is refused at commit. `startNextRound` is reserved to the owner and game
+masters; `preparePlanet` (generating an old save's planet surface) is allowed at any time.
+
+The browser applies an action locally for immediate feedback, queues it (per account in
+`localStorage`), sends the queue in order and then adopts the server's campaign. A rejected
+action discards it and any later queued actions, reloads the galaxy and shows why.
+`map_actions` rows are deleted after 7 days.
 
 ### Browser cache and cloud sync
 
@@ -197,14 +216,14 @@ The script creates two temporary accounts and sessions in the target D1, checks 
 sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
 fixtures. It refuses production. Real Google sign-in must still be tried in a browser.
 
-## Production release (accounts, migrations 0004–0008)
+## Production release (accounts, gameplay actions, migrations 0004–0009)
 
 Every step that touches production requires the owner's explicit approval.
 
 1. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
    Note the time for D1 Time Travel.
 2. **Migrate** (new tables and columns, revision backfill; 0008 rebuilds `map_access`, which
-   is still empty in production at this point):
+   is still empty in production at this point; 0009 adds `map_actions`):
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
@@ -213,7 +232,8 @@ Every step that touches production requires the owner's explicit approval.
 4. **Deploy**: merge `test/hardening` into `main`; the Git build deploys production.
 5. **Verify** on galaxymapmaker.com: `/api/me` signed out → 401; a tester signs in; a
    non-tester gets "limited to approved testers"; create, reload, share, remove and block a
-   player with two tester accounts; response headers include the CSP and `no-store` on `/api`.
+   player with two tester accounts; seat the player, move a unit and end the turn as that
+   player, and confirm Edit Galaxy is hidden for them; response headers include the CSP and `no-store` on `/api`.
 6. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
 
 Rollback:

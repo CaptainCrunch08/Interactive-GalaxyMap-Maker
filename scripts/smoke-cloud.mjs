@@ -241,12 +241,16 @@ async function gameplayChecks(bPlayer) {
   );
   const to = demo.systems.find((s) => s.id !== fleet.location.systemId && kit.isValidFleetMove(demo, fleet, { kind: "system", systemId: s.id })).id;
   const root = kit.bannerFactionId(demo.factions, fleet.factionId) ?? fleet.factionId;
+  const turnOrder = kit.federationTurnOrder(demo.factions);
+  const ownerPlayer = (await api(`/api/maps/${mapId}`, { as: "a" })).data?.playerId;
+  // Unseated factions may be played by anyone, so seat the others to the owner.
+  const seats = Object.fromEntries(turnOrder.map((id) => [id, id === root ? bPlayer : ownerPlayer]));
   const campaign = kit.withPlay(demo, {
     active: true,
     round: 1,
-    turnOrder: kit.federationTurnOrder(demo.factions),
+    turnOrder: [root, ...turnOrder.filter((id) => id !== root)],
     activeFactionId: root,
-    playerEmailsByFactionId: { [root]: bPlayer },
+    playerEmailsByFactionId: seats,
   });
   const seeded = await api(`/api/maps/${mapId}`, { method: "PUT", as: "a", body: { campaign, expectedRevision: 2 } });
   check("owner seats the player on a running campaign", seeded.status === 200, seeded.status);
