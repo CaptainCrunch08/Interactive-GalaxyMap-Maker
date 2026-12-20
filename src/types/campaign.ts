@@ -717,6 +717,11 @@ export interface CampaignPlay {
   playerOrder?: string[];
   /** Player identity → custom display name (synced in the campaign JSON). */
   playerDisplayNamesById?: Record<string, string>;
+  /**
+   * Who may play a faction that has no seat. Absent or `"runners"`: only the
+   * Owner and Game Masters. `"anyPlayer"`: any campaign player.
+   */
+  unassignedFactionControl?: "runners" | "anyPlayer";
 }
 
 export interface Campaign {
@@ -1121,5 +1126,8 @@ export function normalizeCampaignPlay(
     ...(Object.keys(coPlayersByFactionId).length > 0 ? { coPlayersByFactionId } : {}),
     playerOrder,
     playerDisplayNamesById,
+    ...(play.unassignedFactionControl === "anyPlayer"
+      ? { unassignedFactionControl: "anyPlayer" as const }
+      : {}),
   };
 }

@@ -89,7 +89,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       assertCanWriteCampaign(access, campaign);
     }
 
-    const outcome = applyPlayAction(campaign, action, access.playerId || null);
+    const outcome = applyPlayAction(campaign, action, access.playerId || null, {
+      runsCampaign,
+    });
     if (!outcome.ok) {
       throw new ApiError(outcome.reason, 422, { code: "action_rejected", action: action.type });
     }

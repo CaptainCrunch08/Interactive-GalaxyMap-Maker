@@ -18,7 +18,7 @@ const LABELS: Record<SyncStatus, { text: string; className: string; title: strin
   conflict: {
     text: "Conflict",
     className: "text-crimson",
-    title: "Another device saved first. Your changes were kept as a copy.",
+    title: "The campaign changed first. Held actions can be retried or discarded.",
   },
   error: { text: "Not saved", className: "text-crimson", title: "The last cloud save failed" },
 };

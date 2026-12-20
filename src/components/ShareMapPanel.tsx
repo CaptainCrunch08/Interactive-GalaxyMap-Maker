@@ -63,6 +63,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     (s) => s.setPlayerEmailForFaction,
   );
   const setFactionCoPlayers = useCampaignStore((s) => s.setFactionCoPlayers);
+  const setUnassignedFactionControl = useCampaignStore((s) => s.setUnassignedFactionControl);
   const syncPlayerRoster = useCampaignStore((s) => s.syncPlayerRoster);
   const localRole: MapRole = mapRoles[mapId] ?? "owner";
   const play = normalizeCampaignPlay(campaign.play);
@@ -604,6 +605,23 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                   .join(" → ")}
               </p>
             </div>
+          )}
+
+          {runsCampaign && (
+            <label className="flex items-start gap-2 text-[10px] text-muted">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={play.unassignedFactionControl === "anyPlayer"}
+                onChange={(e) =>
+                  setUnassignedFactionControl(e.target.checked ? "anyPlayer" : "runners")
+                }
+              />
+              <span>
+                Any player may play unassigned factions. When this is off, only the
+                Owner and Game Masters can.
+              </span>
+            </label>
           )}
 
           {play.roundBreak ? (

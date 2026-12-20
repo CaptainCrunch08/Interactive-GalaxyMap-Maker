@@ -12,7 +12,14 @@ import {
 import { ShareMapPanel } from "./ShareMapPanel";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useAccountControls } from "../lib/accountContext";
-import { ROLE_LABELS, canRunCampaign } from "../lib/cloudMapsApi";
+import {
+  ROLE_LABELS,
+  canRunCampaign,
+  listMapRevisions,
+  restoreMapRevision,
+  type MapRevisionInfo,
+} from "../lib/cloudMapsApi";
+import { getMapRevision, reloadMapFromCloud } from "../lib/cloudSync";
 import { SyncStatusBadge } from "./SyncStatusBadge";
 
 type LeaveAction =
@@ -45,6 +52,9 @@ export function GalaxyMapsSidebar() {
     id: string;
     name: string;
   } | null>(null);
+  const [revisions, setRevisions] = useState<MapRevisionInfo[] | null>(null);
+  const [restoreRev, setRestoreRev] = useState<number | null>(null);
+  const isOwner = (mapRoles[activeMapId] ?? "owner") === "owner";
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -277,6 +287,40 @@ export function GalaxyMapsSidebar() {
             onChange={(e) => setCampaignName(e.target.value)}
             disabled={!runsActiveCampaign}
           />
+          {isOwner && activeMapId && accountControls?.account && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                className="hud-btn w-full"
+                onClick={() => {
+                  void listMapRevisions(activeMapId)
+                    .then(setRevisions)
+                    .catch((err) =>
+                      window.alert(err instanceof Error ? err.message : "Could not list revisions"),
+                    );
+                }}
+              >
+                Restore earlier save…
+              </button>
+              {revisions && (
+                <ul className="max-h-32 overflow-y-auto text-[10px] text-muted space-y-0.5">
+                  {revisions.map((r) => (
+                    <li key={r.revision}>
+                      <button
+                        type="button"
+                        className="underline"
+                        disabled={r.current}
+                        onClick={() => setRestoreRev(r.revision)}
+                      >
+                        Revision {r.revision}
+                        {r.current ? " (current)" : ""} · {new Date(r.createdAt).toLocaleString()}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {activeMapId && (
             <ViewErrorBoundary label="Multiplayer panel">
               <ShareMapPanel mapId={activeMapId} />
@@ -293,6 +337,38 @@ export function GalaxyMapsSidebar() {
           requestLeave({ kind: "create", options });
         }}
       />
+
+      {restoreRev != null && activeMapId && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-void/75">
+          <div className="hud-panel p-4 max-w-sm space-y-3">
+            <p className="text-sm text-star">
+              Restore revision {restoreRev}? This writes that save as a new revision.
+              Current membership and access stay unchanged.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => {
+                  const rev = restoreRev;
+                  setRestoreRev(null);
+                  void restoreMapRevision(activeMapId, rev, getMapRevision(activeMapId))
+                    .then(() => reloadMapFromCloud(activeMapId))
+                    .then(() => listMapRevisions(activeMapId).then(setRevisions))
+                    .catch((err) =>
+                      window.alert(err instanceof Error ? err.message : "Restore failed"),
+                    );
+                }}
+              >
+                Confirm restore
+              </button>
+              <button type="button" className="hud-btn" onClick={() => setRestoreRev(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingDelete && (
         <div

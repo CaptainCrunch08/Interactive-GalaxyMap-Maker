@@ -28,6 +28,15 @@ import {
   readActiveRevision,
   sweepGarbage,
 } from "../../_shared/revisions";
+import { parseCampaignJson } from "../../../src/lib/io";
+
+function assertCampaignJson(campaign: unknown): void {
+  try {
+    parseCampaignJson(JSON.stringify(campaign));
+  } catch {
+    throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
+  }
+}
 
 function mapRevision(row: { revision: number | null }): number {
   return typeof row.revision === "number" && row.revision >= 1
@@ -101,6 +110,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     if (!can(access.role, "playTurn")) {
       throw new ApiError("Spectators cannot edit this galaxy", 403, { code: "viewer_readonly" });
     }
+    // Intentional administrative path: Owner and Game Master may save any
+    // campaign edit, including corrections. Players must use /actions.
     if (!can(access.role, "editAnytime")) {
       throw new ApiError(
         "Players act through turn actions; only the Owner or a Game Master can edit the whole campaign",
@@ -118,6 +129,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const serialized = JSON.stringify(body.campaign);
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
+    assertCampaignJson(body.campaign);
 
     const saveIdHeader = context.request.headers.get("X-Save-Id")?.trim() ?? "";
     const saveId = SAVE_ID_RE.test(saveIdHeader) ? saveIdHeader : null;

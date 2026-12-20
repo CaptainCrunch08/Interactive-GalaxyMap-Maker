@@ -1,6 +1,6 @@
 import type { Env } from "../../types";
 import { requireUser } from "../../_shared/auth";
-import { handleError, json, readJson, utf8Bytes } from "../../_shared/http";
+import { ApiError, handleError, json, readJson, utf8Bytes } from "../../_shared/http";
 import {
   MAX_CAMPAIGN_BYTES,
   assertCampaignSize,
@@ -10,6 +10,7 @@ import {
 } from "../../_shared/limits";
 import { listMapsForUser } from "../../_shared/mapsDb";
 import { createMapWithRevision } from "../../_shared/revisions";
+import { parseCampaignJson } from "../../../src/lib/io";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
@@ -51,7 +52,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       typeof (body.campaign as { name: unknown }).name === "string"
         ? (body.campaign as { name: string }).name.slice(0, 120)
         : "Untitled Galaxy");
-    const serialized = JSON.stringify(body.campaign ?? { version: 1, name });
+    const campaign = body.campaign ?? { version: 1, name, factions: [], systems: [], planets: [] };
+    try {
+      parseCampaignJson(JSON.stringify(campaign));
+    } catch {
+      throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
+    }
+    const serialized = JSON.stringify(campaign);
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, MAX_CAMPAIGN_BYTES);
     await assertOwnerQuota(context.env, user.id, { newBytes: sizeBytes });

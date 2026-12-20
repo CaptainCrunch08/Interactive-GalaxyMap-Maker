@@ -13,7 +13,7 @@ import * as peek from "../functions/api/share/[token]";
 import type { Env } from "../functions/types";
 import { addUser, fakeEnv } from "./cloudflareFakes";
 import { CLIENT_ID, testSigner, type TestSigner } from "./testGoogle";
-import { call, createMap, grant, playerIdOf, setup, signedIn } from "./apiHarness";
+import { call, createMap, grant, playerIdOf, setup, signedIn, stubCampaign } from "./apiHarness";
 
 const sessionOf = (setCookie: string) => setCookie.split(";")[0]!;
 
@@ -202,7 +202,7 @@ describe("map access", () => {
       method: "PUT",
       cookie: intruder,
       params,
-      body: { campaign: { v: 2 }, expectedRevision: 1 },
+      body: { campaign: stubCampaign({ marker: 2 }), expectedRevision: 1 },
     });
     expect(put.status).toBe(404);
     const del = await call(env, mapById.onRequestDelete, "/api/maps/m1", {
@@ -265,7 +265,7 @@ describe("map access", () => {
       method: "PUT",
       cookie: friend,
       params,
-      body: { campaign: { v: 2 }, expectedRevision: 1 },
+      body: { campaign: stubCampaign({ marker: 2 }), expectedRevision: 1 },
     });
     expect(outsideTurn.status).toBe(403);
     await call(env, members.onRequestPatch, `/api/maps/m1/members?player=${friendId}`, {
@@ -278,7 +278,7 @@ describe("map access", () => {
       method: "PUT",
       cookie: friend,
       params,
-      body: { campaign: { v: 2 }, expectedRevision: 1 },
+      body: { campaign: stubCampaign({ marker: 2 }), expectedRevision: 1 },
     });
     expect(save.status).toBe(200);
 
@@ -299,13 +299,13 @@ describe("map access", () => {
       method: "PUT",
       cookie: friend,
       params,
-      body: { campaign: { v: 3 }, expectedRevision: 2 },
+      body: { campaign: stubCampaign({ marker: 3 }), expectedRevision: 2 },
     });
     expect(after.status).toBe(404);
 
     const got = await call(env, mapById.onRequestGet, "/api/maps/m1", { cookie: owner, params });
     const gotBody = (await got.json()) as Record<string, unknown>;
-    expect(gotBody).toMatchObject({ revision: 2, role: "owner", campaign: { v: 2 } });
+    expect(gotBody).toMatchObject({ revision: 2, role: "owner", campaign: stubCampaign({ marker: 2 }) });
     expect(gotBody).not.toHaveProperty("ownerId");
     expect(r2.objects.size).toBeGreaterThan(0);
   });
@@ -411,7 +411,7 @@ describe("map access", () => {
         method: "PUT",
         cookie,
         params,
-        body: { campaign: { v: 2 }, expectedRevision: 1 },
+        body: { campaign: stubCampaign({ marker: 2 }), expectedRevision: 1 },
       });
       expect(res.status).toBe(403);
       expect(await res.json()).toMatchObject({ code: "use_play_actions" });
@@ -431,7 +431,7 @@ describe("map access", () => {
       method: "PUT",
       cookie: viewer,
       params,
-      body: { campaign: { v: 2 }, expectedRevision: 1 },
+      body: { campaign: stubCampaign({ marker: 2 }), expectedRevision: 1 },
     });
     expect(put.status).toBe(403);
   });
@@ -484,7 +484,7 @@ describe("map access", () => {
         method: "PUT",
         cookie,
         params: { id: "m1" },
-        body: { campaign: { v }, expectedRevision: 1 },
+        body: { campaign: stubCampaign({ marker: v }), expectedRevision: 1 },
       });
     const statuses = (await Promise.all([save(owner, 2), save(friend, 3)])).map((r) => r.status);
     expect(statuses.sort()).toEqual([200, 409]);
@@ -510,7 +510,7 @@ describe("map access", () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");
     await createMap(env, owner, "m1");
-    const big = { campaign: { pad: "x".repeat(9 * 1024 * 1024) }, expectedRevision: 1 };
+    const big = { campaign: stubCampaign({ pad: "x".repeat(9 * 1024 * 1024) }), expectedRevision: 1 };
     const put = () =>
       call(env, mapById.onRequestPut, "/api/maps/m1", {
         method: "PUT",
@@ -522,4 +522,19 @@ describe("map access", () => {
     db.sqlite.prepare(`UPDATE maps SET size_limit_bytes = 16777216 WHERE id = 'm1'`).run();
     expect((await put()).status).toBe(200);
   });
+
+  it("rejects campaign JSON that is not a version 1 campaign", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    await createMap(env, owner, "m1");
+    const put = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: { campaign: { v: 2 }, expectedRevision: 1 },
+    });
+    expect(put.status).toBe(400);
+    expect(await put.json()).toMatchObject({ code: "invalid_campaign" });
+  });
 });
+

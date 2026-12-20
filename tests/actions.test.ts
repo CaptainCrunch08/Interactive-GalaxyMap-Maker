@@ -330,3 +330,63 @@ describe("tabletop battle reports", () => {
     expect(fleet).toBeDefined();
   });
 });
+
+describe("unassigned factions, planet preparation and player customization", () => {
+  it("only the owner or a game master plays an unassigned faction by default", async () => {
+    const { env, owner, alice, bob, fleet, destinations } = await fixture((campaign, fleet) => {
+      const play = normalizeCampaignPlay(campaign.play);
+      const seats = { ...(play.playerEmailsByFactionId ?? {}) };
+      const co = { ...(play.coPlayersByFactionId ?? {}) };
+      delete seats[play.activeFactionId ?? ""];
+      delete co[play.activeFactionId ?? ""];
+      void fleet;
+      return { ...campaign, play: { ...play, playerEmailsByFactionId: seats, coPlayersByFactionId: co } };
+    });
+    const action = moveFleet(fleet.id, destinations[0]!);
+    expect(await act(env, alice, action, 2)).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
+    expect(await act(env, bob, action, 2)).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
+    expect((await act(env, owner, action, 2)).status).toBe(200);
+  });
+
+  it("players may play an unassigned faction when the campaign allows it", async () => {
+    const { env, alice, fleet, destinations } = await fixture((campaign) => {
+      const play = normalizeCampaignPlay(campaign.play);
+      const seats = { ...(play.playerEmailsByFactionId ?? {}) };
+      const co = { ...(play.coPlayersByFactionId ?? {}) };
+      delete seats[play.activeFactionId ?? ""];
+      delete co[play.activeFactionId ?? ""];
+      return {
+        ...campaign,
+        play: {
+          ...play,
+          playerEmailsByFactionId: seats,
+          coPlayersByFactionId: co,
+          unassignedFactionControl: "anyPlayer",
+        },
+      };
+    });
+    expect((await act(env, alice, moveFleet(fleet.id, destinations[0]!), 2)).status).toBe(200);
+  });
+
+  it("spectators cannot prepare a planet, and off-turn players cannot either", async () => {
+    const { env, spectator, bob, alice, owner } = await fixture((campaign) => ({
+      ...campaign,
+      planets: campaign.planets.map((p, i) => (i === 0 ? { ...p, surfaceReady: false } : p)),
+    }));
+    const planetId = (await stored(env, owner)).campaign.planets[0]!.id;
+    const prep = { type: "preparePlanet", args: [planetId] };
+    expect(await act(env, spectator, prep, 2)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
+    expect(await act(env, bob, prep, 2)).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
+    expect((await act(env, alice, prep, 2)).status).toBe(200);
+  });
+
+  it("the seated player can rename a fleet they command", async () => {
+    const { env, alice, bob, fleet } = await fixture();
+    expect(
+      await act(env, bob, { type: "renameFleet", args: [fleet.id, { name: "Nope" }] }, 2),
+    ).toMatchObject({ status: 403 });
+    const ok = await act(env, alice, { type: "renameFleet", args: [fleet.id, { name: "Lance" }] }, 2);
+    expect(ok.status).toBe(200);
+    expect(fleetIn(ok.body.campaign, fleet.id).name).toBe("Lance");
+  });
+});

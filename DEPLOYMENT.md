@@ -46,6 +46,10 @@ R2 objects: list `r2_key` from the D1 export, then for each key
 `npx wrangler r2 object get "galaxy-map-saves/<key with % escaped as %25>" --remote --file <private dir>/r2/<id>.json`.
 Store backups outside any repository; they contain user content. D1 Time Travel (30 days) is a secondary fallback.
 
+Restore a D1 backup only with approval: `npx wrangler d1 execute galaxy-map-saves --remote --env production --file <private dir>/d1.sql`
+after confirming the export. Restore R2 by putting each saved object back under its original key.
+Never delete an object that `maps.r2_key` or `map_revisions` still references.
+
 ## Campaign revision storage
 
 Each save writes a new immutable R2 object; `maps.r2_key` names the active one. `map_revisions`
@@ -54,8 +58,10 @@ Older objects are queued in `r2_gc` and deleted after saves only when no `maps` 
 `map_revisions` row references them. Uploads whose commit outcome is unknown stay queued for
 15 minutes before the same check applies.
 
-Operator restore of an older revision: download its object (`r2_key` from `map_revisions`) and
-save it through the app as the current campaign, so it becomes a new revision.
+The campaign owner can restore an earlier stored revision from Maps → Restore earlier save.
+The restore writes that revision's JSON as a **new** revision; membership, roles and invite
+links stay as they are now. Operator restore remains available: download the object (`r2_key`
+from `map_revisions`) and save it through the app as the current campaign.
 
 ## Limits and abuse prevention
 
@@ -137,6 +143,10 @@ node scripts/recover-legacy-map.mjs staging <map id> <user id>          # dry ru
 node scripts/recover-legacy-map.mjs staging <map id> <user id> --apply
 ```
 
+Recovery sets `owner_user_id` and a campaign-specific `owner_player_id`. Legacy faction seats
+that still hold emails or guest ids are left as they are; the owner reseats them with current
+player ids. Unrecovered maps are kept until a retention policy is approved.
+
 The user id is shown in the account dialog. Local campaigns in a browser are never uploaded
 automatically; signed-in users choose which ones to upload.
 
@@ -175,11 +185,14 @@ are identical. A rule rejection returns 422 with the store's message; a stale `b
 returns 409. The result is committed atomically together with a `map_actions` row, so a
 retried `actionId` returns the original revision instead of applying twice, and a member
 removed mid-action is refused at commit. `startNextRound` is reserved to the owner and game
-masters; `preparePlanet` (generating an old save's planet surface) is allowed at any time.
+masters. Unassigned factions may be played only by the Owner and Game Masters unless the
+campaign setting `play.unassignedFactionControl` is `"anyPlayer"`. `preparePlanet` follows
+the same turn gate; spectators cannot open an unprepared planet.
 
 The browser applies an action locally for immediate feedback, queues it (per account in
-`localStorage`), sends the queue in order and then adopts the server's campaign. A rejected
-action discards it and any later queued actions, reloads the galaxy and shows why.
+`localStorage`), sends the queue in order and then adopts the server's campaign. A rule
+rejection discards that action and any later queued actions, reloads the galaxy and shows why.
+A revision conflict holds the queued actions so the player can retry or discard them.
 `map_actions` rows are deleted after 7 days.
 
 ### Browser cache and cloud sync

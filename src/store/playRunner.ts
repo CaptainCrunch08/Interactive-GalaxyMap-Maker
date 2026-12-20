@@ -1,7 +1,14 @@
 import { createStore, type StateCreator, type StoreApi } from "zustand/vanilla";
 import type { Campaign } from "../types/campaign";
 import { normalizeCampaignPlay } from "../types/campaign";
-import { activePlayerControlsFaction, getPlayActorIdentity, setPlayActorIdentity } from "../lib/play";
+import {
+  activePlayerControlsFaction,
+  getPlayActorIdentity,
+  getPlayActorMayControlUnassigned,
+  playersMayControlUnassigned,
+  setPlayActorIdentity,
+  setPlayActorMayControlUnassigned,
+} from "../lib/play";
 import type { PlayAction } from "../lib/playActions";
 import { ensurePlanetSurface } from "../lib/settlements";
 import { campaignStateCreator, type CampaignState } from "./useCampaignStore";
@@ -43,6 +50,25 @@ function controlBlock(campaign: Campaign, action: PlayAction, actor: string | nu
       factionId = planet?.armies?.find((a) => a.id === action.args[1])?.factionId;
       break;
     }
+    case "renameFleet":
+      factionId = fleetFaction(action.args[0]);
+      break;
+    case "renameArmy": {
+      const planet = campaign.planets.find((p) => p.id === action.args[0]);
+      factionId = planet?.armies?.find((a) => a.id === action.args[1])?.factionId;
+      break;
+    }
+    case "updateCharacter":
+    case "deleteCharacter": {
+      const characterId = action.args[0];
+      factionId = (campaign.characters ?? []).find((c) => c.id === characterId)?.factionId;
+      if (!factionId) return "Only characters of a faction you command can be changed";
+      break;
+    }
+    case "addCharacter":
+      factionId = action.args[0].factionId;
+      if (!factionId) return "Choose a faction you command for this character";
+      break;
     default:
       return null;
   }
@@ -68,6 +94,22 @@ function invoke(state: CampaignState, action: PlayAction): unknown {
     }
     case "preparePlanet":
       return false;
+    case "renameFleet": {
+      const [fleetId, patch] = action.args;
+      state.updateFleet(fleetId, patch);
+      return true;
+    }
+    case "renameArmy": {
+      const [planetId, armyId, patch] = action.args;
+      state.updateArmy(planetId, armyId, patch);
+      return true;
+    }
+    case "addCharacter":
+      return state.addCharacter(action.args[0]);
+    case "addTimelineEvent":
+      return state.addTimelineEvent(action.args[0]);
+    case "addBattleLogEntry":
+      return state.addBattleLogEntry(action.args[0], action.args[1]);
     default: {
       const fn = state[action.type] as (...args: unknown[]) => unknown;
       return fn(...action.args);
@@ -83,6 +125,7 @@ export function applyPlayAction(
   campaign: Campaign,
   action: PlayAction,
   actor: string | null,
+  opts?: { runsCampaign?: boolean },
 ): PlayOutcome {
   if (action.type === "preparePlanet") {
     const prepared = preparePlanetSurface(campaign, action.args[0]);
@@ -92,10 +135,21 @@ export function applyPlayAction(
   }
   const store = runnerStore();
   const previousActor = getPlayActorIdentity();
+  const previousUnassigned = getPlayActorMayControlUnassigned();
   setPlayActorIdentity(actor);
+  setPlayActorMayControlUnassigned(
+    Boolean(opts?.runsCampaign) || playersMayControlUnassigned(normalizeCampaignPlay(campaign.play)),
+  );
   try {
     const block = controlBlock(campaign, action, actor);
     if (block) return { ok: false, reason: block };
+    if (
+      action.type === "updateCharacter" &&
+      action.args[1].factionId &&
+      !activePlayerControlsFaction(campaign, action.args[1].factionId, actor)
+    ) {
+      return { ok: false, reason: "Characters can only be assigned to a faction you command" };
+    }
     store.setState({
       campaign,
       maps: { [RUNNER_MAP_ID]: campaign },
@@ -115,6 +169,7 @@ export function applyPlayAction(
     return { ok: true, campaign: after.campaign, hint: after.playMoveHint };
   } finally {
     setPlayActorIdentity(previousActor);
+    setPlayActorMayControlUnassigned(previousUnassigned);
     store.setState({ campaign: undefined as unknown as Campaign, maps: {} });
   }
 }

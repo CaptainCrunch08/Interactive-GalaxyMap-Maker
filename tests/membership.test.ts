@@ -18,6 +18,7 @@ import {
   playerIdOf,
   setup,
   signedIn,
+  stubCampaign,
 } from "./apiHarness";
 
 const params = { id: "m1" };
@@ -108,10 +109,10 @@ describe("campaign roles", () => {
   it("only the owner and game masters save whole campaigns", async () => {
     const { env, owner, gm, player, spectator } = await campaignWithEveryRole();
     const save = saver(env);
-    expect((await save(gm, { v: 2 }, 1)).status).toBe(200);
-    expect((await save(owner, { v: 3 }, 2)).status).toBe(200);
-    expect(await save(player, { v: 4 }, 3)).toMatchObject({ status: 403, body: { code: "use_play_actions" } });
-    expect(await save(spectator, { v: 4 }, 3)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
+    expect((await save(gm, stubCampaign({ marker: 2 }), 1)).status).toBe(200);
+    expect((await save(owner, stubCampaign({ marker: 3 }), 2)).status).toBe(200);
+    expect(await save(player, stubCampaign({ marker: 4 }), 3)).toMatchObject({ status: 403, body: { code: "use_play_actions" } });
+    expect(await save(spectator, stubCampaign({ marker: 4 }), 3)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
   });
 
   it("only the owner manages members, invites, ownership and deletion", async () => {
@@ -319,7 +320,7 @@ describe("membership changes", () => {
       db.sqlite.prepare(`UPDATE map_access SET role = 'viewer' WHERE user_id = 'gm'`).run();
       await put(key, body);
     };
-    const res = await saver(env)(gm, { v: 2 }, 1);
+    const res = await saver(env)(gm, stubCampaign({ marker: 2 }), 1);
     expect(res).toMatchObject({ status: 403, body: { code: "access_revoked" } });
     expect(db.rows(`SELECT revision FROM maps`)).toEqual([{ revision: 1 }]);
   });
@@ -346,7 +347,7 @@ describe("synchronization cost", () => {
     expect(reads).toBe(0);
 
     // A new revision or a role change sends the full campaign again.
-    await saver(env)(owner, { v: 2 }, 1);
+    await saver(env)(owner, stubCampaign({ marker: 2 }), 1);
     expect((await poll(player, etag)).status).toBe(200);
     await patchRole(env, owner, ids.player, "viewer");
     const afterRole = await poll(player, '"r2-player"');

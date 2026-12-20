@@ -1032,7 +1032,7 @@ export interface CampaignState {
 
   captureTimelineFrame: (label?: string) => string;
   clearTimelineFrames: () => void;
-  addTimelineEvent: () => string;
+  addTimelineEvent: (id?: string) => string;
   updateTimelineEvent: (
     eventId: string,
     patch: Partial<TimelineEvent>,
@@ -1083,6 +1083,8 @@ export interface CampaignState {
   setPlayerEmailForFaction: (factionId: string, playerId: string | null) => void;
   /** Players who share a seated faction with its seated player (same timing rules). */
   setFactionCoPlayers: (factionId: string, playerIds: string[]) => void;
+  /** Who may play a faction with no seat. Owner / Game Master only by default. */
+  setUnassignedFactionControl: (mode: "runners" | "anyPlayer") => void;
   /** Sync roster order + display names from Maps → Multiplayer. */
   syncPlayerRoster: (args: {
     playerOrder: string[];
@@ -6148,8 +6150,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
           }),
         ),
 
-      addTimelineEvent: () => {
-        const id = crypto.randomUUID();
+      addTimelineEvent: (givenId) => {
+        const id = givenId?.trim() || crypto.randomUUID();
         const events = get().campaign.timeline?.events ?? [];
         const frames = get().campaign.timeline?.frames ?? [];
         const lastEventSec = events.reduce(
@@ -6414,7 +6416,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         }),
 
       addCharacter: (seed) => {
-        const id = crypto.randomUUID();
+        const id = seed?.id?.trim() || crypto.randomUUID();
         const character: CampaignCharacter = {
           id,
           name: seed?.name?.trim() || "New Character",
@@ -6536,7 +6538,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         ),
 
       addBattleLogEntry: (theater, seed) => {
-        const id = crypto.randomUUID();
+        const id = seed?.id?.trim() || crypto.randomUUID();
         set((s) => {
           let locationLabel = seed?.locationLabel?.trim() ?? "";
           let planetId = seed?.planetId;
@@ -6783,6 +6785,16 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
           else delete next[factionId];
           return withCampaign(s, withPlay(s.campaign, { coPlayersByFactionId: next }));
         }),
+
+      setUnassignedFactionControl: (mode) =>
+        set((s) =>
+          withCampaign(
+            s,
+            withPlay(s.campaign, {
+              unassignedFactionControl: mode === "anyPlayer" ? "anyPlayer" : undefined,
+            }),
+          ),
+        ),
 
       syncPlayerRoster: ({ playerOrder, displayNames }) =>
         set((s) => {

@@ -55,7 +55,21 @@ export function setup() {
   return fakeEnv(undefined, undefined, { GOOGLE_CLIENT_ID: CLIENT_ID });
 }
 
-export async function createMap(env: Env, cookie: string, id: string, campaign: unknown = { v: 1 }) {
+export const stubCampaign = (extra: Record<string, unknown> = {}) => ({
+  version: 1,
+  name: "Galaxy",
+  factions: [],
+  systems: [],
+  planets: [],
+  ...extra,
+});
+
+export async function createMap(
+  env: Env,
+  cookie: string,
+  id: string,
+  campaign: unknown = { version: 1, name: "Galaxy", factions: [], systems: [], planets: [] },
+) {
   return call(env, mapsIndex.onRequestPost, "/api/maps", {
     method: "POST",
     cookie,

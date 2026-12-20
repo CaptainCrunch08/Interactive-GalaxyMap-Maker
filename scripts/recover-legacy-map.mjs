@@ -3,10 +3,12 @@
  *
  *   node scripts/recover-legacy-map.mjs <local|staging|production> <mapId> <userId> [--apply]
  *
- * Assigns `owner_user_id` only if the map has no account owner yet and the user
- * exists. Without --apply it prints what would change. Ownership evidence must be
- * reviewed by the operator first: guest ids and emails are not proof, because
- * legacy identities were never authenticated.
+ * Assigns `owner_user_id` and a campaign-specific `owner_player_id` only if the
+ * map has no account owner yet and the user exists. Without --apply it prints
+ * what would change. Ownership evidence must be reviewed by the operator first:
+ * guest ids and emails are not proof, because legacy identities were never
+ * authenticated. Faction seats that still hold legacy emails or guest ids are
+ * left unchanged; the owner reseats them after recovery.
  */
 import { spawnSync } from "node:child_process";
 
@@ -38,7 +40,7 @@ function d1(sql) {
 }
 
 const preview = d1(
-  `SELECT m.id, m.name, m.owner_user_id, m.updated_at,
+  `SELECT m.id, m.name, m.owner_user_id, m.owner_player_id, m.updated_at,
           (SELECT COUNT(*) FROM users WHERE id = '${userId}') AS user_exists
    FROM maps m WHERE m.id = '${mapId}'`,
 ).results[0];
@@ -60,7 +62,8 @@ if (flag !== "--apply") {
   process.exit(0);
 }
 const result = d1(
-  `UPDATE maps SET owner_user_id = '${userId}'
+  `UPDATE maps SET owner_user_id = '${userId}',
+                  owner_player_id = COALESCE(owner_player_id, lower(hex(randomblob(9))))
    WHERE id = '${mapId}' AND owner_user_id IS NULL
      AND EXISTS (SELECT 1 FROM users WHERE id = '${userId}')`,
 );

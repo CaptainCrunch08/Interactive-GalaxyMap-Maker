@@ -122,7 +122,9 @@ vi.mock("../src/lib/cloudMapsApi", async (importOriginal) => {
         throw new actual.CloudApiError("The campaign changed", 409, { code: "revision_conflict" });
       }
       const { applyPlayAction } = await import("../src/store/playRunner");
-      const out = applyPlayAction(m.campaign, args.action, m.playerId ?? `pid-${id}`);
+      const out = applyPlayAction(m.campaign, args.action, m.playerId ?? `pid-${id}`, {
+        runsCampaign: m.role === "owner" || m.role === "gm",
+      });
       if (!out.ok) throw new actual.CloudApiError(out.reason, 422, { code: "action_rejected" });
       server.calls.push({ op: "action", id, name: args.action.type, saveId: args.actionId });
       m.rev++;
@@ -524,7 +526,7 @@ describe("player gameplay actions", () => {
     server.maps.set("g", map);
     await boot("u-act3");
     rename("Hijacked");
-    store.getState().updateFleet(fleet.id, { name: "Renamed" });
+    store.getState().updateFleet(fleet.id, { factionId: fleet.factionId, status: fleet.status });
     store.getState().openGalaxyEditor("factions");
     expect(store.getState().campaign.name).toBe("Campaign");
     expect(store.getState().galaxyEditorOpen).toBe(false);
@@ -533,7 +535,7 @@ describe("player gameplay actions", () => {
     expect(server.calls).toEqual([]);
   });
 
-  it("a move overtaken by another player's action is reverted and explained", async () => {
+  it("a move overtaken by another player's action is held for retry", async () => {
     const { map, fleet, to, from } = await seatedMap("pid-p4");
     server.maps.set("g", map);
     await boot("u-act4");
@@ -542,7 +544,17 @@ describe("player gameplay actions", () => {
     await flush();
     expect(server.calls).toEqual([]);
     expect(fleetAt(fleet.id)).toBe(from);
-    expect(store.getState().cloudSyncHint).toMatch(/fleet move was not applied because the campaign changed/);
+    expect(store.getState().cloudSyncHint).toMatch(/Retry or discard/);
+    expect(sync.pendingPlayActionCount("g")).toBe(1);
+    expect(sync.heldPlayActions("g")?.count).toBe(1);
+    const stop = sync.enableCloudSync();
+    try {
+      await sync.retryHeldPlayActions("g");
+    } finally {
+      stop();
+    }
+    expect(server.calls).toMatchObject([{ op: "action", name: "moveFleet" }]);
+    expect(fleetAt(fleet.id)).toBe(to);
     expect(sync.pendingPlayActionCount("g")).toBe(0);
   });
 
@@ -604,5 +616,28 @@ describe("player gameplay actions", () => {
     expect(move(owned.fleet.id, owned.to)).toBe(true);
     await flush();
     expect(server.calls).toMatchObject([{ op: "put" }]);
+  });
+
+  it("a player can rename a fleet they command", async () => {
+    const { map, fleet } = await seatedMap("pid-p8");
+    server.maps.set("g", map);
+    await boot("u-act8");
+    store.getState().updateFleet(fleet.id, { name: "Lance of Dawn" });
+    expect(store.getState().campaign.fleets!.find((f) => f.id === fleet.id)!.name).toBe("Lance of Dawn");
+    await flush();
+    expect(server.calls).toMatchObject([{ op: "action", name: "renameFleet" }]);
+    expect(server.maps.get("g")!.campaign.fleets!.find((f) => f.id === fleet.id)!.name).toBe("Lance of Dawn");
+  });
+
+  it("spectators cannot open an unprepared planet", async () => {
+    const watcher = await seatedMap("pid-v2", "viewer");
+    const planet = watcher.map.campaign.planets.find((p) => p.type !== "asteroid_belt")!;
+    planet.surfaceReady = false;
+    server.maps.set("g", watcher.map);
+    await boot("u-watch2");
+    store.getState().enterPlanet(planet.id);
+    expect(store.getState().viewLevel).not.toBe("planet");
+    expect(store.getState().playMoveHint).toMatch(/spectator cannot open/i);
+    expect(sync.pendingPlayActionCount("g")).toBe(0);
   });
 });

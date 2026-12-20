@@ -141,7 +141,9 @@ export function PlayTurnHud() {
               </span>
             ))}
           {!roundBreak &&
-            (myTurn || (!seatEmail && !isViewer) || runsCampaign) &&
+            (myTurn ||
+              (!seatEmail && !isViewer && (runsCampaign || play.unassignedFactionControl === "anyPlayer")) ||
+              runsCampaign) &&
             !isViewer && (
               <button
                 type="button"

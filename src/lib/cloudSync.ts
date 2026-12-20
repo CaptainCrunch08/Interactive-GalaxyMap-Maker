@@ -11,8 +11,11 @@ import {
   putCloudMap,
   type CloudMapMeta,
   type MapRole,
+  canRunCampaign,
 } from "./cloudMapsApi";
 import { useCampaignStore, type CampaignState } from "../store/useCampaignStore";
+import { playersMayControlUnassigned, setPlayActorMayControlUnassigned } from "./play";
+import { normalizeCampaignPlay } from "../types/campaign";
 import { createDemoCampaign } from "./seed";
 import {
   PLAY_ACTION_LABELS,
@@ -96,7 +99,12 @@ let records: Record<string, SyncRecord> = {};
  * revision the first one was taken against; each success moves it forward.
  * Kept in this browser so closing the tab does not lose a move.
  */
-type ActionQueue = { base: number; items: { actionId: string; action: PlayAction }[] };
+type ActionQueue = {
+  base: number;
+  items: { actionId: string; action: PlayAction }[];
+  /** Set after a revision conflict: actions stay queued until the player retries or discards. */
+  held?: { revision: number; reason: string };
+};
 const ACTIONS_KEY_PREFIX = "galaxy-campaign-map:actions:";
 let actionQueues: Record<string, ActionQueue> = {};
 let trackingEdits = false;
@@ -113,7 +121,7 @@ function applySyncState(partial: Partial<ReturnType<typeof useCampaignStore.getS
 }
 
 useCampaignStore.subscribe((state, prev) => {
-  if (state.activeMapId !== prev.activeMapId) updateActor();
+  if (state.activeMapId !== prev.activeMapId || state.campaign !== prev.campaign) updateActor();
   if (!trackingEdits || applyingSyncState) return;
   if (state.activeMapId !== prev.activeMapId || state.campaign === prev.campaign) return;
   const record = records[state.activeMapId];
@@ -125,11 +133,19 @@ useCampaignStore.subscribe((state, prev) => {
 
 /** Seats and turns use the campaign-specific player id of the active map. */
 function updateActor() {
-  const { activeMapId } = useCampaignStore.getState();
+  const state = useCampaignStore.getState();
+  const { activeMapId } = state;
   const next = userId ? (playerIds.get(activeMapId) ?? null) : null;
+  const role = roles.get(activeMapId);
+  const play = normalizeCampaignPlay(state.campaign.play);
+  const mayUnassigned =
+    !userId ||
+    canRunCampaign(role) ||
+    (role === "player" && playersMayControlUnassigned(play));
+  setPlayActorMayControlUnassigned(mayUnassigned);
   if (next === actorId) return;
   actorId = next;
-  useCampaignStore.getState().setCloudUserEmail(next);
+  state.setCloudUserEmail(next);
 }
 
 function isEdited(record: SyncRecord | undefined, campaign: Campaign): boolean {
@@ -166,7 +182,7 @@ function saveRecords(): void {
   try {
     localStorage.setItem(SYNC_KEY_PREFIX + userId, JSON.stringify(records));
   } catch {
-    // Storage full: the next sync rewrites the record.
+    reportStorageQuota();
   }
 }
 
@@ -191,8 +207,14 @@ function saveActionQueues(): void {
       localStorage.removeItem(ACTIONS_KEY_PREFIX + userId);
     }
   } catch {
-    // Storage full: the queue stays in memory for this session.
+    reportStorageQuota();
   }
+}
+
+function reportStorageQuota() {
+  setSyncHint(
+    "This browser's storage is full. Unsaved work is kept in memory; download the galaxy to keep a copy.",
+  );
 }
 
 /** Remove an account's sync records (when its cache is removed). */
@@ -511,7 +533,7 @@ export async function uploadLocalCampaigns(
   return { uploaded, failed };
 }
 
-async function reloadMapFromCloud(mapId: string): Promise<void> {
+export async function reloadMapFromCloud(mapId: string): Promise<void> {
   const detail = await getCloudMap(mapId);
   rememberMeta(detail);
   markSynced(mapId, detail.revision, serializeCampaign(detail.campaign));
@@ -668,10 +690,37 @@ function actionRejectionHint(err: CloudApiError, action: PlayAction, dropped: nu
   const what = PLAY_ACTION_LABELS[action.type];
   const more = dropped > 1 ? ` and ${dropped - 1} later action${dropped > 2 ? "s" : ""}` : "";
   const verb = dropped > 1 ? "were" : "was";
-  if (err.status === 409) {
-    return `Your ${what}${more} ${verb} not applied because the campaign changed first (another player or the Game Master acted). The latest version is loaded; check the map and try again.`;
-  }
   return `Your ${what}${more} ${verb} not applied: ${err.message}. The latest version is loaded.`;
+}
+
+function conflictHoldHint(action: PlayAction, count: number): string {
+  const what = PLAY_ACTION_LABELS[action.type];
+  const more = count > 1 ? ` and ${count - 1} later action${count > 2 ? "s" : ""}` : "";
+  return `Your ${what}${more} ${count > 1 ? "were" : "was"} not applied because the campaign changed first. The latest version is loaded. Retry or discard the held actions.`;
+}
+
+export function heldPlayActions(mapId: string): { count: number; reason: string } | null {
+  const queue = actionQueues[mapId];
+  if (!queue?.held || queue.items.length === 0) return null;
+  return { count: queue.items.length, reason: queue.held.reason };
+}
+
+export async function retryHeldPlayActions(mapId: string): Promise<void> {
+  const queue = actionQueues[mapId];
+  if (!queue?.held) return;
+  queue.base = revisions.get(mapId) ?? queue.held.revision;
+  delete queue.held;
+  saveActionQueues();
+  setSyncHint(null);
+  await flushDirtyMaps();
+}
+
+export function discardHeldPlayActions(mapId: string): void {
+  const queue = actionQueues[mapId];
+  if (!queue?.held) return;
+  delete actionQueues[mapId];
+  saveActionQueues();
+  setSyncHint("Held actions were discarded. The latest campaign is loaded.");
 }
 
 /**
@@ -683,6 +732,11 @@ function actionRejectionHint(err: CloudApiError, action: PlayAction, dropped: nu
 async function sendQueuedActions(mapId: string): Promise<boolean> {
   const queue = actionQueues[mapId];
   if (!queue || queue.items.length === 0) return true;
+  if (queue.held) {
+    setStatus("conflict");
+    setSyncHint(queue.held.reason);
+    return false;
+  }
   setStatus("saving");
   while (queue.items.length > 0) {
     const next = queue.items[0]!;
@@ -704,12 +758,21 @@ async function sendQueuedActions(mapId: string): Promise<boolean> {
         handleMapGone(mapId, currentMaps()[mapId] ?? createDemoCampaign(), false);
         return true;
       }
+      if (err.status === 409 || err.code === "revision_conflict") {
+        await reloadMapFromCloud(mapId);
+        const reason = conflictHoldHint(next.action, queue.items.length);
+        queue.held = { revision: revisions.get(mapId) ?? queue.base, reason };
+        saveActionQueues();
+        setSyncHint(reason);
+        setStatus("conflict");
+        return false;
+      }
       const dropped = queue.items.splice(0);
       saveActionQueues();
       if (err.code === "viewer_readonly") roles.set(mapId, "viewer");
       await reloadMapFromCloud(mapId);
       setSyncHint(actionRejectionHint(err, next.action, dropped.length));
-      setStatus(err.status === 409 ? "conflict" : "saved");
+      setStatus("saved");
       return false;
     }
   }
@@ -1003,13 +1066,14 @@ const ADMIN_ACTIONS = [
   "shufflePlanetSurface", "addStructure", "updateStructure", "deleteStructure", "addCity",
   "updateCity", "deleteCity", "addDistrict", "updateDistrict", "deleteDistrict", "addSymbol",
   "updateSymbol", "deleteSymbol", "assignFactionSymbol", "unassignFactionSymbol",
-  "setFactionPrimarySymbol", "addArmy", "addArmiesToCitiesAndBastions", "updateArmy", "deleteArmy",
-  "addFleet", "updateFleet", "deleteFleet", "addShip", "updateShip", "deleteShip",
-  "spawnArmyOntoEscort", "captureTimelineFrame", "clearTimelineFrames", "addTimelineEvent",
-  "updateTimelineEvent", "deleteTimelineEvent", "addFaction", "updateFaction", "deleteFaction",
-  "addCharacter", "updateCharacter", "deleteCharacter", "addBattle", "updateBattle", "deleteBattle",
-  "addBattleLogEntry", "updateBattleLogEntry", "deleteBattleLogEntry", "startPlayCampaign",
+  "setFactionPrimarySymbol", "addArmy", "addArmiesToCitiesAndBastions", "deleteArmy",
+  "addFleet", "deleteFleet", "addShip", "updateShip", "deleteShip",
+  "spawnArmyOntoEscort", "captureTimelineFrame", "clearTimelineFrames",
+  "addFaction", "updateFaction", "deleteFaction",
+  "addBattle", "updateBattle", "deleteBattle",
+  "deleteBattleLogEntry", "startPlayCampaign",
   "stopPlayCampaign", "syncPlayerRoster", "setPlayerEmailForFaction", "setFactionCoPlayers",
+  "setUnassignedFactionControl",
 ] as const satisfies readonly (keyof CampaignState)[];
 
 const BLOCKED_HINTS: Record<Exclude<ActionMode, "direct">, string> = {
@@ -1035,6 +1099,15 @@ function enqueuePlayAction(mapId: string, action: PlayAction) {
 
 export function pendingPlayActionCount(mapId: string): number {
   return actionQueues[mapId]?.items.length ?? 0;
+}
+
+const UNIT_CUSTOM_KEYS = new Set(["name", "notes", "symbolId"]);
+
+function unitCustomPatch(patch: unknown): Record<string, unknown> | null {
+  if (!patch || typeof patch !== "object") return null;
+  const entries = Object.entries(patch as Record<string, unknown>).filter(([, v]) => v !== undefined);
+  if (entries.length === 0 || entries.some(([k]) => !UNIT_CUSTOM_KEYS.has(k))) return null;
+  return Object.fromEntries(entries);
 }
 
 function playActionFor(type: PlayActionType, args: unknown[], state: CampaignState): unknown {
@@ -1095,6 +1168,130 @@ function installPlayActionRouting() {
     };
   }
 
+  const wrapPlayerAction = (
+    storeName: string,
+    toAction: (args: unknown[], state: CampaignState) => unknown,
+    run: (original: (...args: unknown[]) => unknown, args: unknown[]) => unknown,
+  ) => {
+    const original = state[storeName]!;
+    patch[storeName] = (...args) => {
+      const s = useCampaignStore.getState();
+      const mapId = s.activeMapId;
+      const mode = actionModeFor(mapId);
+      if (mode === "direct" || routingDepth > 0) return original(...args);
+      if (mode === "viewer") return blocked(mode);
+      if (storeName === "addCharacter") {
+        const seed = { ...((args[0] as object) ?? {}) } as { id?: string };
+        seed.id ??= crypto.randomUUID();
+        args[0] = seed;
+      } else if (storeName === "addTimelineEvent") {
+        args[0] = (typeof args[0] === "string" && args[0]) || crypto.randomUUID();
+      } else if (storeName === "addBattleLogEntry") {
+        const seed = { ...((args[1] as object) ?? {}) } as { id?: string };
+        seed.id ??= crypto.randomUUID();
+        args[1] = seed;
+      }
+      const parsed = parsePlayAction(toAction(args, s));
+      if (!parsed.ok) {
+        useCampaignStore.setState({
+          playMoveHint: `This change cannot be sent: ${parsed.error}`,
+        });
+        return undefined;
+      }
+      const before = s.campaign;
+      routingDepth++;
+      let result: unknown;
+      try {
+        result = run(original, args);
+      } finally {
+        routingDepth--;
+      }
+      const after = useCampaignStore.getState();
+      if (after.activeMapId === mapId && after.campaign !== before && accepted(result ?? true)) {
+        enqueuePlayAction(mapId, parsed.action);
+      }
+      return result;
+    };
+  };
+
+  wrapPlayerAction(
+    "updateFleet",
+    (args) => {
+      const patch = unitCustomPatch(args[1]);
+      return patch ? { type: "renameFleet", args: [args[0], patch] } : { type: "renameFleet", args: [] };
+    },
+    (original, args) => {
+      if (!unitCustomPatch(args[1])) {
+        useCampaignStore.setState({ playMoveHint: BLOCKED_HINTS.player });
+        return undefined;
+      }
+      return original(...args);
+    },
+  );
+  wrapPlayerAction(
+    "updateArmy",
+    (args) => {
+      const patch = unitCustomPatch(args[2]);
+      return patch
+        ? { type: "renameArmy", args: [args[0], args[1], patch] }
+        : { type: "renameArmy", args: [] };
+    },
+    (original, args) => {
+      if (!unitCustomPatch(args[2])) {
+        useCampaignStore.setState({ playMoveHint: BLOCKED_HINTS.player });
+        return undefined;
+      }
+      return original(...args);
+    },
+  );
+  wrapPlayerAction(
+    "addCharacter",
+    (args) => ({ type: "addCharacter", args: [args[0] ?? {}] }),
+    (original, args) => original(args[0]),
+  );
+  wrapPlayerAction(
+    "updateCharacter",
+    (args) => ({ type: "updateCharacter", args }),
+    (original, args) => original(...args),
+  );
+  wrapPlayerAction(
+    "deleteCharacter",
+    (args) => ({ type: "deleteCharacter", args }),
+    (original, args) => original(...args),
+  );
+  wrapPlayerAction(
+    "addTimelineEvent",
+    (args) => ({ type: "addTimelineEvent", args: [args[0]] }),
+    (original, args) => original(args[0]),
+  );
+  wrapPlayerAction(
+    "updateTimelineEvent",
+    (args) => ({ type: "updateTimelineEvent", args }),
+    (original, args) => original(...args),
+  );
+  wrapPlayerAction(
+    "deleteTimelineEvent",
+    (args) => ({ type: "deleteTimelineEvent", args }),
+    (original, args) => original(...args),
+  );
+  wrapPlayerAction(
+    "addBattleLogEntry",
+    (args) => ({ type: "addBattleLogEntry", args: [args[0], args[1] ?? {}] }),
+    (original, args) => original(args[0], args[1]),
+  );
+  wrapPlayerAction(
+    "updateBattleLogEntry",
+    (args) => {
+      const patch = args[1] && typeof args[1] === "object" ? args[1] : {};
+      const allowed = ["name", "summary", "favorite", "date", "locationLabel", "planetId", "systemId"];
+      const narrative = Object.fromEntries(
+        Object.entries(patch as Record<string, unknown>).filter(([k, v]) => allowed.includes(k) && v !== undefined),
+      );
+      return { type: "updateBattleLogEntry", args: [args[0], narrative] };
+    },
+    (original, args) => original(...args),
+  );
+
   for (const name of ADMIN_ACTIONS) {
     const original = state[name]!;
     patch[name] = (...args) => {
@@ -1104,20 +1301,48 @@ function installPlayActionRouting() {
     };
   }
 
-  // Opening a planet from an older save generates its surface; let the server do it once.
+  // Opening a planet from an older save generates its surface. Spectators and
+  // players who cannot write right now must not persist that generation.
   for (const name of ["enterPlanet", "enterStrategic"] as const) {
     const original = state[name]!;
     patch[name] = (...args) => {
       const s = useCampaignStore.getState();
       const planetId = args[0] as string;
       const planet = s.campaign.planets.find((p) => p.id === planetId);
+      const unprepared =
+        planet && !planet.surfaceReady && planet.type !== "asteroid_belt";
+      const mode = actionModeFor(s.activeMapId);
+      if (unprepared && mode === "viewer") {
+        useCampaignStore.setState({
+          playMoveHint: "This planet has not been prepared yet. A spectator cannot open it.",
+        });
+        return undefined;
+      }
+      if (unprepared && mode === "player") {
+        const play = normalizeCampaignPlay(s.campaign.play);
+        const holders = play.activeFactionId
+          ? [
+              play.playerEmailsByFactionId?.[play.activeFactionId],
+              ...(play.coPlayersByFactionId?.[play.activeFactionId] ?? []),
+            ].filter(Boolean)
+          : [];
+        const actor = playerIds.get(s.activeMapId);
+        const canWrite =
+          play.active &&
+          !play.roundBreak &&
+          (holders.length === 0
+            ? play.unassignedFactionControl === "anyPlayer"
+            : Boolean(actor && holders.includes(actor)));
+        if (!canWrite) {
+          useCampaignStore.setState({
+            playMoveHint:
+              "This planet has not been prepared yet. Only the player whose turn it is, or the Owner or a Game Master, can open it.",
+          });
+          return undefined;
+        }
+      }
       const result = original(...args);
-      if (
-        actionModeFor(s.activeMapId) === "player" &&
-        planet &&
-        !planet.surfaceReady &&
-        planet.type !== "asteroid_belt"
-      ) {
+      if (unprepared && mode === "player") {
         enqueuePlayAction(s.activeMapId, { type: "preparePlanet", args: [planetId] });
       }
       return result;

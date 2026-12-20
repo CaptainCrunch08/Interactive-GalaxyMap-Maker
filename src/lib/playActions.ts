@@ -81,6 +81,52 @@ const spaceResult = z
 
 const cityBuild = z.tuple([id, id, tile]);
 
+const feat = z
+  .object({
+    id,
+    title: z.string().max(120),
+    detail: z.string().max(2000).optional(),
+  })
+  .strict();
+
+const placement = z.union([
+  z.object({ kind: z.literal("unknown") }).strict(),
+  z.object({ kind: z.literal("system"), systemId: id }).strict(),
+  z.object({ kind: z.literal("planet"), systemId: id, planetId: id }).strict(),
+  z.object({ kind: z.literal("fleet"), fleetId: id }).strict(),
+  z.object({ kind: z.literal("army"), planetId: id, armyId: id }).strict(),
+]);
+
+const characterFields = {
+  name: z.string().max(80).optional(),
+  nickname: z.string().max(80).optional(),
+  title: z.string().max(120).optional(),
+  factionId: id.optional(),
+  affiliation: z.string().max(120).optional(),
+  status: z.enum(["alive", "lost", "deceased"]).optional(),
+  experienceLevel: z.enum(["green", "regular", "veteran", "elite", "heroic", "legendary"]).optional(),
+  placement: placement.optional(),
+  location: z.string().max(200).optional(),
+  background: z.string().max(8000).optional(),
+  feats: z.array(feat).max(64).optional(),
+  notes: z.string().max(4000).optional(),
+};
+
+const characterSeed = z.object({ id, ...characterFields }).strict();
+const characterPatch = z.object(characterFields).strict();
+
+const battleNarrative = z
+  .object({
+    name: z.string().max(120).optional(),
+    summary: z.string().max(4000).optional(),
+    favorite: z.boolean().optional(),
+    date: z.string().max(40).optional(),
+    locationLabel: z.string().max(120).optional(),
+    planetId: id.optional(),
+    systemId: id.optional(),
+  })
+  .strict();
+
 export const PLAY_ACTION_ARGS = {
   moveArmy: z.tuple([id, id, dir]),
   landArmyAtAim: z.tuple([id, id, dir]),
@@ -138,6 +184,48 @@ export const PLAY_ACTION_ARGS = {
   startNextRound: z.tuple([]),
   /** First opening of a planet from an older save: the server generates its surface. */
   preparePlanet: z.tuple([id]),
+  renameFleet: z.tuple([
+    id,
+    z
+      .object({
+        name: z.string().max(80).optional(),
+        notes: z.string().max(4000).optional(),
+        symbolId: id.optional(),
+      })
+      .strict(),
+  ]),
+  renameArmy: z.tuple([
+    id,
+    id,
+    z
+      .object({
+        name: z.string().max(80).optional(),
+        notes: z.string().max(4000).optional(),
+        symbolId: id.optional(),
+      })
+      .strict(),
+  ]),
+  addCharacter: z.tuple([characterSeed]),
+  updateCharacter: z.tuple([id, characterPatch]),
+  deleteCharacter: z.tuple([id]),
+  addTimelineEvent: z.tuple([id]),
+  updateTimelineEvent: z.tuple([
+    id,
+    z
+      .object({
+        title: z.string().max(120).optional(),
+        summary: z.string().max(4000).optional(),
+        timeSec: z.number().finite().optional(),
+        significance: z.enum(["normal", "notable", "important"]).optional(),
+      })
+      .strict(),
+  ]),
+  deleteTimelineEvent: z.tuple([id]),
+  addBattleLogEntry: z.tuple([
+    z.enum(["planetary", "space"]),
+    battleNarrative.extend({ id }).strict(),
+  ]),
+  updateBattleLogEntry: z.tuple([id, battleNarrative]),
 } as const;
 
 export type PlayActionType = keyof typeof PLAY_ACTION_ARGS;
@@ -183,13 +271,23 @@ export const PLAY_ACTION_LABELS: Record<PlayActionType, string> = {
   endTurn: "end of turn",
   startNextRound: "round start",
   preparePlanet: "planet preparation",
+  renameFleet: "fleet rename",
+  renameArmy: "detachment rename",
+  addCharacter: "character",
+  updateCharacter: "character edit",
+  deleteCharacter: "character removal",
+  addTimelineEvent: "chronicle event",
+  updateTimelineEvent: "chronicle event edit",
+  deleteTimelineEvent: "chronicle event removal",
+  addBattleLogEntry: "chronicle entry",
+  updateBattleLogEntry: "chronicle entry edit",
 };
 
 /** Only those who run the campaign (Owner / Game Master) may send these. */
 export const CAMPAIGN_RUNNER_ACTIONS: ReadonlySet<PlayActionType> = new Set(["startNextRound"]);
 
-/** Not gameplay: allowed for any player at any time. */
-export const ANYTIME_ACTIONS: ReadonlySet<PlayActionType> = new Set(["preparePlanet"]);
+/** Reserved; planet preparation now follows the same write gate as other actions. */
+export const ANYTIME_ACTIONS: ReadonlySet<PlayActionType> = new Set();
 
 export function isPlayActionType(value: unknown): value is PlayActionType {
   return typeof value === "string" && Object.hasOwn(PLAY_ACTION_ARGS, value);

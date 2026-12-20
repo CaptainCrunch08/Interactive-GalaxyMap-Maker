@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { BattleResolveModal } from "./BattleResolveModal";
 import { SpaceBattleResolveModal } from "./SpaceBattleResolveModal";
 import { EscortCrashNotices } from "./EscortCrashNotices";
@@ -12,6 +13,12 @@ import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { formatPlayerLabel } from "../lib/guestIdentity";
 import { isUsersPlayTurn } from "../lib/play";
+import {
+  discardHeldPlayActions,
+  heldPlayActions,
+  pendingPlayActionCount,
+  retryHeldPlayActions,
+} from "../lib/cloudSync";
 import { GalaxyView } from "../views/GalaxyView";
 import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
@@ -32,6 +39,9 @@ export function AppShell() {
   );
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
   const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);
+  const activeMapId = useCampaignStore((s) => s.activeMapId);
+  const held = heldPlayActions(activeMapId);
+  const pending = pendingPlayActionCount(activeMapId);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
   const campaign = useCampaignStore((s) => s.campaign);
   const play = campaign.play;
@@ -50,6 +60,18 @@ export function AppShell() {
     !isUsersPlayTurn(campaign, cloudUserEmail);
   // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
+
+  useEffect(() => {
+    const onQuota = (event: Event) => {
+      const message =
+        event instanceof CustomEvent && typeof event.detail === "string"
+          ? event.detail
+          : "This browser's storage is full. Unsaved work is kept in memory; download the galaxy to keep a copy.";
+      useCampaignStore.setState({ cloudSyncHint: message });
+    };
+    window.addEventListener("gmm-storage-quota", onQuota);
+    return () => window.removeEventListener("gmm-storage-quota", onQuota);
+  }, []);
 
   return (
     <div
@@ -118,6 +140,29 @@ export function AppShell() {
           ) : null}
           {cloudSyncHint && (
             <span className="text-cyan truncate">{cloudSyncHint}</span>
+          )}
+          {held && (
+            <span className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => void retryHeldPlayActions(activeMapId)}
+              >
+                Retry {held.count} held action{held.count === 1 ? "" : "s"}
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => discardHeldPlayActions(activeMapId)}
+              >
+                Discard
+              </button>
+            </span>
+          )}
+          {!held && pending > 0 && (
+            <span className="text-muted whitespace-nowrap">
+              {pending} action{pending === 1 ? "" : "s"} pending
+            </span>
           )}
           {playMoveHint && (
             <span className="text-brass md:hidden truncate">{playMoveHint}</span>

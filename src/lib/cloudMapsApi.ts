@@ -329,6 +329,26 @@ export async function postPlayAction(
   });
 }
 
+export type MapRevisionInfo = { revision: number; createdAt: string; current: boolean };
+
+export async function listMapRevisions(mapId: string): Promise<MapRevisionInfo[]> {
+  const data = await api<{ revisions: MapRevisionInfo[] }>(
+    `/api/maps/${encodeURIComponent(mapId)}/revisions`,
+  );
+  return data.revisions;
+}
+
+export async function restoreMapRevision(
+  mapId: string,
+  revision: number,
+  expectedRevision: number,
+): Promise<{ revision: number; restoredFrom: number }> {
+  return api(`/api/maps/${encodeURIComponent(mapId)}/revisions/${revision}`, {
+    method: "POST",
+    body: JSON.stringify({ confirm: true, expectedRevision }),
+  });
+}
+
 export async function deleteCloudMap(id: string): Promise<void> {
   await api(`/api/maps/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

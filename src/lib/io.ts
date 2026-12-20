@@ -39,7 +39,7 @@ const battleCasualtyBreakdownSchema = z
   .record(modelCategoryIdSchema, battleCategoryCasualtySchema)
   .optional();
 
-const factionSchema = z.object({
+const factionSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   color: z.string(),
@@ -59,18 +59,18 @@ const factionSchema = z.object({
     .optional(),
 });
 
-const hyperlaneSchema = z.object({
+const hyperlaneSchema = z.looseObject({
   id: z.string(),
   a: z.string(),
   b: z.string(),
 });
 
-const hyperlaneEditsSchema = z.object({
+const hyperlaneEditsSchema = z.looseObject({
   added: z.array(hyperlaneSchema).default([]),
   removed: z.array(z.string()).default([]),
 });
 
-const armySymbolSchema = z.object({
+const armySymbolSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   imageDataUrl: z.string(),
@@ -92,7 +92,13 @@ const characterPlacementSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const characterSchema = z.object({
+const characterFeatSchema = z.looseObject({
+  id: z.string(),
+  title: z.string(),
+  detail: z.string().optional(),
+});
+
+const characterSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   nickname: z.string().optional(),
@@ -106,10 +112,11 @@ const characterSchema = z.object({
   placement: characterPlacementSchema.optional(),
   location: z.string().default(""),
   background: z.string().optional(),
+  feats: z.array(characterFeatSchema).optional(),
   notes: z.string().optional(),
 });
 
-const starSystemSchema = z.object({
+const starSystemSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   x: z.number(),
@@ -134,13 +141,13 @@ const starSystemSchema = z.object({
   controllingFactionId: z.string().optional(),
 });
 
-const sphereDirSchema = z.object({
+const sphereDirSchema = z.looseObject({
   x: z.number(),
   y: z.number(),
   z: z.number(),
 });
 
-const districtSchema = z.object({
+const districtSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   kind: z
@@ -167,7 +174,7 @@ const districtSchema = z.object({
   notes: z.string().default(""),
 });
 
-const citySchema = z.object({
+const citySchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   tileIndex: z.number().int().nonnegative(),
@@ -177,7 +184,7 @@ const citySchema = z.object({
   notes: z.string().default(""),
 });
 
-const structureSchema = z.object({
+const structureSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   kind: z
@@ -201,7 +208,7 @@ const structureSchema = z.object({
   notes: z.string().default(""),
 });
 
-const armySchema = z.object({
+const armySchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   factionId: z.string(),
@@ -211,13 +218,13 @@ const armySchema = z.object({
   strengthPercent: z.number().min(0).max(100).optional().default(100),
 });
 
-const battleSideParticipantSchema = z.object({
+const battleSideParticipantSchema = z.looseObject({
   factionId: z.string(),
   casualtyBreakdown: battleCasualtyBreakdownSchema,
   casualties: z.number().optional(),
 });
 
-const battleEntrySchema = z.object({
+const battleEntrySchema = z.looseObject({
   id: z.string(),
   date: z.string(),
   summary: z.string(),
@@ -274,7 +281,7 @@ const campaignBattleLogEntrySchema = battleEntrySchema.extend({
   defenderFleetId: z.string().optional(),
 });
 
-const famousBattleSiteSchema = z.object({
+const famousBattleSiteSchema = z.looseObject({
   id: z.string(),
   battleId: z.string(),
   tileIndex: z.number().int().nonnegative(),
@@ -311,7 +318,7 @@ const shipRoleSchema = z.preprocess((v) => {
 }, z.enum(["flagship", "line", "escort", "transport"]));
 
 const shipSchema = z
-  .object({
+  .looseObject({
     id: z.string(),
     name: z.string(),
     role: shipRoleSchema.optional(),
@@ -323,6 +330,7 @@ const shipSchema = z
     embarkedArmies: z.array(armySchema).optional(),
   })
   .transform((s) => ({
+    ...s,
     id: s.id,
     name: s.name,
     role: s.role ?? s.chassis ?? ("line" as const),
@@ -344,7 +352,7 @@ const fleetLocationSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const fleetSchema = z.object({
+const fleetSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   factionId: z.string(),
@@ -355,7 +363,7 @@ const fleetSchema = z.object({
   status: z.enum(["alive", "lost", "dead"]).optional(),
 });
 
-const timelineEventSchema = z.object({
+const timelineEventSchema = z.looseObject({
   id: z.string(),
   title: z.string(),
   timeSec: z.number().nonnegative(),
@@ -365,14 +373,14 @@ const timelineEventSchema = z.object({
     .default("normal"),
 });
 
-const galaxyHistoryFleetSchema = z.object({
+const galaxyHistoryFleetSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   factionId: z.string(),
   location: fleetLocationSchema,
 });
 
-const galaxyHistoryFrameSchema = z.object({
+const galaxyHistoryFrameSchema = z.looseObject({
   id: z.string(),
   timeSec: z.number().nonnegative(),
   label: z.string().optional(),
@@ -382,15 +390,19 @@ const galaxyHistoryFrameSchema = z.object({
 });
 
 const campaignTimelineSchema = z
-  .object({
+  .looseObject({
     frames: z.array(galaxyHistoryFrameSchema).default([]),
     events: z.array(timelineEventSchema).default([]),
     /** Legacy field from video-based chronicle; ignored on import. */
     videoUrl: z.string().optional(),
   })
-  .transform(({ frames, events }) => ({ frames, events }));
+  .transform(({ frames, events, videoUrl: _videoUrl, ...rest }) => ({
+    ...rest,
+    frames,
+    events,
+  }));
 
-const planetSchema = z.object({
+const planetSchema = z.looseObject({
   id: z.string(),
   systemId: z.string(),
   name: z.string(),
@@ -474,17 +486,39 @@ const campaignPlaySchema = z.object({
     .optional()
     .default({}),
   playerEmailsByFactionId: z
-    .record(z.string(), z.string())
+    .record(z.string(), z.unknown())
     .optional()
-    .default({}),
+    .default({})
+    .transform((seats) => {
+      const out: Record<string, string> = {};
+      for (const [id, player] of Object.entries(seats)) {
+        if (typeof player === "string" && player.trim()) out[id] = player;
+      }
+      return out;
+    }),
   playerOrder: z.array(z.string()).optional().default([]),
   playerDisplayNamesById: z
     .record(z.string(), z.string())
     .optional()
     .default({}),
+  coPlayersByFactionId: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .transform((seats) => {
+      if (!seats) return undefined;
+      const out: Record<string, string[]> = {};
+      for (const [id, list] of Object.entries(seats)) {
+        if (!Array.isArray(list)) continue;
+        const ids = list.filter((p): p is string => typeof p === "string" && Boolean(p.trim()));
+        if (ids.length > 0) out[id] = ids;
+      }
+      return out;
+    }),
+  roundBreak: z.boolean().optional(),
+  unassignedFactionControl: z.enum(["runners", "anyPlayer"]).optional(),
 });
 
-const campaignSchema = z.object({
+const campaignSchema = z.looseObject({
   version: z.literal(1),
   name: z.string(),
   factions: z.array(factionSchema),
@@ -519,6 +553,7 @@ export function parseCampaignJson(json: string): Campaign {
   const data = JSON.parse(json) as unknown;
   const campaign = campaignSchema.parse(data) as Campaign;
   return {
+    ...(typeof data === "object" && data ? (data as Campaign) : {}),
     ...campaign,
     symbols: campaign.symbols ?? [],
     fleets: (campaign.fleets ?? []).map((f) => ({

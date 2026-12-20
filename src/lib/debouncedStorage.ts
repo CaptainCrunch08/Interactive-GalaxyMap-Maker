@@ -23,6 +23,13 @@ export function createDebouncedPersistStorage<S>(
       localStorage.setItem(name, JSON.stringify(value));
     } catch (err) {
       console.warn("[galaxy] localStorage setItem failed", err);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("gmm-storage-quota", {
+            detail: "This browser's storage is full. Unsaved work is kept in memory; download the galaxy to keep a copy.",
+          }),
+        );
+      }
     }
   };
 

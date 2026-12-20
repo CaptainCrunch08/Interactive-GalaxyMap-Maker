@@ -389,6 +389,43 @@ export async function maintainRevisions(
   await sweepGarbage(env, now);
 }
 
+/** List stored revisions for owner recovery. Newest first. */
+export async function listMapRevisions(
+  env: Env,
+  mapId: string,
+): Promise<{ revision: number; createdAt: string; current: boolean }[]> {
+  const active = await env.DB.prepare(`SELECT revision FROM maps WHERE id = ?`)
+    .bind(mapId)
+    .first<{ revision: number }>();
+  const rows = await env.DB.prepare(
+    `SELECT revision, created_at FROM map_revisions WHERE map_id = ? ORDER BY revision DESC`,
+  )
+    .bind(mapId)
+    .all<{ revision: number; created_at: string }>();
+  return (rows.results ?? []).map((r) => ({
+    revision: r.revision,
+    createdAt: r.created_at,
+    current: r.revision === (active?.revision ?? 0),
+  }));
+}
+
+/** Load one stored revision body. Does not change the active revision. */
+export async function readStoredRevision(
+  env: Env,
+  mapId: string,
+  revision: number,
+): Promise<{ body: string; createdAt: string } | null> {
+  const row = await env.DB.prepare(
+    `SELECT r2_key, created_at FROM map_revisions WHERE map_id = ? AND revision = ?`,
+  )
+    .bind(mapId, revision)
+    .first<{ r2_key: string; created_at: string }>();
+  if (!row) return null;
+  const obj = await env.MAPS.get(row.r2_key);
+  if (!obj) return null;
+  return { body: await obj.text(), createdAt: row.created_at };
+}
+
 /** Action ids are remembered long enough to absorb any client retry. */
 export const ACTION_RETENTION_MS = 7 * 86_400_000;
 

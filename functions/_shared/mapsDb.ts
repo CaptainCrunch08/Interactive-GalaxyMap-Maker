@@ -499,8 +499,9 @@ export function assertCanWriteCampaign(access: AccessibleMap, current: unknown):
   }
   const activeFactionId = typeof play.activeFactionId === "string" ? play.activeFactionId : "";
   const holders = activeFactionId ? seatHolders(play, activeFactionId) : [];
-  // An unassigned active faction may be played by any player.
-  if (holders.length === 0 || holders.includes(access.playerId)) return;
+  if (holders.includes(access.playerId)) return;
+  // Unseated factions default to Owner / Game Master only.
+  if (holders.length === 0 && play.unassignedFactionControl === "anyPlayer") return;
   throw new ApiError("Waiting for another player to finish their turn", 403, {
     code: "not_your_turn",
     activeFactionId,
