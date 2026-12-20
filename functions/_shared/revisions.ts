@@ -263,7 +263,7 @@ export async function deleteMapWithRevisions(
       `INSERT OR IGNORE INTO r2_gc (r2_key, not_before)
        SELECT r2_key, ?3 FROM maps WHERE id = ?1 AND owner_user_id = ?2`,
     ).bind(mapId, ownerId, at),
-    ...["map_share_links", "map_members", "map_access", "map_revisions"].map((table) =>
+    ...["map_share_links", "map_members", "map_access", "map_blocks", "map_revisions"].map((table) =>
       env.DB.prepare(`DELETE FROM ${table} WHERE map_id = ?1 AND ${owned}`).bind(
         mapId,
         ownerId,

@@ -10,8 +10,11 @@ import {
 import {
   deleteMapAccess,
   getAccessibleMap,
+  listMapBlocks,
   listMapMembers,
+  removeAndBlockMember,
   setMemberDisplayName,
+  unblockMember,
   type AccessibleMap,
 } from "../../../_shared/mapsDb";
 
@@ -20,6 +23,7 @@ async function membersResponse(env: Env, mapId: string, access: AccessibleMap) {
     ownerId: access.row.owner_user_id,
     members: await listMapMembers(env, mapId),
     role: access.role,
+    ...(access.role === "owner" ? { blocked: await listMapBlocks(env, mapId) } : {}),
   });
 }
 
@@ -65,6 +69,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   }
 };
 
+/**
+ * `?user=<id>`: the owner removes a player (who then cannot rejoin through
+ * invite links), or a player leaves. `?unblock=<id>`: the owner lets a
+ * removed player join again.
+ */
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
@@ -75,20 +84,33 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
 
-    const target = new URL(context.request.url).searchParams.get("user")?.trim() ?? "";
-    if (!target) return json({ error: "user query param required" }, 400);
+    const params = new URL(context.request.url).searchParams;
+    const unblock = params.get("unblock")?.trim() ?? "";
+    if (unblock) {
+      if (access.role !== "owner") {
+        throw new ApiError("Only the owner can allow players back", 403, {
+          code: "owner_required",
+        });
+      }
+      await unblockMember(context.env, mapId, unblock);
+      return noContent();
+    }
 
-    // Owner can remove anyone; members can leave themselves.
-    if (access.role !== "owner" && target !== user.id) {
+    const target = params.get("user")?.trim() ?? "";
+    if (!target) return json({ error: "user query param required" }, 400);
+    if (target === access.row.owner_user_id) {
+      return json({ error: "Cannot remove the owner" }, 400);
+    }
+    if (target === user.id) {
+      await deleteMapAccess(context.env, mapId, target);
+      return noContent();
+    }
+    if (access.role !== "owner") {
       throw new ApiError("Only the owner can remove other players", 403, {
         code: "owner_required",
       });
     }
-    if (target === access.row.owner_user_id) {
-      return json({ error: "Cannot remove the owner" }, 400);
-    }
-
-    await deleteMapAccess(context.env, mapId, target);
+    await removeAndBlockMember(context.env, mapId, target, new Date().toISOString());
     return noContent();
   } catch (err) {
     return handleError(err);

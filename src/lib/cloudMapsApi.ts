@@ -23,10 +23,18 @@ export type CloudMapMember = {
   displayName?: string | null;
 };
 
+export type CloudMapBlock = {
+  userId: string;
+  displayName: string | null;
+  createdAt: string;
+};
+
 export type CloudMapMembersResponse = {
   ownerId: string;
   members: CloudMapMember[];
   role: MapRole;
+  /** Removed players (owner only). */
+  blocked?: CloudMapBlock[];
 };
 
 export type CloudAccount = {
@@ -285,6 +293,14 @@ export async function removeMapMember(
 ): Promise<void> {
   await api(
     `/api/maps/${encodeURIComponent(mapId)}/members?user=${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** Let a removed player join again through an invite link. */
+export async function unblockMapMember(mapId: string, userId: string): Promise<void> {
+  await api(
+    `/api/maps/${encodeURIComponent(mapId)}/members?unblock=${encodeURIComponent(userId)}`,
     { method: "DELETE" },
   );
 }

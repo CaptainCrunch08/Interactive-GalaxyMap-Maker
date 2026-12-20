@@ -5,7 +5,9 @@ import {
   getShareLink,
   listMapMembers,
   removeMapMember,
+  unblockMapMember,
   updateMyDisplayName,
+  type CloudMapBlock,
   type CloudMapMember,
   type CloudShareLink,
   type MapRole,
@@ -50,6 +52,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const [ownerId, setOwnerId] = useState("");
   const [members, setMembers] = useState<CloudMapMember[]>([]);
+  const [blocked, setBlocked] = useState<CloudMapBlock[]>([]);
   const [shareLink, setShareLink] = useState<CloudShareLink | null>(null);
   const [linkRole, setLinkRole] = useState<"editor" | "viewer">("editor");
   const [busy, setBusy] = useState(false);
@@ -77,6 +80,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
       const nextMembers = Array.isArray(data.members) ? data.members : [];
       setOwnerId(typeof data.ownerId === "string" ? data.ownerId : "");
       setMembers(nextMembers);
+      setBlocked(Array.isArray(data.blocked) ? data.blocked : []);
       if (role === "owner") {
         try {
           const linkData = await getShareLink(mapId);
@@ -256,7 +260,14 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     }
   };
 
-  const onRemove = async (userId: string) => {
+  const onRemove = async (userId: string, label: string) => {
+    const leaving = userId === cloudUserEmail;
+    const confirmed = window.confirm(
+      leaving
+        ? "Leave this galaxy? You can rejoin with an invite link."
+        : `Remove ${label}? They won't be able to rejoin with an invite link until you allow them back.`,
+    );
+    if (!confirmed) return;
     setBusy(true);
     setError(null);
     try {
@@ -269,6 +280,19 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Remove failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onUnblock = async (userId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await unblockMapMember(mapId, userId);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not allow player back");
     } finally {
       setBusy(false);
     }
@@ -375,7 +399,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                         type="button"
                         className="text-crimson text-[10px] px-1"
                         disabled={busy}
-                        onClick={() => void onRemove(p.id)}
+                        onClick={() => void onRemove(p.id, p.label)}
                         title={
                           cloudUserEmail === p.id ? "Leave map" : "Remove player"
                         }
@@ -389,6 +413,33 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
           })}
         </ul>
       </div>
+
+      {role === "owner" && blocked.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[9px] font-display uppercase tracking-wider text-muted">
+            Removed players ({blocked.length})
+          </p>
+          <ul className="space-y-1 text-[11px]">
+            {blocked.map((b) => {
+              const label = labelFor(b.userId, b.displayName);
+              return (
+                <li key={b.userId} className="flex items-center justify-between gap-2 text-fog">
+                  <span className="truncate">{label}</span>
+                  <button
+                    type="button"
+                    className="hud-btn shrink-0 text-[10px]"
+                    disabled={busy}
+                    title="Let this player join again with an invite link"
+                    onClick={() => void onUnblock(b.userId)}
+                  >
+                    Allow back
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {role === "owner" && (
         <div className="space-y-1.5">

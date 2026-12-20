@@ -2,7 +2,7 @@ import type { Env } from "../../types";
 import { requireUser } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
 import { rateLimit } from "../../_shared/limits";
-import { getShareLinkByToken, upsertMapAccess } from "../../_shared/mapsDb";
+import { getShareLinkByToken, isBlockedFromMap, upsertMapAccess } from "../../_shared/mapsDb";
 
 type Body = {
   token?: string;
@@ -40,6 +40,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // Owner already has access — joining is a no-op membership-wise.
     if (link.ownerId === user.id) {
       return json({ mapId: link.mapId, role: "owner" as const, identity: user.id, displayName });
+    }
+
+    if (await isBlockedFromMap(context.env, link.mapId, user.id)) {
+      return json(
+        {
+          error: "The owner removed you from this galaxy. Ask them to allow you back.",
+          code: "removed_by_owner",
+        },
+        403,
+      );
     }
 
     await upsertMapAccess(context.env, {

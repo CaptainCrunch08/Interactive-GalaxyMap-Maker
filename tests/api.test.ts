@@ -344,6 +344,79 @@ describe("map access", () => {
     expect(r2.objects.size).toBeGreaterThan(0);
   });
 
+  it("a removed player cannot rejoin with the invite link until the owner allows it", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const friend = await signedIn(db, env, "friend");
+    const quitter = await signedIn(db, env, "quitter");
+    await createMap(env, owner, "m1");
+    const params = { id: "m1" };
+    const linkRes = await call(env, shareLink.onRequestPost, "/api/maps/m1/share-link", {
+      method: "POST",
+      cookie: owner,
+      params,
+      body: {},
+    });
+    const { link } = (await linkRes.json()) as { link: { token: string } };
+    const joinAs = (cookie: string) =>
+      call(env, join.onRequestPost, "/api/share/join", {
+        method: "POST",
+        cookie,
+        body: { token: link.token, displayName: "Friend" },
+      });
+    expect((await joinAs(friend)).status).toBe(200);
+    expect((await joinAs(quitter)).status).toBe(200);
+
+    // Owner removes friend: access ends and the old link no longer works for them.
+    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=friend", {
+      method: "DELETE",
+      cookie: owner,
+      params,
+    });
+    const rejoin = await joinAs(friend);
+    expect(rejoin.status).toBe(403);
+    expect(await rejoin.json()).toMatchObject({ code: "removed_by_owner" });
+    expect(db.rows(`SELECT * FROM map_access WHERE user_id = 'friend'`)).toHaveLength(0);
+
+    // Only the owner sees the removed list.
+    const ownerView = await call(env, members.onRequestGet, "/api/maps/m1/members", { cookie: owner, params });
+    expect(await ownerView.json()).toMatchObject({ blocked: [{ userId: "friend", displayName: "Friend" }] });
+    const memberView = await call(env, members.onRequestGet, "/api/maps/m1/members", { cookie: quitter, params });
+    expect(await memberView.json()).not.toHaveProperty("blocked");
+
+    // A member cannot unblock; leaving voluntarily does not block.
+    const notOwner = await call(env, members.onRequestDelete, "/api/maps/m1/members?unblock=friend", {
+      method: "DELETE",
+      cookie: quitter,
+      params,
+    });
+    expect(notOwner.status).toBe(403);
+    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=quitter", {
+      method: "DELETE",
+      cookie: quitter,
+      params,
+    });
+    expect((await joinAs(quitter)).status).toBe(200);
+
+    // Owner allows friend back.
+    await call(env, members.onRequestDelete, "/api/maps/m1/members?unblock=friend", {
+      method: "DELETE",
+      cookie: owner,
+      params,
+    });
+    expect((await joinAs(friend)).status).toBe(200);
+
+    // Deleting a map with removal records still works.
+    await call(env, members.onRequestDelete, "/api/maps/m1/members?user=friend", {
+      method: "DELETE",
+      cookie: owner,
+      params,
+    });
+    const del = await call(env, mapById.onRequestDelete, "/api/maps/m1", { method: "DELETE", cookie: owner, params });
+    expect(del.status).toBe(204);
+    expect(db.rows(`SELECT * FROM map_blocks`)).toHaveLength(0);
+  });
+
   it("viewers can read but not save", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");

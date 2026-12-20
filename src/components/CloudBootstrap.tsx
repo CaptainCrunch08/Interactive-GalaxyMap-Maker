@@ -16,6 +16,7 @@ import {
   flushCloudSavesNow,
   focusCloudMap,
   hydrateMapsFromCloud,
+  removeSyncRecords,
   setCloudUserId,
   uploadLocalCampaigns,
 } from "../lib/cloudSync";
@@ -26,6 +27,7 @@ import {
   removeAccountCache,
 } from "../lib/accountWorkspace";
 import { getGuestDisplayName, setGuestDisplayName } from "../lib/guestIdentity";
+import { AccountContext } from "../lib/accountContext";
 import { useCampaignStore } from "../store/useCampaignStore";
 import {
   AccountDialog,
@@ -101,19 +103,30 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
+  const [cloudLoaded, setCloudLoaded] = useState(false);
 
   /** Switch this page to the account's workspace and load its cloud galaxies. */
   const enterAccount = useCallback(async (account: CloudAccount, preferMapId?: string) => {
     setApiAccount(account.id);
     setCloudUserId(account.id);
-    await enterAccountWorkspace(account.id);
+    const freshWorkspace = await enterAccountWorkspace(account.id);
     try {
-      const { empty } = await hydrateMapsFromCloud({ preferMapId });
+      const { empty, conflicts } = await hydrateMapsFromCloud({ preferMapId, freshWorkspace });
+      setCloudLoaded(true);
+      if (conflicts.length > 0) {
+        setNotice(
+          `Changes to ${conflicts.map((n) => `"${n}"`).join(", ")} were made here while another device saved newer versions. Your changes were kept as "(unsynced copy)" galaxies.`,
+        );
+      }
       if (empty && readLocalWorkspaceCampaigns().length > 0) setOverlay("upload");
     } catch (err) {
       if (err instanceof CloudApiError && err.code === "signed_out") throw err;
       console.warn("[cloud] showing cached galaxies", err);
-      setNotice("Couldn't load your cloud galaxies. Showing the copy cached in this browser.");
+      // Without the cloud's revisions, saving could duplicate or overwrite galaxies.
+      setCloudLoaded(false);
+      setNotice(
+        "Couldn't load your cloud galaxies. Showing the copy cached in this browser; changes stay here until you reload while online.",
+      );
     }
   }, []);
 
@@ -182,7 +195,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   }, []);
 
   const account = phase.kind === "ready" ? phase.account : null;
-  const syncReady = account != null && authLost == null;
+  const syncReady = account != null && authLost == null && cloudLoaded;
   useEffect(() => {
     if (!syncReady) return;
     return enableCloudSync();
@@ -224,7 +237,10 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
     }
     disableGoogleAutoSelect();
     abortCloudRequests();
-    if (removeCache) removeAccountCache(account.id);
+    if (removeCache) {
+      removeAccountCache(account.id);
+      removeSyncRecords(account.id);
+    }
     reloadPage();
   };
 
@@ -355,8 +371,20 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
 
   const localCampaigns = overlay === "upload" || overlay === "account" ? readLocalWorkspaceCampaigns() : [];
 
+  const accountControls = {
+    account,
+    openSignIn: () => {
+      setDialogError(null);
+      setOverlay("signin");
+    },
+    openAccount: () => {
+      setDialogError(null);
+      setOverlay(account ? "account" : "signin");
+    },
+  };
+
   return (
-    <>
+    <AccountContext.Provider value={accountControls}>
       {children}
       {(notice || authLost) && (
         <div
@@ -392,18 +420,6 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           )}
         </div>
       )}
-      <button
-        type="button"
-        className="fixed bottom-2 right-3 z-[60] text-[9px] font-display uppercase tracking-wider text-muted/80 hover:text-cyan focus-visible:text-cyan"
-        onClick={() => {
-          setDialogError(null);
-          setOverlay(account ? "account" : "signin");
-        }}
-      >
-        {account
-          ? `${account.displayName ?? account.email} · cloud`
-          : "Local only · Sign in"}
-      </button>
       {overlay === "signin" && (
         <SignInDialog
           onSignedIn={onSignedIn}
@@ -429,6 +445,6 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           onClose={() => setOverlay(null)}
         />
       )}
-    </>
+    </AccountContext.Provider>
   );
 }

@@ -144,6 +144,56 @@ export async function deleteMapAccess(
   return (result.meta.changes ?? 0) > 0;
 }
 
+export type MapBlock = { userId: string; displayName: string | null; createdAt: string };
+
+/** Owner removal: revoke access and stop the player rejoining via invite links. */
+export async function removeAndBlockMember(
+  env: Env,
+  mapId: string,
+  userId: string,
+  createdAt: string,
+): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO map_blocks (map_id, user_id, display_name, created_at)
+       SELECT ?1, id,
+              (SELECT display_name FROM map_access WHERE map_id = ?1 AND user_id = ?2), ?3
+       FROM users WHERE id = ?2
+       ON CONFLICT(map_id, user_id) DO NOTHING`,
+    ).bind(mapId, userId, createdAt),
+    env.DB.prepare(`DELETE FROM map_access WHERE map_id = ? AND user_id = ?`).bind(mapId, userId),
+  ]);
+}
+
+export async function listMapBlocks(env: Env, mapId: string): Promise<MapBlock[]> {
+  const res = await env.DB.prepare(
+    `SELECT user_id, display_name, created_at FROM map_blocks
+     WHERE map_id = ? ORDER BY created_at ASC`,
+  )
+    .bind(mapId)
+    .all<{ user_id: string; display_name: string | null; created_at: string }>();
+  return (res.results ?? []).map((r) => ({
+    userId: r.user_id,
+    displayName: r.display_name,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function isBlockedFromMap(env: Env, mapId: string, userId: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS blocked FROM map_blocks WHERE map_id = ? AND user_id = ?`,
+  )
+    .bind(mapId, userId)
+    .first();
+  return row != null;
+}
+
+export async function unblockMember(env: Env, mapId: string, userId: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM map_blocks WHERE map_id = ? AND user_id = ?`)
+    .bind(mapId, userId)
+    .run();
+}
+
 function newShareToken(): string {
   const bytes = new Uint8Array(18);
   crypto.getRandomValues(bytes);

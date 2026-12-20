@@ -22,8 +22,11 @@ function flushPendingWrites(): void {
   storage?.flush?.();
 }
 
-/** Point the store at this account's cache, loading it (or a blank workspace). */
-export async function enterAccountWorkspace(userId: string): Promise<void> {
+/**
+ * Point the store at this account's cache, loading it (or a starter workspace).
+ * Returns true when the workspace was newly created.
+ */
+export async function enterAccountWorkspace(userId: string): Promise<boolean> {
   const persist = useCampaignStore.persist;
   flushPendingWrites();
   const key = accountStorageKey(userId);
@@ -31,7 +34,7 @@ export async function enterAccountWorkspace(userId: string): Promise<void> {
   persist.setOptions({ name: key });
   if (hasCache) {
     await persist.rehydrate();
-    return;
+    return false;
   }
   // Same starting point as a first visit (see createInitialMaps in the store).
   const id = crypto.randomUUID();
@@ -44,6 +47,7 @@ export async function enterAccountWorkspace(userId: string): Promise<void> {
     isDirty: false,
     mapRoles: {},
   });
+  return true;
 }
 
 const DETACHED_STORAGE = {

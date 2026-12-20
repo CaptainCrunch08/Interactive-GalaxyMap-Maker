@@ -11,6 +11,7 @@ import {
 } from "../types/campaign";
 import { ShareMapPanel } from "./ShareMapPanel";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
+import { useAccountControls } from "../lib/accountContext";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -34,6 +35,7 @@ export function GalaxyMapsSidebar() {
   const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
   const territoryMode = campaignTerritoryMode(campaign);
   const mapRoles = useCampaignStore((s) => s.mapRoles);
+  const accountControls = useAccountControls();
   const [newGalaxyOpen, setNewGalaxyOpen] = useState(false);
   const [leaveAction, setLeaveAction] = useState<LeaveAction | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
@@ -104,6 +106,46 @@ export function GalaxyMapsSidebar() {
             ×
           </button>
         </div>
+
+        {accountControls && (
+          <div className="px-3 py-2 border-b border-panel-border flex items-center justify-between gap-2">
+            {accountControls.account ? (
+              <>
+                <p className="min-w-0 text-[10px] text-muted">
+                  <span className="block font-display uppercase tracking-wider text-cyan">
+                    Cloud
+                  </span>
+                  <span className="block truncate text-star">
+                    {accountControls.account.displayName ?? accountControls.account.email}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  className="hud-btn shrink-0 text-[10px]"
+                  onClick={accountControls.openAccount}
+                >
+                  Account
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="min-w-0 text-[10px] text-muted">
+                  <span className="block font-display uppercase tracking-wider">
+                    Local only
+                  </span>
+                  <span className="block">Saved in this browser</span>
+                </p>
+                <button
+                  type="button"
+                  className="hud-btn shrink-0 text-[10px]"
+                  onClick={accountControls.openSignIn}
+                >
+                  Sign in
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="px-3 pt-3 pb-1 flex items-center justify-between gap-2">
           <p className="text-[10px] font-display uppercase tracking-wider text-muted">

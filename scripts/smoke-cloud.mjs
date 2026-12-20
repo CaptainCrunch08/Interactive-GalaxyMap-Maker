@@ -165,13 +165,20 @@ async function main() {
   const removed = await api(`/api/maps/${mapId}/members?user=${users.b}`, { method: "DELETE", as: "a" });
   const afterRemoval = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { v: 4 }, expectedRevision: 3 } });
   check("removed member loses access", removed.status < 300 && afterRemoval.status === 404, `${removed.status}/${afterRemoval.status}`);
+  const rejoin = await api("/api/share/join", { method: "POST", as: "b", body: { token, mapId } });
+  check("removed member cannot rejoin with the link", rejoin.status === 403 && rejoin.data?.code === "removed_by_owner", rejoin.status);
+  const unblock = await api(`/api/maps/${mapId}/members?unblock=${users.b}`, { method: "DELETE", as: "a" });
+  const rejoinAllowed = await api("/api/share/join", { method: "POST", as: "b", body: { token, mapId } });
+  check("owner can allow a removed member back", unblock.status < 300 && rejoinAllowed.status === 200, `${unblock.status}/${rejoinAllowed.status}`);
+  await api(`/api/maps/${mapId}/members?user=${users.b}`, { method: "DELETE", as: "a" });
 
   const allKeys = d1(`SELECT r2_key FROM map_revisions WHERE map_id = '${mapId}'`).map((r) => r.r2_key);
   const del = await api(`/api/maps/${mapId}`, { method: "DELETE", as: "a" });
   const rows = d1(`SELECT (SELECT COUNT(*) FROM maps WHERE id = '${mapId}') AS maps,
-                          (SELECT COUNT(*) FROM map_revisions WHERE map_id = '${mapId}') AS revs`);
+                          (SELECT COUNT(*) FROM map_revisions WHERE map_id = '${mapId}') AS revs,
+                          (SELECT COUNT(*) FROM map_blocks WHERE map_id = '${mapId}') AS blocks`);
   const queued = d1(`SELECT r2_key FROM r2_gc WHERE r2_key LIKE 'revisions/${mapId}/%'`).map((r) => r.r2_key);
-  check("delete removes D1 rows", del.status === 204 && rows[0].maps === 0 && rows[0].revs === 0, del.status);
+  check("delete removes D1 rows", del.status === 204 && rows[0].maps === 0 && rows[0].revs === 0 && rows[0].blocks === 0, del.status);
   const lingering = allKeys.filter((k) => !queued.includes(k) && r2Exists(k));
   check("deleted map's R2 objects are removed or queued for removal", allKeys.length > 0 && lingering.length === 0, `${lingering.length} left`);
 
