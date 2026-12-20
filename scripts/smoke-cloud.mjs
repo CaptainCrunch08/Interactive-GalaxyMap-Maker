@@ -12,6 +12,31 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
+
+/** The app's own demo galaxy and play helpers, bundled for this script. */
+async function loadCampaignKit() {
+  const outfile = join(tmpdir(), `gmm-smoke-kit-${randomBytes(4).toString("hex")}.mjs`);
+  await build({
+    stdin: {
+      contents: `export { createDemoCampaign } from "./src/lib/seed";
+        export { withPlay } from "./src/lib/play";
+        export { federationTurnOrder, bannerFactionId } from "./src/lib/federation";
+        export { isValidFleetMove } from "./src/lib/fleets";`,
+      resolveDir: process.cwd(),
+      loader: "ts",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile,
+    logLevel: "silent",
+  });
+  return import(pathToFileURL(outfile).href);
+}
 
 const [target, base] = process.argv.slice(2);
 const DB = {
@@ -162,17 +187,19 @@ async function main() {
   const joined = await api("/api/share/join", { method: "POST", as: "b", body: { token, displayName: "Smoke B", mapId } });
   const bPlayer = joined.data?.playerId;
   check("invite link join as player", joined.status === 200 && joined.data?.role === "player" && Boolean(bPlayer), joined.status);
-  const outsideTurn = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { version: 1, v: 3 }, expectedRevision: 2 } });
-  check("player cannot edit outside a turn", outsideTurn.status === 403, outsideTurn.status);
+  const wholeSave = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { version: 1, v: 3 }, expectedRevision: 2 } });
+  check("player cannot save the whole campaign", wholeSave.status === 403 && wholeSave.data?.code === "use_play_actions", wholeSave.status);
+  let revision = await gameplayChecks(bPlayer);
   const selfPromote = await api(`/api/maps/${mapId}/members?player=${bPlayer}`, { method: "PATCH", as: "b", body: { role: "gm" } });
   check("player cannot promote themselves", selfPromote.status === 403, selfPromote.status);
   const promote = await api(`/api/maps/${mapId}/members?player=${bPlayer}`, { method: "PATCH", as: "a", body: { role: "gm" } });
-  const bSave = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { version: 1, v: 3 }, expectedRevision: 2 } });
+  const bSave = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { version: 1, v: 3 }, expectedRevision: revision } });
   check("game master can save", promote.status === 200 && bSave.status === 200, `${promote.status}/${bSave.status}`);
+  revision = bSave.data?.revision ?? revision;
   const roster = await api(`/api/maps/${mapId}/members`, { as: "b" });
   check("roster hides account ids", roster.status === 200 && !JSON.stringify(roster.data).includes(users.a), roster.status);
   const removed = await api(`/api/maps/${mapId}/members?player=${bPlayer}`, { method: "DELETE", as: "a" });
-  const afterRemoval = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { v: 4 }, expectedRevision: 3 } });
+  const afterRemoval = await api(`/api/maps/${mapId}`, { method: "PUT", as: "b", body: { campaign: { v: 4 }, expectedRevision: revision } });
   check("removed member loses access", removed.status < 300 && afterRemoval.status === 404, `${removed.status}/${afterRemoval.status}`);
   const rejoin = await api("/api/share/join", { method: "POST", as: "b", body: { token, mapId } });
   check("removed member cannot rejoin with the link", rejoin.status === 403 && rejoin.data?.code === "removed_by_owner", rejoin.status);
@@ -193,15 +220,65 @@ async function main() {
   const del = await api(`/api/maps/${mapId}`, { method: "DELETE", as: "a" });
   const rows = d1(`SELECT (SELECT COUNT(*) FROM maps WHERE id = '${mapId}') AS maps,
                           (SELECT COUNT(*) FROM map_revisions WHERE map_id = '${mapId}') AS revs,
-                          (SELECT COUNT(*) FROM map_blocks WHERE map_id = '${mapId}') AS blocks`);
+                          (SELECT COUNT(*) FROM map_blocks WHERE map_id = '${mapId}') AS blocks,
+                          (SELECT COUNT(*) FROM map_actions WHERE map_id = '${mapId}') AS actions`);
   const queued = d1(`SELECT r2_key FROM r2_gc WHERE r2_key LIKE 'revisions/${mapId}/%'`).map((r) => r.r2_key);
-  check("delete removes D1 rows", del.status === 204 && rows[0].maps === 0 && rows[0].revs === 0 && rows[0].blocks === 0, del.status);
+  check("delete removes D1 rows", del.status === 204 && rows[0].maps === 0 && rows[0].revs === 0 && rows[0].blocks === 0 && rows[0].actions === 0, del.status);
   const lingering = allKeys.filter((k) => !queued.includes(k) && r2Exists(k));
   check("deleted map's R2 objects are removed or queued for removal", allKeys.length > 0 && lingering.length === 0, `${lingering.length} left`);
 
   const out = await api("/api/auth/logout", { method: "POST", as: "a", body: { everywhere: true } });
   const afterOut = await api("/api/me", { as: "a" });
   check("sign out everywhere ends the session", out.status === 204 && afterOut.status === 401, `${out.status}/${afterOut.status}`);
+}
+
+/** Player `b` plays a turn on a real seated campaign through gameplay actions. Returns the revision. */
+async function gameplayChecks(bPlayer) {
+  const kit = await loadCampaignKit();
+  const demo = kit.createDemoCampaign();
+  const fleet = demo.fleets.find((f) =>
+    demo.systems.some((s) => s.id !== f.location.systemId && kit.isValidFleetMove(demo, f, { kind: "system", systemId: s.id })),
+  );
+  const to = demo.systems.find((s) => s.id !== fleet.location.systemId && kit.isValidFleetMove(demo, fleet, { kind: "system", systemId: s.id })).id;
+  const root = kit.bannerFactionId(demo.factions, fleet.factionId) ?? fleet.factionId;
+  const campaign = kit.withPlay(demo, {
+    active: true,
+    round: 1,
+    turnOrder: kit.federationTurnOrder(demo.factions),
+    activeFactionId: root,
+    playerEmailsByFactionId: { [root]: bPlayer },
+  });
+  const seeded = await api(`/api/maps/${mapId}`, { method: "PUT", as: "a", body: { campaign, expectedRevision: 2 } });
+  check("owner seats the player on a running campaign", seeded.status === 200, seeded.status);
+  let rev = seeded.data?.revision;
+  const act = (as, action, baseRevision, actionId = crypto.randomUUID()) =>
+    api(`/api/maps/${mapId}/actions`, { method: "POST", as, body: { actionId, baseRevision, action } });
+  const moveAction = { type: "moveFleet", args: [fleet.id, { kind: "system", systemId: to }] };
+
+  const ownerMove = await act("a", moveAction, rev);
+  check("owner cannot move the seated player's fleet", ownerMove.status === 422, ownerMove.status);
+  const actionId = crypto.randomUUID();
+  const started = Date.now();
+  const moved = await act("b", moveAction, rev, actionId);
+  const ms = Date.now() - started;
+  const movedTo = moved.data?.campaign?.fleets?.find((f) => f.id === fleet.id)?.location?.systemId;
+  check(`player's fleet move is applied by the server (${ms} ms)`, moved.status === 200 && movedTo === to, moved.status);
+  const retry = await act("b", moveAction, rev, actionId);
+  check("retried action is not applied twice", retry.status === 200 && retry.data?.duplicate === true, retry.status);
+  const stale = await act("b", { type: "endTurn", args: [] }, rev);
+  check("action on a stale revision → 409", stale.status === 409, stale.status);
+  rev = moved.data?.revision;
+  const unknown = await act("b", { type: "deleteFaction", args: [root] }, rev);
+  check("unknown action → 400", unknown.status === 400, unknown.status);
+  const ended = await act("b", { type: "endTurn", args: [] }, rev);
+  const nextFaction = ended.data?.campaign?.play?.activeFactionId;
+  check("player ends their turn; the server passes it on", ended.status === 200 && nextFaction && nextFaction !== root, ended.status);
+  rev = ended.data?.revision ?? rev;
+  const again = await act("b", { type: "endTurn", args: [] }, rev);
+  check("player cannot end someone else's turn", again.status === 403 && again.data?.code === "not_your_turn", again.status);
+  const logged = d1(`SELECT COUNT(*) AS n FROM map_actions WHERE map_id = '${mapId}'`);
+  check("D1 records each applied action once", logged[0]?.n === 2, JSON.stringify(logged));
+  return rev;
 }
 
 async function cleanup() {
