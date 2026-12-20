@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { isGuestIdentity, requireUserEmail } from "../_shared/auth";
+import { requireUserEmail } from "../_shared/auth";
 import { handleError, json } from "../_shared/http";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -12,7 +12,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     return json({
       email,
       id: email,
-      kind: isGuestIdentity(email) ? "guest" : "access",
+      kind: "account",
       displayName: displayNameHeader || null,
     });
   } catch (err) {

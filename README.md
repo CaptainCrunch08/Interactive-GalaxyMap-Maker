@@ -43,7 +43,7 @@ npm run db:migrate:local   # once: apply D1 schema to local DB
 npm run pages:dev          # Pages Functions + local D1/R2 on :8788
 ```
 
-Vite proxies `/api/*` to port `8788`. Open [http://localhost:5173](http://localhost:5173). Auth uses a durable browser **guest id** (`X-Guest-Id`) so two browsers are two different players. Optional `VITE_FORCE_DEV_EMAIL=1` + `VITE_DEV_AUTH_EMAIL` forces one shared identity (avoid for multiplayer tests).
+Vite proxies `/api/*` to port `8788`. Open [http://localhost:5173](http://localhost:5173). Cloud sign-in is temporarily disabled: authenticated `/api` routes return `503` and the app runs on local saves until Google sign-in ships.
 
 ```bash
 npm run build          # production build → dist/
@@ -88,8 +88,6 @@ In the Pages project → **Settings → Bindings**, confirm:
 | `CF_ACCESS_TEAM_DOMAIN` | `yourteam.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | *(AUD tag from the Access app)* |
 
-Do **not** set `DEV_AUTH_EMAIL` in production.
-
 ### 3. Deploy
 
 **Git auto-deploy** uses Cloudflare **Workers Builds** for `interactive-galaxymap-maker` (`wrangler.toml` → static `dist/` SPA). That is what updates galaxymapmaker.com on push to `main`.
@@ -130,7 +128,7 @@ npm run workers:deploy   # same SPA path as Git Workers Builds
 
 ## API
 
-Auth: Cloudflare Access JWT when configured; otherwise `X-Guest-Id` (share-link guests) or optional `X-Dev-Email` / `DEV_AUTH_EMAIL`.
+Auth: temporarily unavailable — every authenticated route returns `503` (`code: "api_unavailable"`). Client identity headers are never trusted.
 
 | Method | Path | Description |
 |--------|------|-------------|

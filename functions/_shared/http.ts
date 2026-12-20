@@ -30,7 +30,10 @@ export function noContent(): Response {
 
 export function handleError(err: unknown): Response {
   if (err instanceof AuthError) {
-    return json({ error: err.message }, err.status);
+    return json(
+      { error: err.message, ...(err.code ? { code: err.code } : {}) },
+      err.status,
+    );
   }
   if (err instanceof ApiError) {
     return json({ error: err.message, ...err.body }, err.status);

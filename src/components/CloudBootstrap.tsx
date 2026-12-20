@@ -210,10 +210,11 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const syncReady = phase.kind === "ready" && phase.email !== "local@offline";
   useEffect(() => {
-    if (phase.kind !== "ready") return;
+    if (!syncReady) return;
     return enableCloudSync();
-  }, [phase.kind]);
+  }, [syncReady]);
 
   const finishMigrate = async (upload: boolean) => {
     setPhase({
