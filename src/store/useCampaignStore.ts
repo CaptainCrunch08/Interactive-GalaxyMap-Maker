@@ -141,6 +141,7 @@ import {
 } from "../lib/fleetPower";
 import {
   applyWarCampHeals,
+  isDetachmentTileBlocked,
   mergeArmiesInto,
   playAfterArmyMoved,
 } from "../lib/armyActions";
@@ -4060,10 +4061,11 @@ export const useCampaignStore = create<CampaignState>()(
         const play = normalizeCampaignPlay(state.campaign.play);
         const isGate = planet.type === "warp_gate";
         let distance: number;
+        let toTile: number;
         if (isGate) {
           const maze = buildStationMaze(planet.id, planet.stationMazeId);
           const fromTile = nearestStationTile(army.dir, undefined, maze.walkable);
-          const toTile = nearestStationTile(dir, undefined, maze.walkable);
+          toTile = nearestStationTile(dir, undefined, maze.walkable);
           if (!maze.walkable.has(toTile)) {
             set({ playMoveHint: "That bulkhead is sealed — stay in the corridors" });
             return false;
@@ -4077,7 +4079,7 @@ export const useCampaignStore = create<CampaignState>()(
         } else {
           const sphere = buildHexSphere(SETTLEMENT_HEX_FREQUENCY);
           const fromTile = nearestTileIndex(sphere, army.dir);
-          const toTile = nearestTileIndex(sphere, dir);
+          toTile = nearestTileIndex(sphere, dir);
           distance = hexTileDistance(sphere, fromTile, toTile);
         }
 
@@ -4088,6 +4090,14 @@ export const useCampaignStore = create<CampaignState>()(
             return true;
           }
           set({ playMoveHint: "Invalid destination" });
+          return false;
+        }
+
+        if (isDetachmentTileBlocked(planet, toTile, armyId)) {
+          set({
+            playMoveHint:
+              "Detachments cannot stack — that hex already has a detachment",
+          });
           return false;
         }
 
@@ -4174,12 +4184,21 @@ export const useCampaignStore = create<CampaignState>()(
         if (planet.type === "warp_gate") return false;
 
         const aimTile = tileIndexFromDir(aimDir);
-        const { tileIndex, exactPort } = resolveLandingTile(
+        const landing = resolveLandingTile(
           planet,
           aimTile,
           army.factionId,
           state.campaign.factions,
+          armyId,
         );
+        if (!landing) {
+          set({
+            playMoveHint:
+              "No empty landing hex nearby — detachments cannot stack",
+          });
+          return false;
+        }
+        const { tileIndex, exactPort } = landing;
         const dir = dirForTileIndex(tileIndex);
         const play = normalizeCampaignPlay(state.campaign.play);
 
@@ -5620,9 +5639,14 @@ export const useCampaignStore = create<CampaignState>()(
           );
           const tile =
             docks.find((t) => !occupied.has(t)) ??
-            docks[0] ??
-            maze.dockTiles[0] ??
-            1;
+            [...maze.walkable].find((t) => !occupied.has(t));
+          if (tile == null) {
+            set({
+              playMoveHint:
+                "No empty corridor tile to disembark onto — detachments cannot stack",
+            });
+            return false;
+          }
           placed = { ...placed, dir: placeArmyOnStationTile(tile) };
         }
         set((s) => {
