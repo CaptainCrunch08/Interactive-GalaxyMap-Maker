@@ -243,7 +243,7 @@ async function gameplayChecks(bPlayer) {
   const root = kit.bannerFactionId(demo.factions, fleet.factionId) ?? fleet.factionId;
   const turnOrder = kit.federationTurnOrder(demo.factions);
   const ownerPlayer = (await api(`/api/maps/${mapId}`, { as: "a" })).data?.playerId;
-  // Unseated factions may be played by anyone, so seat the others to the owner.
+  // Unseated factions default to Owner/GM, so seat the others to the owner.
   const seats = Object.fromEntries(turnOrder.map((id) => [id, id === root ? bPlayer : ownerPlayer]));
   const campaign = kit.withPlay(demo, {
     active: true,
