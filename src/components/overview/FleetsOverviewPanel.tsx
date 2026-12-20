@@ -18,6 +18,8 @@ import { fleetPower, fleetPowerCap } from "../../lib/fleetPower";
 import { charactersOnFleet } from "../../lib/characterLocation";
 import { resolveFleetSymbolUrl } from "../../lib/fleetSymbols";
 import { factionsSortedByName, getFactionById } from "../../lib/territory";
+import { FactionFilterSelect } from "./FactionFilterSelect";
+import { matchesFactionFilter, type FactionFilter } from "../../lib/factionFilter";
 import { AutoGrowTextarea } from "../AutoGrowTextarea";
 
 const STATUS_STYLE: Record<
@@ -439,6 +441,7 @@ export function FleetsOverviewPanel() {
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [factionFilter, setFactionFilter] = useState<FactionFilter>("");
   const [sortMode, setSortMode] = useState<SortMode>("faction_asc");
   const [mode, setMode] = useState<"idle" | "edit">("idle");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -466,8 +469,9 @@ export function FleetsOverviewPanel() {
     const list = fleets.filter((f) => {
       const status = fleetStatus(f);
       if (statusFilter !== "all" && status !== statusFilter) return false;
+      const faction = getFactionById(campaign, f.factionId);
+      if (!matchesFactionFilter(factionFilter, [faction?.id])) return false;
       if (!q) return true;
-      const faction = getFactionById(campaign, f.factionId)?.name ?? "";
       const loc = locationLabel(campaign, f.location);
       const battles = battlesForFleet(campaign.battleLog, f.id);
       const boarded = embarkedDetachmentsOnFleet(f)
@@ -481,7 +485,7 @@ export function FleetsOverviewPanel() {
         f.notes,
         chassisSummary(f),
         loc,
-        faction,
+        faction?.name ?? "",
         STATUS_STYLE[status].label,
         boarded,
         aboard,
@@ -512,7 +516,7 @@ export function FleetsOverviewPanel() {
       });
     }
     return sorted;
-  }, [fleets, campaign, q, statusFilter, sortMode]);
+  }, [fleets, campaign, q, statusFilter, factionFilter, sortMode]);
 
   const editingFleet = editingId
     ? fleets.find((f) => f.id === editingId) ?? null
@@ -614,6 +618,12 @@ export function FleetsOverviewPanel() {
               <option value="dead">Dead</option>
             </select>
           </label>
+          <FactionFilterSelect
+            factions={campaign.factions}
+            value={factionFilter}
+            onChange={setFactionFilter}
+            noneLabel="Unaffiliated"
+          />
         </div>
       </div>
 

@@ -5,6 +5,10 @@ import {
   type PlanetOverviewCard,
   type PlanetOverviewStats,
 } from "../../lib/planetsOverview";
+import { FactionFilterSelect } from "./FactionFilterSelect";
+import { matchesFactionFilter, type FactionFilter } from "../../lib/factionFilter";
+
+type SortMode = "strength" | "name_asc" | "name_desc";
 
 function PlanetGlyph({ color }: { color: string }) {
   return (
@@ -200,13 +204,22 @@ export function PlanetsOverviewPanel() {
   const enterPlanet = useCampaignStore((s) => s.enterPlanet);
   const closeGalaxyOverview = useCampaignStore((s) => s.closeGalaxyOverview);
   const [query, setQuery] = useState("");
+  const [factionFilter, setFactionFilter] = useState<FactionFilter>("");
+  const [sortMode, setSortMode] = useState<SortMode>("strength");
 
   const cards = useMemo(() => computePlanetsOverview(campaign), [campaign]);
   const q = query.trim().toLowerCase();
-  const filtered = useMemo(
-    () => cards.filter((c) => matchesQuery(c, q)),
-    [cards, q],
-  );
+  const filtered = useMemo(() => {
+    const list = cards.filter(
+      (c) => matchesQuery(c, q) && matchesFactionFilter(factionFilter, c.factionIds),
+    );
+    const byName = (a: PlanetOverviewCard, b: PlanetOverviewCard) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    if (sortMode === "name_asc") list.sort(byName);
+    else if (sortMode === "name_desc") list.sort((a, b) => byName(b, a));
+    return list;
+  }, [cards, q, factionFilter, sortMode]);
+  const narrowed = q !== "" || factionFilter !== "";
 
   return (
     <div className="flex-1 overflow-y-auto p-5 md:p-7 space-y-6">
@@ -217,34 +230,57 @@ export function PlanetsOverviewPanel() {
         <p className="mt-1 text-[11px] font-display uppercase tracking-[0.2em] text-muted">
           ◆ World Database // {filtered.length} Record
           {filtered.length === 1 ? "" : "s"}
-          {q && filtered.length !== cards.length
+          {narrowed && filtered.length !== cards.length
             ? ` of ${cards.length}`
             : ""}
         </p>
       </div>
 
-      <label className="relative block">
-        <span className="sr-only">Search planets</span>
-        <span
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted text-sm"
-          aria-hidden
-        >
-          ⌕
-        </span>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search planets, systems, factions…"
-          className="hud-input w-full pl-9"
-        />
-      </label>
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
+        <label className="relative block flex-1">
+          <span className="sr-only">Search planets</span>
+          <span
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted text-sm"
+            aria-hidden
+          >
+            ⌕
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search planets, systems, factions…"
+            className="hud-input w-full pl-9"
+          />
+        </label>
+        <div className="flex flex-col gap-2 sm:w-44 shrink-0">
+          <label className="block">
+            <span className="sr-only">Organize by</span>
+            <select
+              className="hud-input w-full"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              title="Organize planets"
+            >
+              <option value="strength">Strength</option>
+              <option value="name_asc">Name A → Z</option>
+              <option value="name_desc">Name Z → A</option>
+            </select>
+          </label>
+          <FactionFilterSelect
+            factions={campaign.factions}
+            value={factionFilter}
+            onChange={setFactionFilter}
+            noneLabel="Unclaimed"
+          />
+        </div>
+      </div>
 
       {filtered.length === 0 ? (
         <p className="text-sm text-muted">
           {cards.length === 0
             ? "No worlds tracked yet. Add planets in Edit Galaxy → Galaxy Contents."
-            : "No worlds match that search."}
+            : "No worlds match these filters."}
         </p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

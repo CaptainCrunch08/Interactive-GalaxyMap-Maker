@@ -14,6 +14,8 @@ import {
 } from "../../types/campaign";
 import { compareByLabel, sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName, getFactionById } from "../../lib/territory";
+import { FactionFilterSelect } from "./FactionFilterSelect";
+import { matchesFactionFilter, type FactionFilter } from "../../lib/factionFilter";
 import {
   characterLocationDisplay,
   characterPlacementLabel,
@@ -867,6 +869,7 @@ export function CharactersOverviewPanel() {
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [factionFilter, setFactionFilter] = useState<FactionFilter>("");
   const [sortMode, setSortMode] = useState<SortMode>("faction_asc");
   const [mode, setMode] = useState<"idle" | "create" | "edit">("idle");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -889,8 +892,10 @@ export function CharactersOverviewPanel() {
   const filtered = useMemo(() => {
     const list = characters.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      const factionRef = getFactionById(campaign, c.factionId);
+      if (!matchesFactionFilter(factionFilter, [factionRef?.id])) return false;
       if (!q) return true;
-      const faction = getFactionById(campaign, c.factionId)?.name ?? "";
+      const faction = factionRef?.name ?? "";
       const loc = characterLocationDisplay(campaign, c);
       const style = STATUS_STYLE[c.status] ?? STATUS_STYLE.alive;
       const experienceLabel =
@@ -942,7 +947,7 @@ export function CharactersOverviewPanel() {
       });
     }
     return sorted;
-  }, [characters, campaign, q, statusFilter, sortMode]);
+  }, [characters, campaign, q, statusFilter, factionFilter, sortMode]);
 
   const openCreate = () => {
     setMode("create");
@@ -1056,6 +1061,12 @@ export function CharactersOverviewPanel() {
               <option value="lost">Lost</option>
             </select>
           </label>
+          <FactionFilterSelect
+            factions={campaign.factions}
+            value={factionFilter}
+            onChange={setFactionFilter}
+            noneLabel="No faction"
+          />
         </div>
       </div>
 

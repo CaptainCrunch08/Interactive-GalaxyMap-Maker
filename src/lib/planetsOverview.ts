@@ -44,6 +44,8 @@ export type PlanetOverviewCard = {
   /** 0–100 defensive / strategic strength of the world itself. */
   strength: number;
   controlKind: PlanetControlKind;
+  /** Controlling faction, or every contesting faction. */
+  factionIds: string[];
   /** Faction name, "Contested", or "Unclaimed". */
   controlLabel: string;
   /** Accent for border / faction badge (faction color or neutral). */
@@ -302,6 +304,7 @@ export function buildPlanetOverviewCard(
     description,
     strength: computePlanetStrength(live),
     controlKind,
+    factionIds: ownership.factions.map((f) => f.id),
     controlLabel,
     accent,
     stats: computePlanetOverviewStats(campaign, live, ownership),
