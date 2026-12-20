@@ -24,6 +24,8 @@ type ServerMap = {
   role: "owner" | "gm" | "player" | "viewer";
   playerId?: string;
   lastSaveId?: string;
+  /** Applied action ids → revision they produced. */
+  actions?: Map<string, number>;
 };
 /**
  * `fail`: the next write throws a network error, either before it reaches the
@@ -103,6 +105,31 @@ vi.mock("../src/lib/cloudMapsApi", async (importOriginal) => {
     },
     deleteCloudMap: async (id: string) => {
       server.maps.delete(id);
+    },
+    // Mirrors POST /api/maps/:id/actions, using the real server runner.
+    postPlayAction: async (
+      id: string,
+      args: { actionId: string; baseRevision: number; action: import("../src/lib/playActions").PlayAction },
+    ) => {
+      const failure = takeFailure();
+      if (failure === "offline") throw new TypeError("Failed to fetch");
+      const m = server.maps.get(id);
+      if (!m) throw new actual.CloudApiError("Not found", 404);
+      m.actions ??= new Map();
+      const done = m.actions.get(args.actionId);
+      if (done != null) return { revision: done, duplicate: true };
+      if (m.rev !== args.baseRevision) {
+        throw new actual.CloudApiError("The campaign changed", 409, { code: "revision_conflict" });
+      }
+      const { applyPlayAction } = await import("../src/store/playRunner");
+      const out = applyPlayAction(m.campaign, args.action, m.playerId ?? `pid-${id}`);
+      if (!out.ok) throw new actual.CloudApiError(out.reason, 422, { code: "action_rejected" });
+      server.calls.push({ op: "action", id, name: args.action.type, saveId: args.actionId });
+      m.rev++;
+      m.campaign = structuredClone(out.campaign);
+      m.actions.set(args.actionId, m.rev);
+      if (failure === "lost-response") throw new TypeError("Failed to fetch");
+      return { revision: m.rev, campaign: structuredClone(m.campaign) };
     },
   };
 });
@@ -277,7 +304,13 @@ describe("saving", () => {
     store.getState().switchMap("shared");
     server.maps.delete("shared");
     rename("Theirs, edited");
-    await flush();
+    // Players never upload the campaign; the next poll notices the lost access.
+    const stop = sync.enableCloudSync();
+    try {
+      await sync.pollActiveMapFromCloud();
+    } finally {
+      stop();
+    }
     expect(names()).toEqual(["Mine"]);
     await flush();
     expect(server.calls).toEqual([]);
@@ -414,7 +447,7 @@ describe("phase 3 sync reliability", () => {
     expect(sync.nextPollDelay(now, now, 20)).toBe(60_000);
   });
 
-  it("the play identity is the campaign player id of the active galaxy", async () => {
+  it("the play identity is the campaign player id of the active galaxy (actions below)", async () => {
     server.maps.set("a", { ...serverMap("Alpha"), playerId: "pid-in-a" });
     server.maps.set("b", { ...serverMap("Beta", "player"), playerId: "pid-in-b" });
     await boot("u-identity");
@@ -424,5 +457,152 @@ describe("phase 3 sync reliability", () => {
     expect(store.getState().cloudUserEmail).toBe("pid-in-b");
     sync.setCloudUserId(null);
     expect(store.getState().cloudUserEmail).toBeNull();
+  });
+});
+
+describe("player gameplay actions", () => {
+  /** A running campaign where `pid` holds the active faction and owns `fleet`. */
+  async function seatedMap(pid: string, role: ServerMap["role"] = "player") {
+    const { federationTurnOrder, bannerFactionId } = await import("../src/lib/federation");
+    const { isValidFleetMove } = await import("../src/lib/fleets");
+    const { withPlay } = await import("../src/lib/play");
+    const base = demo();
+    const fleet = base.fleets!.find((f) =>
+      base.systems.some((s) => s.id !== f.location.systemId && isValidFleetMove(base, f, { kind: "system", systemId: s.id })),
+    )!;
+    const root = bannerFactionId(base.factions, fleet.factionId) ?? fleet.factionId;
+    const campaign = withPlay(
+      { ...base, name: "Campaign" },
+      {
+        active: true,
+        round: 1,
+        turnOrder: federationTurnOrder(base.factions),
+        activeFactionId: root,
+        playerEmailsByFactionId: { [root]: pid },
+      },
+    );
+    const to = campaign.systems.find(
+      (s) => s.id !== fleet.location.systemId && isValidFleetMove(campaign, fleet, { kind: "system", systemId: s.id }),
+    )!.id;
+    const map: ServerMap = { rev: 1, campaign, role, playerId: pid };
+    return { map, fleet, to, from: fleet.location.systemId };
+  }
+
+  const fleetAt = (id: string) => store.getState().campaign.fleets!.find((f) => f.id === id)!.location.systemId;
+  const move = (fleetId: string, systemId: string) =>
+    store.getState().moveFleet(fleetId, { kind: "system", systemId });
+
+  it("sends a player's move as an action instead of uploading the campaign", async () => {
+    const { map, fleet, to } = await seatedMap("pid-p1");
+    server.maps.set("g", map);
+    await boot("u-act");
+    expect(move(fleet.id, to)).toBe(true);
+    expect(fleetAt(fleet.id)).toBe(to);
+    expect(sync.pendingPlayActionCount("g")).toBe(1);
+    await flush();
+    expect(server.calls).toMatchObject([{ op: "action", name: "moveFleet" }]);
+    expect(server.maps.get("g")!.rev).toBe(2);
+    expect(fleetAt(fleet.id)).toBe(to);
+    expect(sync.pendingPlayActionCount("g")).toBe(0);
+    expect(store.getState().campaign).toEqual(server.maps.get("g")!.campaign);
+  });
+
+  it("sends several queued moves in order against successive revisions", async () => {
+    const { map, fleet, to, from } = await seatedMap("pid-p2");
+    server.maps.set("g", map);
+    await boot("u-act2");
+    move(fleet.id, to);
+    move(fleet.id, from);
+    await flush();
+    expect(server.calls.map((c) => c.name)).toEqual(["moveFleet", "moveFleet"]);
+    expect(server.maps.get("g")!.rev).toBe(3);
+    expect(fleetAt(fleet.id)).toBe(from);
+  });
+
+  it("players cannot edit the campaign outside gameplay", async () => {
+    const { map, fleet } = await seatedMap("pid-p3");
+    server.maps.set("g", map);
+    await boot("u-act3");
+    rename("Hijacked");
+    store.getState().updateFleet(fleet.id, { name: "Renamed" });
+    store.getState().openGalaxyEditor("factions");
+    expect(store.getState().campaign.name).toBe("Campaign");
+    expect(store.getState().galaxyEditorOpen).toBe(false);
+    expect(store.getState().playMoveHint).toMatch(/Owner or a Game Master/);
+    await flush();
+    expect(server.calls).toEqual([]);
+  });
+
+  it("a move overtaken by another player's action is reverted and explained", async () => {
+    const { map, fleet, to, from } = await seatedMap("pid-p4");
+    server.maps.set("g", map);
+    await boot("u-act4");
+    move(fleet.id, to);
+    server.maps.get("g")!.rev = 2;
+    await flush();
+    expect(server.calls).toEqual([]);
+    expect(fleetAt(fleet.id)).toBe(from);
+    expect(store.getState().cloudSyncHint).toMatch(/fleet move was not applied because the campaign changed/);
+    expect(sync.pendingPlayActionCount("g")).toBe(0);
+  });
+
+  it("a move the server rejects is reverted with the server's reason", async () => {
+    const { map, fleet, to, from } = await seatedMap("pid-p5");
+    server.maps.set("g", map);
+    await boot("u-act5");
+    move(fleet.id, to);
+    // The seat changed hands on the server before the move arrived (same revision).
+    const play = server.maps.get("g")!.campaign.play!;
+    play.playerEmailsByFactionId = Object.fromEntries(
+      Object.keys(play.playerEmailsByFactionId ?? {}).map((k) => [k, "someone-else"]),
+    );
+    await flush();
+    expect(fleetAt(fleet.id)).toBe(from);
+    expect(store.getState().cloudSyncHint).toMatch(/fleet move was not applied: .*seated player/);
+  });
+
+  it("a move whose response was lost is retried with the same id and applied once", async () => {
+    const { map, fleet, to } = await seatedMap("pid-p6");
+    server.maps.set("g", map);
+    await boot("u-act6");
+    move(fleet.id, to);
+    server.fail = "lost-response";
+    await expect(flush()).rejects.toThrow("Failed to fetch");
+    await flush();
+    expect(server.calls).toHaveLength(1);
+    expect(server.maps.get("g")!.rev).toBe(2);
+    expect(fleetAt(fleet.id)).toBe(to);
+  });
+
+  it("a move made offline survives a reload and is sent afterwards", async () => {
+    const { map, fleet, to } = await seatedMap("pid-p7");
+    server.maps.set("g", map);
+    await boot("u-act7");
+    move(fleet.id, to);
+    server.fail = "offline";
+    await expect(flush()).rejects.toThrow("Failed to fetch");
+    ws.flushWorkspace();
+    await boot("u-act7");
+    expect(sync.pendingPlayActionCount("g")).toBe(1);
+    await flush();
+    expect(server.calls).toMatchObject([{ op: "action", name: "moveFleet" }]);
+    expect(fleetAt(fleet.id)).toBe(to);
+  });
+
+  it("spectators cannot act, and owners keep saving whole campaigns", async () => {
+    const watcher = await seatedMap("pid-v", "viewer");
+    server.maps.set("g", watcher.map);
+    await boot("u-watch");
+    expect(move(watcher.fleet.id, watcher.to)).toBeUndefined();
+    expect(fleetAt(watcher.fleet.id)).toBe(watcher.from);
+    expect(store.getState().playMoveHint).toMatch(/Spectators/);
+
+    server.maps.clear();
+    const owned = await seatedMap("pid-owner", "owner");
+    server.maps.set("own", owned.map);
+    await boot("u-owner-act");
+    expect(move(owned.fleet.id, owned.to)).toBe(true);
+    await flush();
+    expect(server.calls).toMatchObject([{ op: "put" }]);
   });
 });

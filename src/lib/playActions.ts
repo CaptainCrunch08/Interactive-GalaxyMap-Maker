@@ -10,10 +10,10 @@ const id = z.string().min(1).max(80);
 const tile = z.number().int().min(0).max(100_000);
 const dir = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).strict();
 const amount = z.number().int().min(0).max(1_000_000).optional();
-const count = z.number().int().min(0).max(10_000_000);
+const count = z.number().finite().min(0).max(1_000_000_000);
 const vp = z.number().finite().min(0).max(1_000_000);
 const pct = z.number().finite().min(0).max(100);
-const ids = z.array(id).max(64);
+const ids = z.array(id).max(256);
 
 const location = z.union([
   z.object({ kind: z.literal("system"), systemId: id }).strict(),
@@ -22,7 +22,14 @@ const location = z.union([
 
 const casualties = z.record(
   z.enum(["swarm", "troops", "elites", "beasts", "monsters_vehicles", "titans"]),
-  z.object({ models: count, lore: count, label: z.string().max(80).optional() }).strict(),
+  z
+    .object({
+      models: count,
+      lore: count,
+      label: z.string().max(80).optional(),
+      multiplier: count.optional(),
+    })
+    .strict(),
 );
 
 const participants = z
@@ -54,7 +61,7 @@ const groundResult = z
           .object({ characterId: id, fate: z.enum(["survived", "deceased", "lost"]) })
           .strict(),
       )
-      .max(64)
+      .max(256)
       .optional(),
     favorite: z.boolean().optional(),
     description: z.string().max(4000).optional(),
@@ -140,6 +147,43 @@ export type PlayAction = {
 }[PlayActionType];
 
 export const PLAY_ACTION_TYPES = Object.keys(PLAY_ACTION_ARGS) as PlayActionType[];
+
+/** Wording for sync messages ("Your fleet move was not applied…"). */
+export const PLAY_ACTION_LABELS: Record<PlayActionType, string> = {
+  moveArmy: "detachment move",
+  landArmyAtAim: "landing",
+  claimWithArmy: "claim",
+  digTrenchWithArmy: "trench",
+  mergeArmies: "detachment merge",
+  seizeRelayCrown: "relay crown seizure",
+  buildManufactorumAtTile: "construction",
+  buildBastionAtTile: "construction",
+  buildOutpostAtTile: "construction",
+  buildSpireAtTile: "construction",
+  buildUnderhiveAtTile: "construction",
+  buildDomedHabitatAtTile: "construction",
+  buildOreMineAtTile: "construction",
+  demolishSurfaceAtTile: "demolition",
+  addDistrictAtTile: "construction",
+  recruitDetachment: "recruitment",
+  recruitShip: "ship recruitment",
+  moveFleet: "fleet move",
+  travelThroughWarpGate: "warp gate transit",
+  boardWarpGate: "boarding",
+  loadTransportCargo: "cargo loading",
+  unloadTransportCargo: "cargo unloading",
+  embarkArmyOnEscort: "embarkation",
+  disembarkArmyFromEscort: "disembarkation",
+  seizeTransportFleet: "transport seizure",
+  destroyEscortFleet: "escort attack",
+  transferFleetPower: "fleet transfer",
+  transferFleetShip: "ship transfer",
+  resolveBattle: "battle report",
+  resolveSpaceBattle: "space battle report",
+  endTurn: "end of turn",
+  startNextRound: "round start",
+  preparePlanet: "planet preparation",
+};
 
 /** Only those who run the campaign (Owner / Game Master) may send these. */
 export const CAMPAIGN_RUNNER_ACTIONS: ReadonlySet<PlayActionType> = new Set(["startNextRound"]);

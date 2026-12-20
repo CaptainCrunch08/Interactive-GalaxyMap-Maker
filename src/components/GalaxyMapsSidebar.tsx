@@ -12,7 +12,7 @@ import {
 import { ShareMapPanel } from "./ShareMapPanel";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useAccountControls } from "../lib/accountContext";
-import { ROLE_LABELS } from "../lib/cloudMapsApi";
+import { ROLE_LABELS, canRunCampaign } from "../lib/cloudMapsApi";
 import { SyncStatusBadge } from "./SyncStatusBadge";
 
 type LeaveAction =
@@ -37,6 +37,7 @@ export function GalaxyMapsSidebar() {
   const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
   const territoryMode = campaignTerritoryMode(campaign);
   const mapRoles = useCampaignStore((s) => s.mapRoles);
+  const runsActiveCampaign = canRunCampaign(mapRoles[activeMapId] ?? "owner");
   const accountControls = useAccountControls();
   const [newGalaxyOpen, setNewGalaxyOpen] = useState(false);
   const [leaveAction, setLeaveAction] = useState<LeaveAction | null>(null);
@@ -212,6 +213,12 @@ export function GalaxyMapsSidebar() {
           >
             Galactic Overview
           </button>
+          {!runsActiveCampaign && (
+            <p className="text-[10px] text-muted">
+              Editing this galaxy is reserved to its Owner and Game Masters.
+            </p>
+          )}
+          {runsActiveCampaign && (
           <button
             type="button"
             className="hud-btn w-full"
@@ -219,6 +226,8 @@ export function GalaxyMapsSidebar() {
           >
             Edit Galaxy
           </button>
+          )}
+          {runsActiveCampaign && (
           <button
             type="button"
             className="hud-btn w-full"
@@ -242,6 +251,7 @@ export function GalaxyMapsSidebar() {
                   ? "Territories: soft sectors"
                   : "Territories: shaky sectors"}
           </button>
+          )}
           <button
             type="button"
             className={`hud-btn w-full ${isDirty ? "hud-btn-active" : ""}`}
@@ -265,7 +275,7 @@ export function GalaxyMapsSidebar() {
             className="hud-input"
             value={maps[activeMapId]?.name ?? ""}
             onChange={(e) => setCampaignName(e.target.value)}
-            disabled={(mapRoles[activeMapId] ?? "owner") === "viewer"}
+            disabled={!runsActiveCampaign}
           />
           {activeMapId && (
             <ViewErrorBoundary label="Multiplayer panel">

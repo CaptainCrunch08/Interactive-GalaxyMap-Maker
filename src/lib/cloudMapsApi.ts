@@ -1,4 +1,5 @@
 import type { Campaign } from "../types/campaign";
+import type { PlayAction } from "./playActions";
 
 /** owner > gm (game master) > player > viewer (spectator). */
 export type MapRole = "owner" | "gm" | "player" | "viewer";
@@ -304,6 +305,28 @@ export async function putCloudMap(
     },
   );
   return normalizeMeta(data);
+}
+
+export type PlayActionReply = {
+  revision: number;
+  /** The server's campaign after the action (absent for retries and no-ops). */
+  campaign?: Campaign;
+  hint?: string | null;
+  /** This action id was already applied (a retry). */
+  duplicate?: boolean;
+  /** Nothing to change (e.g. the planet was already prepared). */
+  unchanged?: boolean;
+};
+
+/** Send one gameplay action; the server applies it to the stored campaign. */
+export async function postPlayAction(
+  mapId: string,
+  args: { actionId: string; baseRevision: number; action: PlayAction },
+): Promise<PlayActionReply> {
+  return api<PlayActionReply>(`/api/maps/${encodeURIComponent(mapId)}/actions`, {
+    method: "POST",
+    body: JSON.stringify(args),
+  });
 }
 
 export async function deleteCloudMap(id: string): Promise<void> {
