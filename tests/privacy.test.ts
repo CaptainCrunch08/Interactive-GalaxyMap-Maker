@@ -209,20 +209,19 @@ describe("privacy and account lifecycle", () => {
     expect(body.maps.map((m) => m.id)).not.toContain("secret-map");
   });
 
-  it("requires a recent sign-in before account deletion", async () => {
+  it("deletes an account from its current session without a fresh sign-in", async () => {
     const { env, db } = setup();
     const cookie = await signedIn(db, env, "u-stale");
     db.sqlite
       .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-stale'`)
       .run();
-    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
       method: "POST",
       cookie,
       body: { confirm: true },
     });
-    expect(denied.status).toBe(403);
-    expect(await denied.json()).toMatchObject({ code: "reauth_required" });
-    expect(db.rows(`SELECT id FROM users WHERE id = 'u-stale'`)).toHaveLength(1);
+    expect(deleted.status).toBe(200);
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-stale'`)).toHaveLength(0);
   });
 
   it("does not put Google subject or session hashes in API errors", async () => {

@@ -4,7 +4,6 @@ import { ApiError, handleError, json, readJson } from "../../_shared/http";
 import { limitRequests } from "../../_shared/limits";
 import { banSubjectKey, leaveMap } from "../../_shared/mapsDb";
 import { deleteMapWithRevisions, sweepGarbage } from "../../_shared/revisions";
-import { RECENT_AUTH_MS } from "../../_shared/terms";
 
 type Body = { confirm?: unknown };
 
@@ -17,15 +16,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       throw new ApiError("Check the box to confirm account deletion", 400, { code: "confirm_required" });
     }
 
-    const account = await context.env.DB.prepare(
-      `SELECT google_sub, last_login_at FROM users WHERE id = ?`,
-    )
+    const account = await context.env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
       .bind(user.id)
-      .first<{ google_sub: string; last_login_at: string }>();
+      .first<{ google_sub: string }>();
     if (!account) return json({ error: "Not found" }, 404);
-    if (Date.now() - Date.parse(account.last_login_at) > RECENT_AUTH_MS) {
-      throw new ApiError("Sign in again before deleting this account", 403, { code: "reauth_required" });
-    }
 
     const owned = await context.env.DB.prepare(`SELECT id FROM maps WHERE owner_user_id = ?`)
       .bind(user.id)

@@ -504,7 +504,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           <p className="text-xs text-muted leading-relaxed">
             This permanently deletes the account and its sessions. Galaxies saved to the account
             are deleted with it, including galaxies other people can open. You do not need to
-            delete those galaxies first. Sign in again if asked.
+            delete those galaxies first.
           </p>
           <label className="flex items-start gap-2 text-[11px] text-fog leading-relaxed" htmlFor="delete-account-confirm">
             <input
