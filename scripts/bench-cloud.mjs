@@ -208,7 +208,11 @@ async function benchMap(kit, size, campaign) {
   }
 
   const fleet = campaign.fleets[0];
-  const dest = campaign.systems.find((s) => s.id !== fleet.location.systemId);
+  const dest = campaign.systems.find(
+    (s) =>
+      s.id !== fleet.location.systemId &&
+      kit.isValidFleetMove(campaign, fleet, { kind: "system", systemId: s.id }),
+  );
   if (dest) {
     await measure(`${size} moveFleet`, 6, async () => {
       const got = await api(`/api/maps/${mapId}`, { as: "b" });
