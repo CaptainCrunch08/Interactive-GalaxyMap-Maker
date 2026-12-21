@@ -63,6 +63,11 @@ The restore writes that revision's JSON as a **new** revision; membership, roles
 links stay as they are now. Operator restore remains available: download the object (`r2_key`
 from `map_revisions`) and save it through the app as the current campaign.
 
+Campaign files remain version 1 JSON. Import and export keep unknown extension fields.
+Create and save validate that JSON, then store the original body. Membership, roles and
+ownership come from D1, never from fields inside the campaign file. Play seats with
+malformed values are dropped on import; they do not grant access.
+
 ## Limits and abuse prevention
 
 Fixed limits live in `functions/_shared/limits.ts`: 8 MiB per campaign, 25 campaigns and

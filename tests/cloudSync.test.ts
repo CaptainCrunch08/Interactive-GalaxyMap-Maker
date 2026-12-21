@@ -183,6 +183,17 @@ const names = () => store.getState().mapOrder.map((id) => store.getState().maps[
 const rename = (name: string) => store.getState().setCampaignName(name);
 
 describe("cloud hydration", () => {
+  it("keeps an unpublished local-only galaxy when cloud maps load", async () => {
+    await boot("u-local-keep");
+    store.getState().setCampaignName("Browser only");
+    ws.flushWorkspace();
+    server.maps.set("cloud", serverMap("Cloud galaxy"));
+    await boot("u-local-keep");
+    expect(names()).toEqual(expect.arrayContaining(["Browser only", "Cloud galaxy"]));
+    await flush();
+    expect(server.maps.get("cloud")!.campaign.name).toBe("Cloud galaxy");
+  });
+
   it("a new account does not upload the starter galaxy until it is changed", async () => {
     await boot("u-new");
     await flush();

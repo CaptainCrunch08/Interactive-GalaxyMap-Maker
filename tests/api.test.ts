@@ -473,6 +473,72 @@ describe("map access", () => {
     expect(r2.objects.get("maps/guest/legacy.json")).toBe("{}");
   });
 
+  it("operator recovery assigns a permanent owner without trusting legacy seats", async () => {
+    const { env, db, r2 } = setup();
+    const user = await signedIn(db, env, "u-recovered");
+    db.sqlite
+      .prepare(
+        `INSERT INTO maps (id, owner_email, name, r2_key, created_at, updated_at, revision)
+         VALUES ('legacy-email', 'old@example.test', 'Old', 'maps/email/legacy.json', '', '', 1)`,
+      )
+      .run();
+    await r2.put(
+      "maps/email/legacy.json",
+      JSON.stringify(stubCampaign({ play: { active: false, playerEmailsByFactionId: { f1: "old@example.test" } } })),
+    );
+    expect((await call(env, mapById.onRequestGet, "/api/maps/legacy-email", { cookie: user, params: { id: "legacy-email" } })).status).toBe(
+      404,
+    );
+
+    db.sqlite
+      .prepare(
+        `UPDATE maps SET owner_user_id = 'u-recovered', owner_player_id = COALESCE(owner_player_id, 'pid-recovered')
+         WHERE id = 'legacy-email' AND owner_user_id IS NULL`,
+      )
+      .run();
+
+    const got = await call(env, mapById.onRequestGet, "/api/maps/legacy-email", {
+      cookie: user,
+      params: { id: "legacy-email" },
+    });
+    expect(got.status).toBe(200);
+    expect(await got.json()).toMatchObject({
+      role: "owner",
+      playerId: "pid-recovered",
+      campaign: { play: { playerEmailsByFactionId: { f1: "old@example.test" } } },
+    });
+    expect(db.rows(`SELECT owner_user_id, owner_player_id FROM maps WHERE id = 'legacy-email'`)).toEqual([
+      { owner_user_id: "u-recovered", owner_player_id: "pid-recovered" },
+    ]);
+  });
+
+  it("imported campaign JSON cannot grant ownership or membership", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const stranger = await signedIn(db, env, "stranger");
+    await createMap(env, owner, "m1");
+    const put = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: stubCampaign({
+          owner_user_id: "stranger",
+          ownerUserId: "stranger",
+          members: [{ userId: "stranger", role: "gm" }],
+          role: "owner",
+        }),
+        expectedRevision: 1,
+      },
+    });
+    expect(put.status).toBe(200);
+    expect(db.rows(`SELECT owner_user_id FROM maps WHERE id = 'm1'`)).toEqual([{ owner_user_id: "owner" }]);
+    expect(db.rows(`SELECT user_id, role FROM map_access WHERE map_id = 'm1'`)).toEqual([]);
+    expect(
+      (await call(env, mapById.onRequestGet, "/api/maps/m1", { cookie: stranger, params: { id: "m1" } })).status,
+    ).toBe(404);
+  });
+
   it("concurrent saves from the owner and a game master: one wins, the other gets a conflict", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");

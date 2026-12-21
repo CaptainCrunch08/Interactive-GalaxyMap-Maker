@@ -21,6 +21,7 @@ export function createDebouncedPersistStorage<S>(
   const writeNow = (name: string, value: StorageValue<S>) => {
     try {
       localStorage.setItem(name, JSON.stringify(value));
+      return true;
     } catch (err) {
       console.warn("[galaxy] localStorage setItem failed", err);
       if (typeof window !== "undefined") {
@@ -30,6 +31,7 @@ export function createDebouncedPersistStorage<S>(
           }),
         );
       }
+      return false;
     }
   };
 
@@ -39,9 +41,9 @@ export function createDebouncedPersistStorage<S>(
       timer = null;
     }
     if (!pending) return;
-    const { name, value } = pending;
+    const next = pending;
     pending = null;
-    writeNow(name, value);
+    if (!writeNow(next.name, next.value)) pending = next;
   };
 
   if (typeof window !== "undefined") {
