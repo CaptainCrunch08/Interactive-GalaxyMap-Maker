@@ -86,7 +86,7 @@ client IP. Stale counters are purged automatically.
 ## Security headers
 
 `public/_headers` sets the CSP and browser hardening headers for static assets (the CSP allows
-Google Identity Services and Google Fonts). `functions/api/_middleware.ts` sets `no-store` and
+Google Identity Services; fonts are served from `/fonts`). `functions/api/_middleware.ts` sets `no-store` and
 hardening headers on every API response and rejects cross-site state-changing requests.
 Preview hosts are served with `X-Robots-Tag: noindex`.
 
@@ -250,6 +250,68 @@ Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
 Services remains the only third-party script. Migration `0010_privacy.sql` adds
 `account_bans`. Apply it to staging before deploying code that writes bans.
 Production application still needs approval.
+
+### Data inventory (application)
+
+| Data | Purpose | Location | Access | Retention | Deletion |
+|---|---|---|---|---|---|
+| Google `sub`, email, display name | Sign-in and tester approval | D1 `users` | Server; email shown to the signed-in user | Until account deletion | Account deletion |
+| Internal account id | Ownership and support | D1; shown in the account dialog | Signed-in user; never sent to other members | Until account deletion | Account deletion |
+| Session cookie / hashed token | Stay signed in | Browser cookie; D1 `sessions` | HttpOnly cookie; hash in D1 | 14 idle days or 30 days | Sign-out, expiry purge on later sign-in, account deletion |
+| Login nonce cookie | Google sign-in CSRF check | Browser cookie | HttpOnly, 10 minutes | 10 minutes | Cleared after sign-in |
+| Campaign JSON and revisions | Save and restore galaxies | R2 objects; D1 metadata | Owner and current members | Active map until deleted; newest 5 revisions plus last daily save for 7 days | Owner delete; leftover objects queued in `r2_gc` |
+| Membership, player ids, display names | Shared play | D1 `map_access` | Owner sees roster without account ids | While membership lasts | Leave, removal, map delete, account deletion |
+| Invite tokens | Join a galaxy | D1 `map_share_links` | Owner API; anyone with the URL can peek | 1, 7, or 30 days | Revoke, replace, map delete. Expired rows currently remain until the next link change |
+| Campaign bans | Stop removed players rejoining | D1 `map_blocks`, `account_bans` | Server | Until the owner allows the player back, or the map is deleted | Owner unblock; map delete. `account_bans` survives account deletion |
+| Tester emails | Closed registration | D1 `beta_testers` | Operator | Until the operator removes the row | Operator SQL |
+| Rate-limit counters | Abuse prevention | D1 `rate_limits` | Server | About one day | Automatic purge on later sign-in |
+| Browser caches | Local editor and offline copy | `localStorage` keys per workspace | This browser only | Until the user clears site data or chooses to remove the cache | Sign-out cache removal; account deletion |
+| Cloudflare request logs | Hosting and security | Cloudflare | Cloudflare account | Cloudflare account settings; not configured in this repo | Cloudflare dashboard |
+| Operator backups | Disaster recovery | Outside the repository | Operator | Needs operator decision | Needs operator decision |
+
+Create and save validate campaign JSON, then store the original body. Gameplay
+actions still parse the stored campaign so the server can replay the move.
+
+### Cookies and third parties
+
+Essential cookies: `__Host-gmm_session` and `__Host-gmm_login`. Both are
+HttpOnly, Secure, SameSite=Strict. Local storage holds the signed-out
+workspace, each account cache, sync records, pending actions, an optional
+guest display name, and an optional local performance flag. Google Identity
+Services loads only when the sign-in dialog opens and may set Google cookies
+under Google's control. The application does not load advertising, analytics,
+or Google Fonts. A consent banner is not used for the essential cookies above.
+Whether Google sign-in cookies need a separate notice is an operator decision
+to confirm against the intended audience.
+
+### Copyright, complaints, and age
+
+Built-in UI labels already prefer generic names such as Factory and Undercity.
+Internal campaign JSON still uses identifiers such as `manufactorum`,
+`underhive`, and planet type `hive`. Those identifiers are part of saved
+campaign files; renaming them would be a format change and needs approval.
+User-entered campaign text is not scanned or rewritten.
+
+Copyright, abuse, and account complaints go through `/contact`. There is no
+contact form and no automated moderation. DMCA designated-agent registration
+has not been verified.
+
+A minimum age for cloud accounts is still undecided. The local editor does
+not require an account. The site does not collect birth dates.
+
+### Operator procedures (need approval before production use)
+
+- Expired sessions and stale rate-limit rows are purged on later Google sign-in.
+- Unused expired invite rows are not yet purged automatically.
+- Legacy maps with no `owner_user_id` stay hidden until recovery or an approved
+  retention policy. Production currently has 78 such maps.
+- R2 cleanup deletes only objects no longer referenced by `maps` or
+  `map_revisions`.
+- Account deletion removes the user, sessions, unshared owned maps, and
+  memberships. Shared owned maps must be transferred or deleted first.
+  Backups and D1 Time Travel can retain copies until they expire.
+- Do not apply production retention changes, production migrations, or
+  production deletion without approval and a fresh backup.
 
 ## Production release (accounts, gameplay actions, migrations 0004–0010)
 

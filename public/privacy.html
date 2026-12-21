@@ -43,7 +43,12 @@
         <li>
           <strong>Campaigns.</strong> Cloud galaxies, revision history, invite links, membership,
           campaign-specific player ids, display names chosen for a galaxy, and gameplay action
-          ids are stored so the campaign can be saved and shared.
+          ids are stored so the campaign can be saved and shared. Invite tokens are stored so the
+          owner can copy the current link.
+        </li>
+        <li>
+          <strong>Tester approval.</strong> While registration is closed, approved tester email
+          addresses are stored so those people can create an account.
         </li>
         <li>
           <strong>Abuse prevention.</strong> Short-lived request counters are keyed by account or
@@ -64,9 +69,10 @@
       <p>
         The site is hosted on Cloudflare Pages, with campaign metadata in Cloudflare D1 and
         campaign files in Cloudflare R2. Cloudflare processes requests, security logs, and
-        infrastructure data as the host. Google processes the sign-in flow when a user chooses
-        Google sign-in. Fonts are served from this site. No advertising or analytics scripts are
-        included in the application.
+        infrastructure data as the host, including IP address, user agent, and request metadata
+        needed to deliver and protect the site. Google processes the sign-in flow when a user
+        chooses Google sign-in. Fonts are served from this site. No advertising or analytics
+        scripts are included in the application.
       </p>
 
       <h2>Sharing</h2>

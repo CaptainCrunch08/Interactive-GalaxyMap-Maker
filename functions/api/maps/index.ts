@@ -10,7 +10,7 @@ import {
 } from "../../_shared/limits";
 import { listMapsForUser } from "../../_shared/mapsDb";
 import { createMapWithRevision } from "../../_shared/revisions";
-import { validateCampaignJson } from "../../../src/lib/io";
+import { validateCampaign } from "../../../src/lib/io";
 import { requireAcceptedTerms } from "../../_shared/terms";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -56,7 +56,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         : "Untitled Galaxy");
     const campaign = body.campaign ?? { version: 1, name, factions: [], systems: [], planets: [] };
     try {
-      validateCampaignJson(JSON.stringify(campaign));
+      validateCampaign(campaign);
     } catch {
       throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
     }

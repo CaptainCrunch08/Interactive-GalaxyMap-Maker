@@ -4,6 +4,7 @@ import * as terms from "../functions/api/account/terms";
 import * as accountExport from "../functions/api/account/export";
 import * as accountDelete from "../functions/api/account/delete";
 import * as mapsIndex from "../functions/api/maps/index";
+import * as mapItem from "../functions/api/maps/[id]";
 import * as members from "../functions/api/maps/[id]/members";
 import * as join from "../functions/api/share/join";
 import * as shareLink from "../functions/api/maps/[id]/share-link";
@@ -128,5 +129,57 @@ describe("privacy and account lifecycle", () => {
     });
     expect(rejoined.status).toBe(403);
     expect(await rejoined.json()).toMatchObject({ code: "removed_by_owner" });
+  });
+
+  it("asks existing accounts to accept a newer terms version", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-old-terms");
+    db.sqlite.prepare(`UPDATE users SET terms_version = '2026-01-01' WHERE id = 'u-old-terms'`).run();
+    const meBody = await (await call(env, me.onRequestGet, "/api/me", { cookie })).json();
+    expect(meBody).toMatchObject({ needsTerms: true, termsVersion: "2026-01-01" });
+    expect((await createMap(env, cookie, "blocked-old")).status).toBe(403);
+  });
+
+  it("rejects campaign reads and account export for the wrong account", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-export");
+    const other = await signedIn(db, env, "other-export");
+    await createMap(env, owner, "secret-map");
+    const stolen = await call(env, mapItem.onRequestGet, "/api/maps/secret-map", {
+      cookie: other,
+      params: { id: "secret-map" },
+    });
+    expect(stolen.status).toBe(404);
+    const exported = await call(env, accountExport.onRequestGet, "/api/account/export", { cookie: other });
+    const body = (await exported.json()) as { maps: { id: string }[] };
+    expect(body.maps.map((m) => m.id)).not.toContain("secret-map");
+  });
+
+  it("requires a recent sign-in before account deletion", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-stale");
+    db.sqlite
+      .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-stale'`)
+      .run();
+    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+      method: "POST",
+      cookie,
+      body: { confirm: "DELETE" },
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "reauth_required" });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-stale'`)).toHaveLength(1);
+  });
+
+  it("does not put Google subject or session hashes in API errors", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-secret");
+    const denied = await call(env, mapsIndex.onRequestPost, "/api/maps", {
+      method: "POST",
+      cookie,
+      body: { id: "bad", campaign: { version: 2 } },
+    });
+    const text = JSON.stringify(await denied.json());
+    expect(text).not.toMatch(/sub-u-secret|google_sub|token_hash/);
   });
 });

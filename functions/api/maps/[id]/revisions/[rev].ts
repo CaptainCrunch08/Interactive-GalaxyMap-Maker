@@ -13,7 +13,7 @@ import {
   maintainRevisions,
   readStoredRevision,
 } from "../../../../_shared/revisions";
-import { parseCampaignJson } from "../../../../../src/lib/io";
+import { validateCampaignJson } from "../../../../../src/lib/io";
 
 function revisionParam(value: string | string[] | undefined): number | null {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
@@ -82,7 +82,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const stored = await readStoredRevision(context.env, mapId, revision);
     if (!stored) return json({ error: "Revision not found" }, 404);
     try {
-      parseCampaignJson(stored.body);
+      validateCampaignJson(stored.body);
     } catch {
       throw new ApiError("That revision cannot be restored", 422, { code: "invalid_campaign" });
     }

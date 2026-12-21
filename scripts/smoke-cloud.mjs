@@ -121,7 +121,15 @@ async function main() {
   check("terms page reachable without sign-in", terms.status === 200 && (await terms.text()).includes("<title>Terms"));
   const contact = await fetch(`${base}/contact`);
   check("contact page reachable without sign-in", contact.status === 200 && (await contact.text()).includes("<title>Contact"));
-  check("static pages do not load Google Fonts", !csp.includes("fonts.googleapis.com") && !csp.includes("fonts.gstatic.com"));
+  const homeHtml = await (await fetch(`${base}/`)).text();
+  check(
+    "static pages do not load Google Fonts",
+    !csp.includes("fonts.googleapis.com") &&
+      !csp.includes("fonts.gstatic.com") &&
+      !homeHtml.includes("fonts.googleapis.com") &&
+      homeHtml.includes("/fonts/Orbitron-Variable.ttf"),
+  );
+  check("homepage does not load Google Identity Services until sign-in", !homeHtml.includes("accounts.google.com/gsi/client"));
 
   const me = await api("/api/me");
   check("/api/me signed out → 401", me.status === 401, me.status);
@@ -160,6 +168,15 @@ async function main() {
   // ---------------------------------------------------------- signed in
   const meA = await api("/api/me", { as: "a" });
   check("/api/me with session", meA.status === 200 && meA.data?.id === users.a, meA.status);
+  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-21", JSON.stringify(meA.data));
+  const exported = await api("/api/account/export", { as: "a" });
+  check(
+    "account export returns only this account",
+    exported.status === 200 && exported.data?.account?.id === users.a && !JSON.stringify(exported.data).includes("google_sub"),
+    exported.status,
+  );
+  const signedOutExport = await api("/api/account/export");
+  check("signed-out account export → 401", signedOutExport.status === 401, signedOutExport.status);
   const mismatch = await api("/api/maps", { as: "a", headers: { "X-Account-Id": users.b } });
   check("account switched in another tab → 409", mismatch.status === 409, mismatch.status);
 
@@ -186,6 +203,12 @@ async function main() {
   const bList = await api("/api/maps", { as: "b" });
   check("other account cannot read or save", bRead.status === 404 && bPut.status === 404, `${bRead.status}/${bPut.status}`);
   check("other account's list excludes the map", bList.status === 200 && !bList.data.maps.some((m) => m.id === mapId));
+  const otherExport = await api("/api/account/export", { as: "b" });
+  check(
+    "another account's export excludes this map",
+    otherExport.status === 200 && !otherExport.data?.maps?.some((m) => m.id === mapId),
+    otherExport.status,
+  );
 
   const link = await api(`/api/maps/${mapId}/share-link`, { method: "POST", as: "a", body: { role: "player", expiresInDays: 1 } });
   const token = link.data?.link?.token;
@@ -232,6 +255,15 @@ async function main() {
   check("delete removes D1 rows", del.status === 204 && rows[0].maps === 0 && rows[0].revs === 0 && rows[0].blocks === 0 && rows[0].actions === 0, del.status);
   const lingering = allKeys.filter((k) => !queued.includes(k) && r2Exists(k));
   check("deleted map's R2 objects are removed or queued for removal", allKeys.length > 0 && lingering.length === 0, `${lingering.length} left`);
+
+  d1(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = '${users.b}'`);
+  const reauthDelete = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: "DELETE" } });
+  check("account deletion needs a recent sign-in", reauthDelete.status === 403 && reauthDelete.data?.code === "reauth_required", reauthDelete.status);
+  d1(`UPDATE users SET last_login_at = '${new Date().toISOString()}' WHERE id = '${users.b}'`);
+  const deleted = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: "DELETE" } });
+  const afterDelete = await api("/api/me", { as: "b" });
+  const gone = d1(`SELECT COUNT(*) AS n FROM users WHERE id = '${users.b}'`);
+  check("account deletion ends the session and removes the account", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);
 
   const out = await api("/api/auth/logout", { method: "POST", as: "a", body: { everywhere: true } });
   const afterOut = await api("/api/me", { as: "a" });

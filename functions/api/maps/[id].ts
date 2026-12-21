@@ -28,12 +28,12 @@ import {
   readActiveRevision,
   sweepGarbage,
 } from "../../_shared/revisions";
-import { validateCampaignJson } from "../../../src/lib/io";
+import { validateCampaign } from "../../../src/lib/io";
 import { requireAcceptedTerms } from "../../_shared/terms";
 
 function assertCampaignJson(campaign: unknown): void {
   try {
-    validateCampaignJson(JSON.stringify(campaign));
+    validateCampaign(campaign);
   } catch {
     throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
   }
