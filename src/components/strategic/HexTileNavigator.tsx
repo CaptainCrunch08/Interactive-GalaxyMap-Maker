@@ -15,6 +15,7 @@ import {
 } from "../../lib/planetTerrain";
 import { getFactionById } from "../../lib/territory";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { CollapsibleHudPanel } from "./CollapsibleHudPanel";
 import { StationMazeNavigator } from "./StationMazeNavigator";
 
 type TileRow = {
@@ -25,7 +26,13 @@ type TileRow = {
   occupied: boolean;
 };
 
-export function HexTileNavigator({ planet }: { planet: Planet }) {
+export function HexTileNavigator({
+  planet,
+  collapsible = false,
+}: {
+  planet: Planet;
+  collapsible?: boolean;
+}) {
   const campaign = useCampaignStore((s) => s.campaign);
   const selectedArmyId = useCampaignStore((s) => s.selectedArmyId);
   const selectSettlement = useCampaignStore((s) => s.selectSettlement);
@@ -138,14 +145,11 @@ export function HexTileNavigator({ planet }: { planet: Planet }) {
   };
 
   if (planet.type === "warp_gate") {
-    return <StationMazeNavigator planet={planet} />;
+    return <StationMazeNavigator planet={planet} collapsible={collapsible} />;
   }
 
-  return (
-    <section className="hud-panel pointer-events-auto p-3 space-y-2 max-h-[42vh] overflow-y-auto">
-      <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.16em]">
-        Hex list
-      </h2>
+  const body = (
+    <>
       <p className="text-[11px] text-muted">
         Select a hex by number, owner, terrain, or occupant. Adjacent hexes are
         listed after a selection.
@@ -252,6 +256,28 @@ export function HexTileNavigator({ planet }: { planet: Planet }) {
           </li>
         ))}
       </ul>
-    </section>
+    </>
+  );
+
+  if (!collapsible) {
+    return (
+      <section className="hud-panel pointer-events-auto p-3 space-y-2 max-h-[42vh] overflow-y-auto">
+        <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.16em]">
+          Hex list
+        </h2>
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <CollapsibleHudPanel
+      title="Hex list"
+      fill
+      className="overflow-hidden flex flex-col"
+      bodyClassName="px-3 pb-3 space-y-2 overflow-y-auto min-h-0 flex-1"
+    >
+      {body}
+    </CollapsibleHudPanel>
   );
 }

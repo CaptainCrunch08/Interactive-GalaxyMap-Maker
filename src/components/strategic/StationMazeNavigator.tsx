@@ -24,9 +24,16 @@ import {
 import { getFactionById } from "../../lib/territory";
 import { engageTargetsForStationArmy } from "../../lib/battleResolve";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { CollapsibleHudPanel } from "./CollapsibleHudPanel";
 
 /** Keyboard and screen-reader alternative for the warp-gate station maze. */
-export function StationMazeNavigator({ planet }: { planet: Planet }) {
+export function StationMazeNavigator({
+  planet,
+  collapsible = false,
+}: {
+  planet: Planet;
+  collapsible?: boolean;
+}) {
   const campaign = useCampaignStore((s) => s.campaign);
   const selectedArmyId = useCampaignStore((s) => s.selectedArmyId);
   const selectArmy = useCampaignStore((s) => s.selectArmy);
@@ -151,11 +158,8 @@ export function StationMazeNavigator({ planet }: { planet: Planet }) {
           (tile) => tile !== selectedTile && isStationTileVisible(tile, visible),
         );
 
-  return (
-    <section className="hud-panel pointer-events-auto p-3 space-y-2 max-h-[42vh] lg:max-h-full overflow-y-auto">
-      <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.16em]">
-        Station corridors
-      </h2>
+  const body = (
+    <>
       <p className="text-[11px] text-muted">
         Review visible rooms, connections, occupants, and actions. Hidden
         corridors stay off this list until a detachment reveals them. Sealed
@@ -256,6 +260,27 @@ export function StationMazeNavigator({ planet }: { planet: Planet }) {
           </li>
         ))}
       </ul>
-    </section>
+    </>
+  );
+
+  if (!collapsible) {
+    return (
+      <section className="hud-panel pointer-events-auto p-3 space-y-2 max-h-[42vh] lg:max-h-full overflow-y-auto">
+        <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.16em]">
+          Station corridors
+        </h2>
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <CollapsibleHudPanel
+      title="Station corridors"
+      className="max-h-[42vh] lg:max-h-full overflow-hidden flex flex-col"
+      bodyClassName="px-3 pb-3 space-y-2 overflow-y-auto min-h-0 flex-1"
+    >
+      {body}
+    </CollapsibleHudPanel>
   );
 }

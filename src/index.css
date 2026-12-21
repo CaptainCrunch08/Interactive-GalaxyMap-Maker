@@ -80,6 +80,16 @@ body {
   outline-offset: 2px;
 }
 
+.hud-disclosure-toggle {
+  min-height: 1.75rem;
+  min-width: 1.5rem;
+}
+
+.hud-panel .hud-disclosure-toggle:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: -2px;
+}
+
 .text-danger {
   color: var(--color-danger);
 }

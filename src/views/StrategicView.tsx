@@ -36,6 +36,7 @@ import { StationMapView } from "./StationMapView";
 import { supportsStrategicSurface } from "../lib/planetClass";
 import { settlementTileSet } from "../lib/settlements";
 import { HexTileNavigator } from "../components/strategic/HexTileNavigator";
+import { CollapsibleHudPanel } from "../components/strategic/CollapsibleHudPanel";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
 import { planetControllerContribution } from "../lib/districtBuffs";
 
@@ -346,7 +347,7 @@ export function StrategicView() {
       : null;
 
   return (
-    <div className="relative h-full w-full galaxy-bg overflow-hidden flex flex-col">
+    <div className="@container/strategic relative h-full w-full galaxy-bg overflow-hidden flex flex-col">
       <div className="galaxy-nebula pointer-events-none absolute inset-0 opacity-50" />
 
       <div className="relative z-[1] shrink-0 px-4 pt-3 pb-1 text-center">
@@ -370,11 +371,11 @@ export function StrategicView() {
         </p>
       </div>
 
-      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2 flex flex-col lg:flex-row gap-2">
-        <div className="w-full lg:w-64 shrink-0 overflow-hidden max-h-[36vh] lg:max-h-none">
-          <HexTileNavigator planet={planet} />
+      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2 flex flex-col @min-[56rem]/strategic:block">
+        <div className="w-full @min-[56rem]/strategic:absolute @min-[56rem]/strategic:top-0 @min-[56rem]/strategic:left-2 @min-[56rem]/strategic:z-[3] @min-[56rem]/strategic:w-64 shrink-0 overflow-hidden flex flex-col min-h-0 max-h-[min(32cqh,14rem)] @min-[56rem]/strategic:max-h-[calc(100%-0.5rem)]">
+          <HexTileNavigator planet={planet} collapsible />
         </div>
-        <div className="relative flex-1 min-w-0 min-h-0">
+        <div className="relative flex-1 min-w-0 min-h-[16rem] @min-[56rem]/strategic:min-h-0 @min-[56rem]/strategic:absolute @min-[56rem]/strategic:inset-0">
         <HexPlanet
           planetId={planet.id}
           planetType={planet.type}
@@ -524,26 +525,22 @@ export function StrategicView() {
             );
           }}
         />
-        </div>
-      </div>
 
       {play.active && turnContribution && turnFaction && (
-        <div className="absolute top-16 left-4 z-[3] pointer-events-none">
-          <div className="hud-panel pointer-events-auto w-[min(15.5rem,calc(100vw-2rem))] px-3 py-2.5 space-y-2 border border-panel-border/80">
-            <div className="flex items-center gap-2">
+        <div className="absolute top-2 left-2 z-[3] pointer-events-none @min-[56rem]/strategic:left-[17.5rem]">
+          <CollapsibleHudPanel
+            title="Your yield"
+            subtitle={`${turnFaction.name} · ${planet.name}`}
+            className="w-[min(15.5rem,calc(100%-1rem))] border border-panel-border/80"
+            bodyClassName="px-3 pb-2.5 space-y-2"
+            leading={
               <span
                 className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
                 style={{ background: turnFaction.color }}
+                aria-hidden
               />
-              <div className="min-w-0">
-                <p className="font-display text-[10px] uppercase tracking-[0.16em] text-cyan truncate">
-                  Your yield
-                </p>
-                <p className="text-[10px] text-muted truncate">
-                  {turnFaction.name} · {planet.name}
-                </p>
-              </div>
-            </div>
+            }
+          >
             <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[11px]">
               <dt className="text-muted">Activation</dt>
               <dd className="text-star text-right tabular-nums">
@@ -613,22 +610,19 @@ export function StrategicView() {
                   </span>
                 )}
             </div>
-          </div>
+          </CollapsibleHudPanel>
         </div>
       )}
 
       {selectedFamousBattle && (
-        <div className="absolute left-1/2 top-[4.5rem] z-[3] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 pointer-events-auto">
-          <div className="hud-panel border border-brass/40 bg-void/95 px-4 py-3 shadow-lg shadow-black/40">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-display text-[10px] uppercase tracking-[0.2em] text-brass">
-                  Site of a Famous Battle
-                </p>
-                <h2 className="font-display mt-1 text-sm uppercase tracking-wider text-cyan">
-                  {VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
-                </h2>
-              </div>
+        <div className="absolute left-1/2 top-2 z-[3] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 pointer-events-auto">
+          <CollapsibleHudPanel
+            title="Site of a Famous Battle"
+            subtitle={VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
+            className="border border-brass/40 bg-void/95 shadow-lg shadow-black/40"
+            bodyClassName="px-4 pb-3"
+
+            headerRight={
               <button
                 type="button"
                 className="hud-btn shrink-0 text-[10px]"
@@ -637,8 +631,12 @@ export function StrategicView() {
               >
                 Close
               </button>
-            </div>
-            <dl className="mt-3 space-y-1.5 text-[11px] text-fog/90">
+            }
+          >
+            <h3 className="font-display mb-2 text-sm uppercase tracking-wider text-cyan">
+              {VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
+            </h3>
+            <dl className="space-y-1.5 text-[11px] text-fog/90">
               <div className="flex justify-between gap-3">
                 <dt className="text-brass/80">Date</dt>
                 <dd className="text-right text-fog">
@@ -677,17 +675,19 @@ export function StrategicView() {
               A lasting monument to a battle won against the odds on{" "}
               {planet.name}.
             </p>
-          </div>
+          </CollapsibleHudPanel>
         </div>
       )}
 
       {/* Right rail: place / paint / legend stacked so they never overlap. */}
-      <div className="absolute top-16 bottom-3 right-4 z-[2] flex w-[18rem] flex-col gap-2 pointer-events-none">
+      <div className="absolute top-2 bottom-2 right-2 z-[2] flex w-[min(18rem,calc(100%-1rem))] flex-col gap-2 pointer-events-none">
         {editTerrain && (
-          <div className="hud-panel pointer-events-auto min-h-0 flex-1 overflow-y-auto px-3 py-2 text-[10px] space-y-2">
-            <p className="font-display uppercase tracking-wider text-cyan">
-              Place on surface
-            </p>
+          <CollapsibleHudPanel
+            title="Place on surface"
+            grow
+            className="overflow-hidden flex flex-col text-[10px]"
+            bodyClassName="px-3 pb-2 space-y-2 overflow-y-auto min-h-0 flex-1"
+          >
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -797,14 +797,15 @@ export function StrategicView() {
                 ))}
               </div>
             </div>
-          </div>
+          </CollapsibleHudPanel>
         )}
 
         {editTerrain && (
-          <div className="hud-panel pointer-events-auto shrink-0 px-3 py-2 text-[10px] space-y-2 max-h-[38%] overflow-y-auto">
-            <p className="font-display uppercase tracking-wider text-cyan">
-              Paint tile type
-            </p>
+          <CollapsibleHudPanel
+            title="Paint tile type"
+            className="max-h-[38%] overflow-hidden flex flex-col text-[10px]"
+            bodyClassName="px-3 pb-2 space-y-2 overflow-y-auto min-h-0 flex-1"
+          >
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -881,13 +882,14 @@ export function StrategicView() {
                 </button>
               ))}
             </div>
-          </div>
+          </CollapsibleHudPanel>
         )}
 
-        <div className="hud-panel pointer-events-auto shrink-0 px-3 py-2 text-[10px] space-y-1 min-w-[9rem] self-end">
-          <p className="font-display uppercase tracking-wider text-cyan mb-1">
-            Terrain
-          </p>
+        <CollapsibleHudPanel
+          title="Terrain"
+          className="min-w-[9rem] self-end text-[10px]"
+          bodyClassName="px-3 pb-2 space-y-1"
+        >
           {legend.length === 0 ? (
             <p className="text-muted">No terrain sampled.</p>
           ) : (
@@ -901,12 +903,18 @@ export function StrategicView() {
               </div>
             ))
           )}
-        </div>
+        </CollapsibleHudPanel>
       </div>
 
-      <div className="absolute bottom-3 left-4 z-[2] pointer-events-none">
-        <div className="hud-panel px-3 py-1.5 text-[11px] text-muted max-w-[min(28rem,calc(100vw-20rem))]">
+      <div className="absolute bottom-2 left-2 right-2 z-[2] pointer-events-none @min-[56rem]/strategic:left-[17.5rem] @min-[56rem]/strategic:right-[min(19.5rem,calc(100%-1rem))]">
+        <CollapsibleHudPanel
+          title="Hint"
+          className="max-w-[min(28rem,100%)]"
+          bodyClassName="px-3 pb-1.5 text-[11px] text-muted"
+        >
           {hint}
+        </CollapsibleHudPanel>
+      </div>
         </div>
       </div>
 

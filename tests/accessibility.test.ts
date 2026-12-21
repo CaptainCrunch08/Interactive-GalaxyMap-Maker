@@ -36,5 +36,7 @@ describe("layout accessibility styles", () => {
     expect(css).toMatch(/\.icon-btn\s*\{[^}]*min-width:\s*1\.5rem/);
     expect(css).toMatch(/\.icon-btn\s*\{[^}]*min-height:\s*1\.5rem/);
     expect(css).toMatch(/\.hud-btn\s*\{[^}]*min-height:\s*1\.75rem/);
+    expect(css).toMatch(/\.hud-disclosure-toggle\s*\{[^}]*min-height:\s*1\.75rem/);
+    expect(css).toMatch(/\.hud-disclosure-toggle\s*\{[^}]*min-width:\s*1\.5rem/);
   });
 });

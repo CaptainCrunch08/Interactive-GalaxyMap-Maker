@@ -71,14 +71,22 @@ function ContentsChrome({
   onBack,
   canUndo,
   onUndo,
+  placement = "overlay",
 }: {
   title: string;
   onBack: () => void;
   canUndo: boolean;
   onUndo: () => void;
+  placement?: "overlay" | "bar";
 }) {
   return (
-    <div className="absolute top-3 left-3 z-20 hud-panel flex flex-wrap items-center gap-2 px-2 py-2">
+    <div
+      className={
+        placement === "bar"
+          ? "relative z-20 shrink-0 mx-2 mt-2 hud-panel flex flex-wrap items-center gap-2 px-2 py-2"
+          : "absolute top-3 left-3 z-20 hud-panel flex flex-wrap items-center gap-2 px-2 py-2"
+      }
+    >
       <button type="button" className="hud-btn" onClick={onBack}>
         ← Back
       </button>
@@ -301,14 +309,17 @@ export function EditGalaxyContentsPanel() {
 
   if (viewLevel === "strategic") {
     return (
-      <div className="flex-1 min-h-0 relative h-full overflow-hidden">
+      <div className="flex-1 min-h-0 relative h-full overflow-hidden flex flex-col">
         <ContentsChrome
           title={focusedPlanet?.name ?? "Strategic"}
           onBack={goBack}
           canUndo={canUndo}
           onUndo={() => undoContentsEdit()}
+          placement="bar"
         />
-        <StrategicView />
+        <div className="flex-1 min-h-0 relative">
+          <StrategicView />
+        </div>
       </div>
     );
   }
