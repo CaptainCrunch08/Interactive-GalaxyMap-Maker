@@ -193,6 +193,17 @@ describe("invitations", () => {
     expect(access(db, "late")).toBeUndefined();
   });
 
+  it("purges expired invite rows", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    await createMap(env, owner, "m1");
+    await inviteToken(env, owner, "m1", { expiresInDays: 1 });
+    db.sqlite.prepare(`UPDATE map_share_links SET expires_at = '2000-01-01T00:00:00.000Z'`).run();
+    const { purgeExpiredShareLinks } = await import("../functions/_shared/mapsDb");
+    await purgeExpiredShareLinks(env, new Date());
+    expect(db.rows(`SELECT token FROM map_share_links`)).toHaveLength(0);
+  });
+
   it("a new link invalidates the old one, even when created concurrently", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");

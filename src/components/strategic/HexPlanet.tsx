@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { prefersReducedMotion } from "../../lib/reducedMotion";
 import type {
   Army,
   ArmySymbol,
@@ -1651,7 +1652,7 @@ export function HexPlanet({
     scene.add(planet);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = !prefersReducedMotion();
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.minDistance = 2.4;
@@ -1720,6 +1721,11 @@ export function HexPlanet({
       const angle = from.angleTo(to);
       if (angle < 0.02) return;
 
+      if (prefersReducedMotion()) {
+        planet.quaternion.copy(to);
+        faceAnim = null;
+        return;
+      }
       const duration = THREE.MathUtils.clamp(0.3 + angle * 0.25, 0.35, 0.7);
       faceAnim = { from, to: to.clone(), t: 0, duration };
     };

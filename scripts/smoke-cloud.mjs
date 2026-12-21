@@ -121,6 +121,17 @@ async function main() {
   check("terms page reachable without sign-in", terms.status === 200 && (await terms.text()).includes("<title>Terms"));
   const contact = await fetch(`${base}/contact`);
   check("contact page reachable without sign-in", contact.status === 200 && (await contact.text()).includes("<title>Contact"));
+  const accessibility = await fetch(`${base}/accessibility`);
+  const accessibilityText = await accessibility.text();
+  check(
+    "accessibility page reachable without sign-in",
+    accessibility.status === 200 &&
+      accessibilityText.includes("<title>Accessibility") &&
+      accessibilityText.includes("warp-gate corridor"),
+  );
+  const favicon = await fetch(`${base}/favicon.svg`);
+  const faviconText = await favicon.text();
+  check("favicon is the Galaxy Map Maker icon", favicon.status === 200 && faviconText.includes("Galaxy Map Maker") && !faviconText.includes("vite"));
   const homeHtml = await (await fetch(`${base}/`)).text();
   check(
     "static pages do not load Google Fonts",

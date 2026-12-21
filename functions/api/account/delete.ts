@@ -2,7 +2,7 @@ import type { Env } from "../../types";
 import { SESSION_COOKIE, clearCookie, requireUser } from "../../_shared/auth";
 import { ApiError, handleError, json, readJson } from "../../_shared/http";
 import { limitRequests } from "../../_shared/limits";
-import { leaveMap } from "../../_shared/mapsDb";
+import { banSubjectKey, leaveMap } from "../../_shared/mapsDb";
 import { deleteMapWithRevisions, sweepGarbage } from "../../_shared/revisions";
 import { RECENT_AUTH_MS } from "../../_shared/terms";
 
@@ -57,11 +57,17 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       await leaveMap(context.env, row.map_id, user.id);
     }
 
+    const banKey = await banSubjectKey(account.google_sub);
     await context.env.DB.batch([
       context.env.DB.prepare(
         `INSERT OR IGNORE INTO account_bans (google_sub, map_id, created_at)
          SELECT ?, map_id, created_at FROM map_blocks WHERE user_id = ?`,
-      ).bind(account.google_sub, user.id),
+      ).bind(banKey, user.id),
+      context.env.DB.prepare(
+        `INSERT OR IGNORE INTO account_bans (google_sub, map_id, created_at)
+         SELECT ?, map_id, created_at FROM account_bans WHERE google_sub = ?`,
+      ).bind(banKey, account.google_sub),
+      context.env.DB.prepare(`DELETE FROM account_bans WHERE google_sub = ?`).bind(account.google_sub),
       context.env.DB.prepare(`DELETE FROM map_blocks WHERE user_id = ?`).bind(user.id),
       context.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(user.id),
       context.env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(user.id),

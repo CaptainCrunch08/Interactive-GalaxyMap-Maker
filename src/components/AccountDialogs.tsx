@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { trapTabKey } from "../lib/focusTrap";
 import {
   CloudApiError,
   completeGoogleSignIn,
@@ -142,7 +143,7 @@ export function GoogleSignInButton({
       </p>
       {error && (
         <div className="space-y-1.5 text-center" role="alert">
-          <p className="text-[11px] text-crimson leading-relaxed">{error}</p>
+          <p className="text-[11px] text-danger leading-relaxed">{error}</p>
           {status === "ready" && (
             <button type="button" className="hud-btn text-[11px]" onClick={() => setAttempt((n) => n + 1)}>
               Try again
@@ -168,6 +169,10 @@ export function PolicyLinks() {
       <a className="underline hover:text-cyan" href="/contact" target="_blank" rel="noreferrer">
         Contact
       </a>
+      {" · "}
+      <a className="underline hover:text-cyan" href="/accessibility" target="_blank" rel="noreferrer">
+        Accessibility
+      </a>
     </p>
   );
 }
@@ -189,6 +194,7 @@ export function Dialog({
     panel.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && onClose) onClose();
+      if (panel.current) trapTabKey(e, panel.current);
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -297,7 +303,7 @@ export function AccountDialog({
         <span>Remove this account&apos;s galaxies cached in this browser when signing out</span>
       </label>
       {error && (
-        <p className="text-[11px] text-crimson leading-relaxed" role="alert">
+        <p className="text-[11px] text-danger leading-relaxed" role="alert">
           {error}
         </p>
       )}

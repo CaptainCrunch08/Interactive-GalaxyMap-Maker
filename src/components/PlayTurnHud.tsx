@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { FactionSwatch } from "./FactionSwatch";
 import { formatPlayerLabel } from "../lib/guestIdentity";
 import { canRunCampaign } from "../lib/cloudMapsApi";
 import {
@@ -91,11 +92,7 @@ export function PlayTurnHud() {
       ) : (
         <>
           <div className="hud-panel flex items-center gap-2 px-2.5 py-1 text-[11px]">
-            <span
-              className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-              style={{ background: activeFaction?.color ?? "#6a8296" }}
-              aria-hidden
-            />
+            <FactionSwatch color={activeFaction?.color} />
             <span className="text-muted whitespace-nowrap">
               Round {play.round}
             </span>
@@ -168,7 +165,7 @@ export function PlayTurnHud() {
             <span className="flex items-center gap-1">
               <button
                 type="button"
-                className="hud-btn text-crimson"
+                className="hud-btn text-danger"
                 onClick={() => {
                   stopPlayCampaign();
                   setConfirmEnd(false);

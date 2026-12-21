@@ -7,7 +7,20 @@ import type {
   MapShareLink,
   MemberRole,
 } from "../types";
+import { sha256Hex } from "./auth";
 import { ApiError } from "./http";
+
+/** Hash a Google subject before storing a durable campaign ban. */
+export async function banSubjectKey(googleSub: string): Promise<string> {
+  return sha256Hex(googleSub);
+}
+
+/** Drop invite rows whose expiry has already passed. */
+export async function purgeExpiredShareLinks(env: Env, now = new Date()): Promise<void> {
+  await env.DB.prepare(`DELETE FROM map_share_links WHERE expires_at <= ?`)
+    .bind(now.toISOString())
+    .run();
+}
 
 /**
  * `owner_user_id` is the authoritative owner. Maps with a NULL owner are
@@ -248,7 +261,10 @@ export async function removeAndBlockMember(
 ): Promise<boolean> {
   const userId = await memberUserId(env, mapId, playerId);
   if (!userId) return false;
-  await env.DB.batch([
+  const account = await env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
+    .bind(userId)
+    .first<{ google_sub: string }>();
+  const statements = [
     env.DB.prepare(
       `INSERT INTO map_blocks (map_id, user_id, player_id, display_name, created_at)
        SELECT map_id, user_id, player_id, display_name, ?3 FROM map_access
@@ -256,11 +272,15 @@ export async function removeAndBlockMember(
        ON CONFLICT(map_id, user_id) DO NOTHING`,
     ).bind(mapId, userId, createdAt),
     env.DB.prepare(`DELETE FROM map_access WHERE map_id = ? AND user_id = ?`).bind(mapId, userId),
-    env.DB.prepare(
-      `INSERT OR IGNORE INTO account_bans (google_sub, map_id, created_at)
-       SELECT google_sub, ?, ? FROM users WHERE id = ?`,
-    ).bind(mapId, createdAt, userId),
-  ]);
+  ];
+  if (account) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO account_bans (google_sub, map_id, created_at) VALUES (?, ?, ?)`,
+      ).bind(await banSubjectKey(account.google_sub), mapId, createdAt),
+    );
+  }
+  await env.DB.batch(statements);
   return true;
 }
 
@@ -288,11 +308,16 @@ export async function unblockMember(env: Env, mapId: string, playerId: string): 
     .bind(mapId, playerId)
     .run();
   if (blocked) {
-    await env.DB.prepare(
-      `DELETE FROM account_bans WHERE map_id = ? AND google_sub = (SELECT google_sub FROM users WHERE id = ?)`,
-    )
-      .bind(mapId, blocked.user_id)
-      .run();
+    const account = await env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
+      .bind(blocked.user_id)
+      .first<{ google_sub: string }>();
+    if (account) {
+      await env.DB.prepare(
+        `DELETE FROM account_bans WHERE map_id = ? AND google_sub IN (?, ?)`,
+      )
+        .bind(mapId, account.google_sub, await banSubjectKey(account.google_sub))
+        .run();
+    }
   }
 }
 
@@ -446,6 +471,10 @@ export async function joinWithInvite(
   env: Env,
   args: { token: string; userId: string; displayName: string | null; now: string },
 ): Promise<JoinOutcome> {
+  const account = await env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
+    .bind(args.userId)
+    .first<{ google_sub: string }>();
+  const banKey = account ? await banSubjectKey(account.google_sub) : "";
   const inserted = await env.DB.prepare(
     `INSERT INTO map_access (map_id, user_id, player_id, role, display_name, created_at)
      SELECT s.map_id, ?2, ?3, CASE s.role WHEN 'viewer' THEN 'viewer' ELSE 'player' END, ?4, ?5
@@ -455,12 +484,12 @@ export async function joinWithInvite(
        AND NOT EXISTS (SELECT 1 FROM map_blocks b WHERE b.map_id = s.map_id AND b.user_id = ?2)
        AND NOT EXISTS (
          SELECT 1 FROM account_bans ban
-         JOIN users u ON u.google_sub = ban.google_sub
-         WHERE ban.map_id = s.map_id AND u.id = ?2
+         JOIN users u ON u.id = ?2
+         WHERE ban.map_id = s.map_id AND ban.google_sub IN (u.google_sub, ?6)
        )
      ON CONFLICT(map_id, user_id) DO NOTHING`,
   )
-    .bind(args.token, args.userId, newPlayerId(), args.displayName, args.now)
+    .bind(args.token, args.userId, newPlayerId(), args.displayName, args.now, banKey)
     .run();
   if ((inserted.meta.changes ?? 0) > 0) return "joined";
 
@@ -469,11 +498,11 @@ export async function joinWithInvite(
   if (link.ownerId === args.userId) return "already_member";
   const state = await env.DB.prepare(
     `SELECT (SELECT 1 FROM map_blocks WHERE map_id = ?1 AND user_id = ?2) AS blocked,
-            (SELECT 1 FROM account_bans ban JOIN users u ON u.google_sub = ban.google_sub
-              WHERE ban.map_id = ?1 AND u.id = ?2) AS banned,
+            (SELECT 1 FROM account_bans ban JOIN users u ON u.id = ?2
+              WHERE ban.map_id = ?1 AND ban.google_sub IN (u.google_sub, ?3)) AS banned,
             (SELECT 1 FROM map_access WHERE map_id = ?1 AND user_id = ?2) AS member`,
   )
-    .bind(link.mapId, args.userId)
+    .bind(link.mapId, args.userId, banKey)
     .first<{ blocked: number | null; banned: number | null; member: number | null }>();
   if (state?.blocked || state?.banned) return "blocked";
   return state?.member ? "already_member" : "invalid";

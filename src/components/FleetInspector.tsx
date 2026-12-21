@@ -1,12 +1,16 @@
 import type { Fleet, ShipRole } from "../types/campaign";
+import { FactionSwatch } from "./FactionSwatch";
 import { SHIP_ROLE_LABELS, SHIP_ROLE_ORDER } from "../types/campaign";
 import {
+  adjacentSystemIds,
   chassisSummary,
   fleetSystemId,
   isActiveFleet,
+  isValidFleetMove,
   locationLabel,
   shipsSortedByRole,
 } from "../lib/fleets";
+import { getCampaignHyperlanes } from "../lib/hyperlanes";
 import {
   canLoadTransportCargo,
   canUnloadTransportCargo,
@@ -47,15 +51,6 @@ function characterNameColor(status: string): string | undefined {
   return undefined;
 }
 
-function FactionSwatch({ color }: { color?: string }) {
-  return (
-    <span
-      className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
-      style={{ background: color ?? "#6a8296" }}
-      aria-hidden
-    />
-  );
-}
 
 type FleetInspectorProps = {
   fleet: Fleet;
@@ -73,6 +68,7 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
   const deleteShip = useCampaignStore((s) => s.deleteShip);
   const setFleetMoveMode = useCampaignStore((s) => s.setFleetMoveMode);
   const travelThroughWarpGate = useCampaignStore((s) => s.travelThroughWarpGate);
+  const moveFleet = useCampaignStore((s) => s.moveFleet);
   const loadTransportCargo = useCampaignStore((s) => s.loadTransportCargo);
   const unloadTransportCargo = useCampaignStore((s) => s.unloadTransportCargo);
   const transferFleetPower = useCampaignStore((s) => s.transferFleetPower);
@@ -329,9 +325,64 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
           {moving && (
             <p className="text-[10px] text-cyan mt-1.5 leading-snug">
               {viewLevel === "galaxy"
-                ? "On the galaxy map, click a hyperlane-linked system."
-                : "In this system, click the star or a planet orbit. Leave the system to jump via hyperlanes from the galaxy map."}
+                ? "On the galaxy map, click a hyperlane-linked system, or choose a destination below."
+                : "In this system, click the star or a planet orbit, or choose a destination below. Leave the system to jump via hyperlanes from the galaxy map."}
             </p>
+          )}
+          {!moveBlock && (
+            <div className="mt-2 space-y-1">
+              <p className="text-[10px] uppercase tracking-wide text-muted">
+                Destinations
+              </p>
+              {(() => {
+                const fromId = fleetSystemId(fleet);
+                const destinations: { label: string; location: typeof fleet.location }[] = [];
+                if (viewLevel === "galaxy" || fleet.location.kind === "system") {
+                  for (const id of adjacentSystemIds(
+                    campaign.systems,
+                    fromId,
+                    getCampaignHyperlanes(campaign),
+                  )) {
+                    const location = { kind: "system" as const, systemId: id };
+                    if (!isValidFleetMove(campaign, fleet, location)) continue;
+                    const name = campaign.systems.find((s) => s.id === id)?.name ?? id;
+                    destinations.push({ label: `Jump to ${name}`, location });
+                  }
+                }
+                if (viewLevel !== "galaxy") {
+                  const star = { kind: "system" as const, systemId: fromId };
+                  if (isValidFleetMove(campaign, fleet, star)) {
+                    destinations.push({ label: "Move to star", location: star });
+                  }
+                  for (const planet of campaign.planets.filter((p) => p.systemId === fromId)) {
+                    const location = {
+                      kind: "orbit" as const,
+                      systemId: fromId,
+                      planetId: planet.id,
+                    };
+                    if (!isValidFleetMove(campaign, fleet, location)) continue;
+                    destinations.push({ label: `Orbit ${planet.name}`, location });
+                  }
+                }
+                if (destinations.length === 0) {
+                  return (
+                    <p className="text-[10px] text-muted">
+                      No legal destinations from this location.
+                    </p>
+                  );
+                }
+                return destinations.map((dest) => (
+                  <button
+                    key={dest.label}
+                    type="button"
+                    className="hud-btn w-full"
+                    onClick={() => moveFleet(fleet.id, dest.location)}
+                  >
+                    {dest.label}
+                  </button>
+                ));
+              })()}
+            </div>
           )}
         </section>
 
@@ -403,7 +454,7 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
                       />
                       <button
                         type="button"
-                        className="text-xs text-crimson shrink-0"
+                        className="text-xs text-danger shrink-0"
                         onClick={() => deleteShip(fleet.id, ship.id)}
                       >
                         ×
@@ -616,7 +667,7 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
         <section>
           <button
             type="button"
-            className="text-xs px-2 py-1 rounded border border-crimson/50 text-crimson"
+            className="text-xs px-2 py-1 rounded border border-crimson/50 text-danger"
             onClick={() => {
               if (confirm(`Delete fleet ${fleet.name}?`)) {
                 deleteFleet(fleet.id);

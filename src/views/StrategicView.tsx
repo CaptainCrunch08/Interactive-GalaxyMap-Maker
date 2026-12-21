@@ -35,6 +35,7 @@ import { VICTORY_KIND_LABELS } from "../lib/battleResolve";
 import { StationMapView } from "./StationMapView";
 import { supportsStrategicSurface } from "../lib/planetClass";
 import { settlementTileSet } from "../lib/settlements";
+import { HexTileNavigator } from "../components/strategic/HexTileNavigator";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
 import { planetControllerContribution } from "../lib/districtBuffs";
 
@@ -369,7 +370,11 @@ export function StrategicView() {
         </p>
       </div>
 
-      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2">
+      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2 flex flex-col lg:flex-row gap-2">
+        <div className="w-full lg:w-64 shrink-0 overflow-hidden max-h-[36vh] lg:max-h-none">
+          <HexTileNavigator planet={planet} />
+        </div>
+        <div className="relative flex-1 min-w-0 min-h-0">
         <HexPlanet
           planetId={planet.id}
           planetType={planet.type}
@@ -519,6 +524,7 @@ export function StrategicView() {
             );
           }}
         />
+        </div>
       </div>
 
       {play.active && turnContribution && turnFaction && (
@@ -844,7 +850,7 @@ export function StrategicView() {
               {Object.keys(tileTerrain).length > 0 && (
                 <button
                   type="button"
-                  className="hud-btn text-crimson"
+                  className="hud-btn text-danger"
                   onClick={() => clearTileTerrain(planet.id)}
                 >
                   Clear all

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { useCampaignStore } from "../store/useCampaignStore";
 import {
   NewGalaxyDialog,
@@ -54,6 +55,9 @@ export function GalaxyMapsSidebar() {
   } | null>(null);
   const [revisions, setRevisions] = useState<MapRevisionInfo[] | null>(null);
   const [restoreRev, setRestoreRev] = useState<number | null>(null);
+  const restorePanel = useDialogFocus(restoreRev != null, () => setRestoreRev(null));
+  const deletePanel = useDialogFocus(pendingDelete != null, () => setPendingDelete(null));
+  const leavePanel = useDialogFocus(leaveAction != null, () => setLeaveAction(null));
   const isOwner = (mapRoles[activeMapId] ?? "owner") === "owner";
 
   useEffect(() => {
@@ -104,7 +108,10 @@ export function GalaxyMapsSidebar() {
         aria-label="Close galaxy list"
         onClick={toggleSideMenu}
       />
-      <aside className="absolute left-0 top-0 bottom-0 z-30 w-64 flex flex-col border-r hud-side shadow-lg">
+      <aside
+        className="absolute left-0 top-0 bottom-0 z-30 w-64 flex flex-col border-r hud-side shadow-lg"
+        aria-label="Galaxy maps"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-panel-border">
           <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.18em]">
             Outliner
@@ -201,8 +208,9 @@ export function GalaxyMapsSidebar() {
                 {canDelete && (
                   <button
                     type="button"
-                    className="shrink-0 opacity-0 group-hover:opacity-100 text-muted hover:text-crimson text-xs px-1.5"
+                    className="shrink-0 text-muted hover:text-danger text-xs px-1.5"
                     title="Remove map"
+                    aria-label={`Delete ${map.name}`}
                     onClick={() =>
                       setPendingDelete({ id, name: map.name })
                     }
@@ -340,7 +348,17 @@ export function GalaxyMapsSidebar() {
 
       {restoreRev != null && activeMapId && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-void/75">
-          <div className="hud-panel p-4 max-w-sm space-y-3">
+          <div
+            ref={restorePanel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="restore-revision-title"
+            tabIndex={-1}
+            className="hud-panel p-4 max-w-sm space-y-3 outline-none"
+          >
+            <h2 id="restore-revision-title" className="font-display text-sm text-cyan uppercase tracking-[0.14em]">
+              Restore revision
+            </h2>
             <p className="text-sm text-star">
               Restore revision {restoreRev}? This writes that save as a new revision.
               Current membership and access stay unchanged.
@@ -377,7 +395,11 @@ export function GalaxyMapsSidebar() {
           aria-modal="true"
           aria-labelledby="delete-galaxy-title"
         >
-          <div className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4">
+          <div
+            ref={deletePanel}
+            tabIndex={-1}
+            className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4 outline-none"
+          >
             <h2
               id="delete-galaxy-title"
               className="font-display text-sm text-cyan uppercase tracking-[0.14em]"
@@ -399,7 +421,7 @@ export function GalaxyMapsSidebar() {
               </button>
               <button
                 type="button"
-                className="hud-btn flex-1 text-crimson border-crimson/40"
+                className="hud-btn flex-1 text-danger border-crimson/40"
                 onClick={() => {
                   const { id, name } = pendingDelete;
                   setPendingDelete(null);
@@ -434,7 +456,11 @@ export function GalaxyMapsSidebar() {
           aria-modal="true"
           aria-labelledby="leave-galaxy-title"
         >
-          <div className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4">
+          <div
+            ref={leavePanel}
+            tabIndex={-1}
+            className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4 outline-none"
+          >
             <h2
               id="leave-galaxy-title"
               className="font-display text-sm text-cyan uppercase tracking-[0.14em]"

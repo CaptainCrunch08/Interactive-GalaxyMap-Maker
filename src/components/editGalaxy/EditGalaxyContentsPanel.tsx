@@ -12,6 +12,7 @@ import { StarNode } from "../galaxy/StarNode";
 import { useMapCamera } from "../../hooks/useMapCamera";
 import { useThrottledMapScale } from "../../hooks/useThrottledMapScale";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import { getSystemOwnership } from "../../lib/territory";
 import { campaignMapSize } from "../../types/campaign";
 import { EditGalaxyContentsInspector } from "./EditGalaxyContentsInspector";
@@ -113,6 +114,13 @@ export function EditGalaxyContentsPanel() {
   } | null>(null);
   const [generateDensity, setGenerateDensity] =
     useState<StarDensityPreset>("dense");
+  const generatePanel = useDialogFocus(pendingGenerate != null, () =>
+    setPendingGenerate(null),
+  );
+  const deletePanel = useDialogFocus(
+    Boolean(pendingDeleteIds && pendingDeleteIds.length > 0),
+    () => setPendingDeleteIds(null),
+  );
   const drawingRef = useRef(false);
   const marqueeRef = useRef<MarqueeRect | null>(null);
 
@@ -673,7 +681,9 @@ export function EditGalaxyContentsPanel() {
         {pendingGenerate && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-void/70 px-4">
             <div
-              className="hud-panel max-w-md w-full border border-cyan-400/40 px-4 py-4 shadow-lg shadow-black/50"
+              ref={generatePanel}
+              tabIndex={-1}
+              className="hud-panel max-w-md w-full border border-cyan-400/40 px-4 py-4 shadow-lg shadow-black/50 outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="mass-generate-title"
@@ -758,7 +768,9 @@ export function EditGalaxyContentsPanel() {
         {pendingDeleteIds && pendingDeleteIds.length > 0 && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-void/70 px-4">
             <div
-              className="hud-panel max-w-md w-full border border-rose-400/40 px-4 py-4 shadow-lg shadow-black/50"
+              ref={deletePanel}
+              tabIndex={-1}
+              className="hud-panel max-w-md w-full border border-rose-400/40 px-4 py-4 shadow-lg shadow-black/50 outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="mass-delete-title"

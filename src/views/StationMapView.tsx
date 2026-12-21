@@ -35,6 +35,7 @@ import {
   armyStrength,
   engageTargetsForStationArmy,
 } from "../lib/battleResolve";
+import { StationMazeNavigator } from "../components/strategic/StationMazeNavigator";
 
 const TILE = 22;
 const GAP = 1;
@@ -245,7 +246,11 @@ export function StationMapView() {
         )}
       </div>
 
-      <div className="relative z-[1] flex-1 min-h-0 flex items-center justify-center p-3">
+      <div className="relative z-[1] flex-1 min-h-0 flex flex-col lg:flex-row gap-2 p-3">
+        <div className="w-full lg:w-72 shrink-0 overflow-hidden max-h-[36vh] lg:max-h-none">
+          <StationMazeNavigator planet={planet} />
+        </div>
+        <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           className="max-w-full max-h-full w-auto h-auto drop-shadow-lg"
@@ -465,6 +470,18 @@ export function StationMapView() {
                   }
                   strokeWidth={selected || canEngageHere ? 2 : 1.2}
                 />
+                <text
+                  x={cx}
+                  y={cy + 2.4}
+                  textAnchor="middle"
+                  fontSize={6}
+                  fill="#f8fafc"
+                  stroke="#0a1018"
+                  strokeWidth={0.4}
+                  className="pointer-events-none"
+                >
+                  {(fac?.name ?? "?").slice(0, 1).toUpperCase()}
+                </text>
                 <title>
                   {`${army.name} · ${armyStrength(army)}% · ${fac?.name ?? "Unknown"}${canEngageHere ? " · Click to engage" : ""}`}
                 </title>
@@ -472,6 +489,7 @@ export function StationMapView() {
             );
           })}
         </svg>
+        </div>
       </div>
 
       <div className="relative z-[1] shrink-0 flex flex-wrap items-center justify-center gap-2 px-3 pb-3">

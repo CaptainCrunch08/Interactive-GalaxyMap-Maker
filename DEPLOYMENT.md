@@ -243,13 +243,29 @@ Cloud writes require the current terms version (`CURRENT_TERMS_VERSION` in
 `users.terms_accepted_at`. Signed-in users can export account metadata from
 `GET /api/account/export` and delete the account with `POST /api/account/delete`
 after a sign-in in the last 15 minutes. Shared galaxies must be transferred or
-deleted first. Campaign bans are also stored in `account_bans` by Google subject
-so recreating an account cannot bypass a removal.
+deleted first. Campaign bans are also stored in `account_bans` as a SHA-256 hash
+of the Google subject so recreating an account cannot bypass a removal. Join
+checks still accept a legacy plaintext subject so existing staging bans keep
+working. Account deletion rewrites any remaining plaintext ban for that subject
+to the hash.
 
 Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
 Services remains the only third-party script. Migration `0010_privacy.sql` adds
 `account_bans`. Apply it to staging before deploying code that writes bans.
 Production application still needs approval.
+
+### Built-in assets
+
+| Asset | Provenance | Licence / action |
+|---|---|---|
+| `public/favicon.svg` | Original Galaxy Map Maker mark created for this project | Original work; no third-party licence |
+| `public/fonts/Orbitron-Variable.ttf`, `Exo2-Variable.ttf` | Bundled webfonts | SIL Open Font License 1.1; licence texts in `public/fonts/` |
+| `public/models/districts/*.glb` | Blender glTF export (`Khronos glTF Blender I/O v5.0.21`); node names HiveSpireMain, Bastion, Manufactorum, SpacePort; added as authored models | No embedded copyright or licence. Operator should confirm authorship or replace before public launch |
+| Inline SVG stars, planets, fleets, and UI icons | Drawn in this repository | Original work |
+| `public/station-mazes-preview.svg` | Generated catalog preview | Not used by the shipped UI |
+
+Internal campaign identifiers such as `manufactorum`, `underhive`, and `hive`
+are unchanged so legacy exports still load.
 
 ### Data inventory (application)
 
@@ -261,8 +277,8 @@ Production application still needs approval.
 | Login nonce cookie | Google sign-in CSRF check | Browser cookie | HttpOnly, 10 minutes | 10 minutes | Cleared after sign-in |
 | Campaign JSON and revisions | Save and restore galaxies | R2 objects; D1 metadata | Owner and current members | Active map until deleted; newest 5 revisions plus last daily save for 7 days | Owner delete; leftover objects queued in `r2_gc` |
 | Membership, player ids, display names | Shared play | D1 `map_access` | Owner sees roster without account ids | While membership lasts | Leave, removal, map delete, account deletion |
-| Invite tokens | Join a galaxy | D1 `map_share_links` | Owner API; anyone with the URL can peek | 1, 7, or 30 days | Revoke, replace, map delete. Expired rows currently remain until the next link change |
-| Campaign bans | Stop removed players rejoining | D1 `map_blocks`, `account_bans` | Server | Until the owner allows the player back, or the map is deleted | Owner unblock; map delete. `account_bans` survives account deletion |
+| Invite tokens | Join a galaxy | D1 `map_share_links` | Owner API; anyone with the URL can peek | 1, 7, or 30 days | Revoke, replace, map delete. Expired rows are purged on later Google sign-in |
+| Campaign bans | Stop removed players rejoining | D1 `map_blocks`, `account_bans` | Server | Until the owner allows the player back, or the map is deleted | Owner unblock; map delete. `account_bans` survives account deletion as a hashed Google subject |
 | Tester emails | Closed registration | D1 `beta_testers` | Operator | Until the operator removes the row | Operator SQL |
 | Rate-limit counters | Abuse prevention | D1 `rate_limits` | Server | About one day | Automatic purge on later sign-in |
 | Browser caches | Local editor and offline copy | `localStorage` keys per workspace | This browser only | Until the user clears site data or chooses to remove the cache | Sign-out cache removal; account deletion |
@@ -301,8 +317,8 @@ not require an account. The site does not collect birth dates.
 
 ### Operator procedures (need approval before production use)
 
-- Expired sessions and stale rate-limit rows are purged on later Google sign-in.
-- Unused expired invite rows are not yet purged automatically.
+- Expired sessions, stale rate-limit rows, and expired invite rows are purged on later Google sign-in.
+- Unused expired invite rows are purged by that same sign-in cleanup.
 - Legacy maps with no `owner_user_id` stay hidden until recovery or an approved
   retention policy. Production currently has 78 such maps.
 - R2 cleanup deletes only objects no longer referenced by `maps` or
@@ -312,6 +328,22 @@ not require an account. The site does not collect birth dates.
   Backups and D1 Time Travel can retain copies until they expire.
 - Do not apply production retention changes, production migrations, or
   production deletion without approval and a fresh backup.
+
+## Outstanding operator decisions
+
+These items are recorded, not decided:
+
+- District GLB asset authorship and licensing.
+- Operator identity and contact information.
+- Backup retention policy.
+- Minimum-age eligibility.
+- Google sign-in cookie disclosures.
+- Final privacy policy and terms.
+- Copyright complaint procedures and potential DMCA registration.
+
+Privacy and terms pages stay in draft until those decisions are made. Public
+registration stays disabled. Production still holds 78 legacy campaigns and
+must not be migrated or deleted without approval.
 
 ## Production release (accounts, gameplay actions, migrations 0004–0010)
 

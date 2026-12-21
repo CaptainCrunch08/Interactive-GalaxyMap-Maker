@@ -30,6 +30,7 @@ import {
   type ModelCategoryId,
 } from "../types/campaign";
 import { BattleCasualtiesEditor } from "./BattleCasualtiesEditor";
+import { useDialogFocus } from "../lib/useDialogFocus";
 
 type FactionModelsMap = Record<string, ModelCountDraft>;
 
@@ -195,6 +196,7 @@ export function BattleResolveModal() {
   >({});
   const [favorite, setFavorite] = useState(false);
   const [description, setDescription] = useState("");
+  const panel = useDialogFocus(Boolean(pending), closeBattleResolve);
 
   const pendingKey = pending
     ? `${pending.planetId}:${pending.attackerArmyId}:${pending.defenderArmyId}`
@@ -480,7 +482,11 @@ export function BattleResolveModal() {
       aria-modal="true"
       aria-labelledby="battle-resolve-title"
     >
-      <div className="hud-panel w-full max-w-3xl max-h-[min(92vh,900px)] overflow-y-auto border border-brass/50 p-5 space-y-4 shadow-xl">
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="hud-panel w-full max-w-3xl max-h-[min(92vh,900px)] overflow-y-auto border border-brass/50 p-5 space-y-4 shadow-xl outline-none"
+      >
         <div>
           <h2
             id="battle-resolve-title"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FactionSwatch } from "./FactionSwatch";
 import {
   CloudApiError,
   INVITE_EXPIRY_DAYS,
@@ -389,7 +390,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                     {((isOwner && p.role !== "owner") || (p.id === you && p.role !== "owner")) && (
                       <button
                         type="button"
-                        className="text-crimson text-[10px] px-1"
+                        className="text-danger text-[10px] px-1"
                         disabled={busy}
                         onClick={() => onRemove(p)}
                         title={p.id === you ? "Leave galaxy" : "Remove and ban player"}
@@ -491,7 +492,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             {shareLink && (
               <button
                 type="button"
-                className="hud-btn text-[11px] text-crimson"
+                className="hud-btn text-[11px] text-danger"
                 disabled={busy}
                 title="Stop the current link from working"
                 onClick={() => void onRevokeLink()}
@@ -525,10 +526,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
               <div key={f.id} className="space-y-0.5">
                 <label className="block space-y-0.5">
                   <span className="text-[10px] text-star flex items-center gap-1.5">
-                    <span
-                      className="inline-block w-2 h-2 rounded-full border border-white/20"
-                      style={{ background: f.color }}
-                    />
+                    <FactionSwatch color={f.color} />
                     {f.name}
                   </span>
                   <select
@@ -557,7 +555,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                         {canSeat && (
                           <button
                             type="button"
-                            className="ml-1 text-crimson"
+                            className="ml-1 text-danger"
                             aria-label={`Remove ${labelFor(pid)} from ${f.name}`}
                             onClick={() => setFactionCoPlayers(f.id, co.filter((x) => x !== pid))}
                           >
@@ -651,7 +649,11 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
         </div>
       )}
 
-      {error && <p className="text-[10px] text-crimson whitespace-pre-wrap">{error}</p>}
+      {error && (
+        <p className="text-[10px] text-danger whitespace-pre-wrap" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

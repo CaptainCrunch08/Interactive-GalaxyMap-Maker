@@ -154,7 +154,7 @@ function FleetCard({
         </button>
         <button
           type="button"
-          className="text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson px-1.5 py-0.5"
+          className="text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger px-1.5 py-0.5"
           onClick={onDelete}
         >
           Delete

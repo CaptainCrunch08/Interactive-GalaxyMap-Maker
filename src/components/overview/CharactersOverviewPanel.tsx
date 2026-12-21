@@ -235,7 +235,7 @@ function CharacterCard({
         </button>
         <button
           type="button"
-          className="text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson px-1.5 py-0.5"
+          className="text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger px-1.5 py-0.5"
           onClick={onDelete}
         >
           Delete
@@ -796,7 +796,7 @@ function CharacterForm({
                   </label>
                   <button
                     type="button"
-                    className="mt-5 shrink-0 text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson"
+                    className="mt-5 shrink-0 text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger"
                     onClick={() =>
                       onChange({
                         feats: draft.feats.filter((_, i) => i !== index),

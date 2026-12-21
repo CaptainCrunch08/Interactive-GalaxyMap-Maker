@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 import { GALAXY_SIZE } from "../types/campaign";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 
 const MAX_SCALE = 2.5;
 const ABSOLUTE_MIN_SCALE = 0.02;
@@ -314,7 +315,9 @@ export function useMapCamera(
 
       const target = targetScaleRef.current;
       if (Math.abs(target - scale) > 0.0004) {
-        nextScale = scale + (target - scale) * ZOOM_LERP;
+        nextScale = prefersReducedMotion()
+          ? target
+          : scale + (target - scale) * ZOOM_LERP;
         if (Math.abs(target - nextScale) < 0.0004) nextScale = target;
 
         const anchor = zoomAnchorRef.current;

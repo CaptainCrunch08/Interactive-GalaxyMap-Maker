@@ -330,11 +330,12 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
             <span className="text-cyan">{invite.role}</span>. Choose the name other players see
             for your turn seats.
           </p>
-          <label className="block space-y-1">
+          <label className="block space-y-1" htmlFor="join-display-name">
             <span className="text-[10px] font-display uppercase tracking-wider text-muted">
               Display name
             </span>
             <input
+              id="join-display-name"
               className="hud-input w-full"
               value={joinName}
               onChange={(e) => setJoinName(e.target.value)}
@@ -342,10 +343,11 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
               maxLength={48}
               disabled={busy}
               autoFocus
+              aria-required="true"
             />
           </label>
           {dialogError && (
-            <p className="text-[11px] text-crimson" role="alert">
+            <p className="text-[11px] text-danger" role="alert">
               {dialogError}
             </p>
           )}
@@ -465,7 +467,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
             describes what the site stores.
           </p>
           {dialogError && (
-            <p className="text-[11px] text-crimson" role="alert">
+            <p className="text-[11px] text-danger" role="alert">
               {dialogError}
             </p>
           )}
@@ -500,17 +502,19 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
             shared. Transfer or delete shared galaxies first. Type DELETE to confirm. Sign in again
             if asked.
           </p>
-          <label className="block space-y-1">
+          <label className="block space-y-1" htmlFor="delete-account-confirm">
             <span className="text-[10px] font-display uppercase tracking-wider text-muted">Confirmation</span>
             <input
+              id="delete-account-confirm"
               className="hud-input w-full"
               value={deleteConfirm}
               onChange={(e) => setDeleteConfirm(e.target.value)}
               autoComplete="off"
+              aria-required="true"
             />
           </label>
           {dialogError && (
-            <p className="text-[11px] text-crimson" role="alert">
+            <p className="text-[11px] text-danger" role="alert">
               {dialogError}
             </p>
           )}

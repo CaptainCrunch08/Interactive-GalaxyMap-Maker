@@ -317,7 +317,7 @@ function BattleSideFactionPicker({
                 </span>
                 <button
                   type="button"
-                  className="text-muted hover:text-crimson text-[10px]"
+                  className="text-muted hover:text-danger text-[10px]"
                   title="Remove from side"
                   onClick={() => onChange(factionIds.filter((x) => x !== id))}
                 >
@@ -809,7 +809,7 @@ function BattleDetailEditor({
             </button>
             <button
               type="button"
-              className="text-xs text-crimson"
+              className="text-xs text-danger"
               onClick={onDelete}
             >
               Delete entry
@@ -1020,7 +1020,7 @@ function BattleDetailEditor({
                     </p>
                     <button
                       type="button"
-                      className="text-[10px] text-muted hover:text-crimson shrink-0"
+                      className="text-[10px] text-muted hover:text-danger shrink-0"
                       onClick={() => removeCharacter(o.characterId)}
                     >
                       Remove

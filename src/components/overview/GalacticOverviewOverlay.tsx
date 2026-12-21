@@ -6,9 +6,13 @@ import { PlanetsOverviewPanel } from "./PlanetsOverviewPanel";
 import { CharactersOverviewPanel } from "./CharactersOverviewPanel";
 import { FleetsOverviewPanel } from "./FleetsOverviewPanel";
 import { BattlesOverviewPanel } from "./BattlesOverviewPanel";
+import { SystemsOverviewPanel } from "./SystemsOverviewPanel";
+import { trapTabKey } from "../../lib/focusTrap";
+import { useEffect, useRef } from "react";
 
 const TABS: { id: GalaxyOverviewTab; label: string }[] = [
   { id: "strategic", label: "Strategic Overview" },
+  { id: "systems", label: "Systems" },
   { id: "factions", label: "Factions" },
   { id: "planets", label: "Planets" },
   { id: "characters", label: "Characters" },
@@ -22,15 +26,32 @@ export function GalacticOverviewOverlay() {
   const campaign = useCampaignStore((s) => s.campaign);
   const setGalaxyOverviewTab = useCampaignStore((s) => s.setGalaxyOverviewTab);
   const closeGalaxyOverview = useCampaignStore((s) => s.closeGalaxyOverview);
+  const panel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (panel.current) trapTabKey(e, panel.current);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      previous?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex bg-void/95 text-star"
+      ref={panel}
+      className="fixed inset-0 z-[90] flex bg-void/95 text-star outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="galactic-overview-title"
+      tabIndex={-1}
     >
       <aside className="w-52 shrink-0 flex flex-col border-r border-panel-border bg-[#070d14]">
         <div className="px-4 py-4 border-b border-panel-border">
@@ -47,7 +68,7 @@ export function GalacticOverviewOverlay() {
             {campaign.name}
           </p>
         </div>
-        <nav className="flex-1 p-2 space-y-0.5">
+        <nav className="flex-1 p-2 space-y-0.5" aria-label="Overview sections">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -55,6 +76,7 @@ export function GalacticOverviewOverlay() {
               className={`outliner-item w-full text-left ${
                 tab === t.id ? "outliner-item-active" : ""
               }`}
+              aria-current={tab === t.id ? "page" : undefined}
               onClick={() => setGalaxyOverviewTab(t.id)}
             >
               {t.label}
@@ -74,6 +96,7 @@ export function GalacticOverviewOverlay() {
 
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {tab === "strategic" && <StrategicOverviewPanel />}
+        {tab === "systems" && <SystemsOverviewPanel />}
         {tab === "factions" && <FactionsOverviewPanel />}
         {tab === "planets" && <PlanetsOverviewPanel />}
         {tab === "characters" && <CharactersOverviewPanel />}

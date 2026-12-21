@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { GALAXY_MAP_SIZE, SIZE_SYSTEM_COUNT } from "../lib/generateGalaxy";
 import type { GalaxySize } from "../lib/generateGalaxy";
 import type { TerritoryMode } from "../types/campaign";
@@ -27,6 +28,7 @@ export function NewGalaxyDialog({
   );
   const [territoryMode, setTerritoryMode] =
     useState<TerritoryMode>("voronoi_shaky");
+  const panel = useDialogFocus(open, onCancel);
 
   if (!open) return null;
 
@@ -60,7 +62,11 @@ export function NewGalaxyDialog({
       aria-modal="true"
       aria-labelledby="new-galaxy-title"
     >
-      <div className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4">
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4 outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <h2
             id="new-galaxy-title"

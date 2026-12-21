@@ -406,6 +406,7 @@ export interface CampaignBattleLogEntry extends BattleEntry {
 
 export type GalaxyOverviewTab =
   | "strategic"
+  | "systems"
   | "factions"
   | "planets"
   | "characters"

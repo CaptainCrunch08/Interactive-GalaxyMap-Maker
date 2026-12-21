@@ -17,10 +17,10 @@ const LABELS: Record<SyncStatus, { text: string; className: string; title: strin
   },
   conflict: {
     text: "Conflict",
-    className: "text-crimson",
+    className: "text-danger",
     title: "The campaign changed first. Held actions can be retried or discarded.",
   },
-  error: { text: "Not saved", className: "text-crimson", title: "The last cloud save failed" },
+  error: { text: "Not saved", className: "text-danger", title: "The last cloud save failed" },
 };
 
 /** Cloud save state for screen readers and sighted users alike. */
@@ -30,6 +30,7 @@ export function SyncStatusBadge() {
   return (
     <span className={label.className} title={label.title} role="status" aria-live="polite">
       {label.text}
+      <span className="sr-only">. {label.title}</span>
     </span>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
 import { clientKey, purgeRateLimits, rateLimit } from "../../_shared/limits";
+import { purgeExpiredShareLinks } from "../../_shared/mapsDb";
 
 type Body = { credential?: unknown };
 
@@ -38,7 +39,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const userId = await findOrCreateUser(env, identity, now);
     const sessionCookie = await createSession(env, userId, now);
     context.waitUntil(
-      Promise.all([purgeExpiredSessions(env, now), purgeRateLimits(env)]).catch((err) =>
+      Promise.all([
+        purgeExpiredSessions(env, now),
+        purgeRateLimits(env),
+        purgeExpiredShareLinks(env, now),
+      ]).catch((err) =>
         console.warn("[auth] cleanup failed", err),
       ),
     );

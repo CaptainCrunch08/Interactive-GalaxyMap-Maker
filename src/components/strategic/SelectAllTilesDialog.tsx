@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import {
   legendSwatch,
   TERRAIN_KIND_LABELS,
@@ -43,6 +44,8 @@ export function SelectAllTilesDialog({
     }
   }, [open, initialKind]);
 
+  const panel = useDialogFocus(open, onCancel);
+
   if (!open) return null;
 
   return (
@@ -52,7 +55,11 @@ export function SelectAllTilesDialog({
       aria-modal="true"
       aria-labelledby="select-all-tiles-title"
     >
-      <div className="hud-panel w-full max-w-sm max-h-[min(92vh,640px)] overflow-y-auto p-4 shadow-xl space-y-3">
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="hud-panel w-full max-w-sm max-h-[min(92vh,640px)] overflow-y-auto p-4 shadow-xl space-y-3 outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2

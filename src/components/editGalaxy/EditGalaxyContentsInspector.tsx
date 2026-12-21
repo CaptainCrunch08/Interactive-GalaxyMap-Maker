@@ -194,7 +194,7 @@ export function EditGalaxyContentsInspector({
               </button>
               <button
                 type="button"
-                className="hud-btn text-crimson"
+                className="hud-btn text-danger"
                 onClick={() => {
                   if (confirm(`Delete system “${system.name}”?`)) {
                     deleteSystem(system.id);
@@ -468,7 +468,7 @@ export function EditGalaxyContentsInspector({
               )}
               <button
                 type="button"
-                className="hud-btn text-crimson"
+                className="hud-btn text-danger"
                 onClick={() => {
                   if (confirm(`Delete planet “${planet.name}”?`)) {
                     deletePlanet(planet.id);
@@ -542,7 +542,7 @@ export function EditGalaxyContentsInspector({
                         </select>
                         <button
                           type="button"
-                          className="text-crimson text-xs px-1"
+                          className="text-danger text-xs px-1"
                           title="Delete city and its districts"
                           onClick={() => {
                             if (
@@ -595,7 +595,7 @@ export function EditGalaxyContentsInspector({
                           </select>
                           <button
                             type="button"
-                            className="text-crimson text-xs px-1"
+                            className="text-danger text-xs px-1"
                             title="Delete district"
                             onClick={() =>
                               deleteDistrict(planet.id, city.id, d.id)
@@ -670,7 +670,7 @@ export function EditGalaxyContentsInspector({
                           </select>
                           <button
                             type="button"
-                            className="text-crimson text-xs px-1"
+                            className="text-danger text-xs px-1"
                             title="Delete district"
                             onClick={() =>
                               deleteDistrict(planet.id, null, d.id)
@@ -772,7 +772,7 @@ export function EditGalaxyContentsInspector({
                         </select>
                         <button
                           type="button"
-                          className="text-crimson text-xs px-1"
+                          className="text-danger text-xs px-1"
                           onClick={() => deleteStructure(planet.id, st.id)}
                         >
                           ×

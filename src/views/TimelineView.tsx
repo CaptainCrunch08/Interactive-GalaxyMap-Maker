@@ -8,6 +8,7 @@ import {
 } from "../lib/galaxyHistory";
 import { GalaxyChronicleMap } from "../components/galaxy/GalaxyChronicleMap";
 import { VerticalChronicleRail } from "../components/galaxy/VerticalChronicleRail";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -59,6 +60,10 @@ export function TimelineView() {
 
   useEffect(() => {
     // Brief flash only — do not remount the map (that resets zoom/pan).
+    if (prefersReducedMotion()) {
+      setFrameFlash(false);
+      return;
+    }
     setFrameFlash(true);
     const t = window.setTimeout(() => setFrameFlash(false), 180);
     return () => window.clearTimeout(t);

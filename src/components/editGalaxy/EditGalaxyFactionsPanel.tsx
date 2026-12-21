@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { FactionSwatch } from "../FactionSwatch";
 import { getSymbolCatalog } from "../../lib/symbolCatalog";
 import {
   factionSymbolIds,
@@ -152,6 +153,11 @@ export function EditGalaxyFactionsPanel() {
                 key={f.id}
                 className="hud-panel p-4 space-y-3 border border-panel-border"
               >
+                <p className="text-[10px] text-muted leading-snug">
+                  Maps also show the faction name. Very dark or pale colours can
+                  be hard to see on territory overlays. The colour itself is not
+                  restricted.
+                </p>
                 <div className="flex gap-3 items-center">
                   <input
                     type="color"
@@ -160,6 +166,7 @@ export function EditGalaxyFactionsPanel() {
                     onChange={(e) =>
                       updateFaction(f.id, { color: e.target.value })
                     }
+                    aria-label={`${f.name} colour`}
                     title={
                       parent
                         ? "Unit color (fleets / detachments)"
@@ -169,13 +176,14 @@ export function EditGalaxyFactionsPanel() {
                   <input
                     className={inputClass + " flex-1"}
                     value={f.name}
+                    aria-label="Faction name"
                     onChange={(e) =>
                       updateFaction(f.id, { name: e.target.value })
                     }
                   />
                   <button
                     type="button"
-                    className="text-xs text-crimson shrink-0 hud-btn"
+                    className="text-xs text-danger shrink-0 hud-btn"
                     onClick={() => {
                       if (
                         confirm(
@@ -212,10 +220,7 @@ export function EditGalaxyFactionsPanel() {
                   {parent ? (
                     <span className="mt-1 flex items-center gap-1.5 text-[10px] text-muted normal-case tracking-normal">
                       Territory / cities paint as
-                      <span
-                        className="inline-block w-2.5 h-2.5 rounded-full border border-white/20"
-                        style={{ background: parent.color }}
-                      />
+                      <FactionSwatch color={parent.color} />
                       {parent.name}
                     </span>
                   ) : children.length > 0 ? (
@@ -512,7 +517,7 @@ export function EditGalaxyFactionsPanel() {
                   </span>
                   <button
                     type="button"
-                    className="text-xs text-crimson shrink-0"
+                    className="text-xs text-danger shrink-0"
                     onClick={() => deleteSymbol(sym.id)}
                   >
                     ×

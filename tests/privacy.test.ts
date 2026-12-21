@@ -129,6 +129,39 @@ describe("privacy and account lifecycle", () => {
     });
     expect(rejoined.status).toBe(403);
     expect(await rejoined.json()).toMatchObject({ code: "removed_by_owner" });
+    const { sha256Hex } = await import("../functions/_shared/auth");
+    const bans = db.rows<{ google_sub: string }>(`SELECT google_sub FROM account_bans`);
+    expect(bans).toHaveLength(1);
+    expect(bans[0]!.google_sub).toBe(await sha256Hex("sub-player"));
+    expect(bans[0]!.google_sub).not.toBe("sub-player");
+  });
+
+  it("still enforces a legacy plaintext campaign ban", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const player = await signedIn(db, env, "player");
+    await createMap(env, owner, "hosted");
+    const token = (
+      (await (
+        await call(env, shareLink.onRequestPost, "/api/maps/hosted/share-link", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "hosted" },
+          body: { role: "player", expiresInDays: 7 },
+        })
+      ).json()) as { link: { token: string } }
+    ).link.token;
+    db.sqlite
+      .prepare(
+        `INSERT INTO account_bans (google_sub, map_id, created_at) VALUES ('sub-player', 'hosted', '2026-12-21T00:00:00Z')`,
+      )
+      .run();
+    const blocked = await call(env, join.onRequestPost, "/api/share/join", {
+      method: "POST",
+      cookie: player,
+      body: { token, displayName: "Pat" },
+    });
+    expect(blocked.status).toBe(403);
   });
 
   it("asks existing accounts to accept a newer terms version", async () => {

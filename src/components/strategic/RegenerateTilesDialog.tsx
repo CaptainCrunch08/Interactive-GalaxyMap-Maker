@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useDialogFocus } from "../../lib/useDialogFocus";
 import {
   legendSwatch,
   TERRAIN_KIND_LABELS,
@@ -67,6 +68,8 @@ export function RegenerateTilesDialog({
   const total = useMemo(() => sumTerrainPercents(percents), [percents]);
   const valid = total > 0;
 
+  const panel = useDialogFocus(open, onCancel);
+
   if (!open) return null;
 
   const setPercent = (kind: TerrainKind, value: number) => {
@@ -89,7 +92,11 @@ export function RegenerateTilesDialog({
       aria-modal="true"
       aria-labelledby="regen-tiles-title"
     >
-      <div className="hud-panel w-full max-w-lg max-h-[min(92vh,760px)] overflow-y-auto p-4 shadow-xl space-y-3">
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="hud-panel w-full max-w-lg max-h-[min(92vh,760px)] overflow-y-auto p-4 shadow-xl space-y-3 outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2

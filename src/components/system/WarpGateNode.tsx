@@ -64,6 +64,7 @@ export function WarpGateNode({
     >
       <button
         type="button"
+        tabIndex={-1}
         className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 bg-transparent border-0 p-0 cursor-pointer group"
         style={{ width: size, height: size }}
         onClick={(e) => {
@@ -71,6 +72,7 @@ export function WarpGateNode({
           onNavigate();
         }}
         title={`${planet.name} — ${PLANET_TYPE_LABELS.warp_gate}`}
+        aria-label={`${planet.name}, warp gate${faction ? `, ${faction.name}` : ""}${selected ? ", selected" : ""}`}
       >
         <span
           className="block w-full h-full transition-transform group-hover:scale-125"

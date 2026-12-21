@@ -903,7 +903,10 @@ export async function pollActiveMapFromCloud(): Promise<void> {
       campaign: detail.campaign,
       isDirty: false,
       mapRoles: Object.fromEntries(roles),
-      cloudSyncHint: "Synced from another device",
+      cloudSyncHint:
+        current.cloudSyncHint === "Synced from another device"
+          ? current.cloudSyncHint
+          : "Synced from another device",
     });
   } catch (err) {
     if (err instanceof CloudApiError && err.status === 404) {

@@ -25,6 +25,7 @@ import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
 import { SystemView } from "../views/SystemView";
 import { TimelineView } from "../views/TimelineView";
+import { MapNavigator } from "./MapNavigator";
 
 export function AppShell() {
   const viewLevel = useCampaignStore((s) => s.viewLevel);
@@ -47,6 +48,7 @@ export function AppShell() {
   const campaign = useCampaignStore((s) => s.campaign);
   const maps = useCampaignStore((s) => s.maps);
   const [storageQuotaFailed, setStorageQuotaFailed] = useState(false);
+  const [navigatorOpen, setNavigatorOpen] = useState(false);
   const play = campaign.play;
   const seatEmail = (() => {
     if (!play?.active || !play.activeFactionId) return null;
@@ -63,6 +65,11 @@ export function AppShell() {
     !isUsersPlayTurn(campaign, cloudUserEmail);
   // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
+  const turnNotice = playActive
+    ? waitingForOther
+      ? `Waiting for ${seatLabel}`
+      : `Play mode${play?.activeFactionId ? `, ${campaign.factions.find((f) => f.id === play.activeFactionId)?.name ?? "faction"} turn` : ""}`
+    : "";
 
   useEffect(() => {
     const onQuota = (event: Event) => {
@@ -83,7 +90,14 @@ export function AppShell() {
         sideMenuOpen ? "pl-64" : ""
       }`}
     >
+      <a className="skip-link" href="#main-content">
+        Skip to map
+      </a>
+      <p className="sr-only" aria-live="polite">
+        {[turnNotice, playMoveHint, cloudSyncHint].filter(Boolean).join(". ")}
+      </p>
       <GalaxyMapsSidebar />
+      <MapNavigator open={navigatorOpen} onClose={() => setNavigatorOpen(false)} />
       <EditGalaxyOverlay />
       <GalacticOverviewOverlay />
       <BattleResolveModal />
@@ -117,6 +131,14 @@ export function AppShell() {
         )}
         <button
           type="button"
+          className="hud-btn shrink-0"
+          onClick={() => setNavigatorOpen(true)}
+          aria-haspopup="dialog"
+        >
+          Navigate
+        </button>
+        <button
+          type="button"
           className={`hud-btn shrink-0 ${inspectorOpen ? "hud-btn-active" : ""}`}
           onClick={toggleInspector}
           title="Toggle details panel"
@@ -128,7 +150,10 @@ export function AppShell() {
       </header>
 
       {(playActive || cloudSyncHint || storageQuotaFailed) && (
-        <div className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3">
+        <div
+          className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3"
+          role="status"
+        >
           {waitingForOther ? (
             <span className="text-brass">
               Waiting for {seatLabel} — this map will refresh when they end
@@ -197,7 +222,7 @@ export function AppShell() {
       )}
 
       <div className="flex-1 flex min-h-0">
-        <main className="flex-1 min-w-0 relative">
+        <main id="main-content" className="flex-1 min-w-0 relative" tabIndex={-1}>
           {!pauseMapView && (
             <ViewErrorBoundary
               key={viewLevel}

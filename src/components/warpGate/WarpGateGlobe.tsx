@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { createWarpGateMesh } from "../../lib/warpGateMesh";
+import { prefersReducedMotion } from "../../lib/reducedMotion";
 
 type WarpGateGlobeProps = {
   accentColor?: string;
@@ -82,7 +83,8 @@ export function WarpGateGlobe({
     scene.add(bundle.root);
 
     let raf = 0;
-    if (isStatic) {
+    const freeze = isStatic || prefersReducedMotion();
+    if (freeze) {
       renderer.render(scene, camera);
     } else {
       const t0 = performance.now();
@@ -111,7 +113,7 @@ export function WarpGateGlobe({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
-      if (isStatic) renderer.render(scene, camera);
+      if (freeze) renderer.render(scene, camera);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(mount);
