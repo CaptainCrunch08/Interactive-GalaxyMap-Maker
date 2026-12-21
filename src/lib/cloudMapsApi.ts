@@ -248,7 +248,7 @@ export async function exportAccountData(): Promise<unknown> {
 }
 
 export async function deleteAccount(): Promise<void> {
-  await api("/api/account/delete", { method: "POST", body: JSON.stringify({ confirm: "DELETE" }) });
+  await api("/api/account/delete", { method: "POST", body: JSON.stringify({ confirm: true }) });
 }
 
 export async function listCloudMaps(): Promise<CloudMapMeta[]> {

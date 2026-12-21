@@ -105,7 +105,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   const [authLost, setAuthLost] = useState<"signed_out" | "account_changed" | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
   const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
   const [cloudLoaded, setCloudLoaded] = useState(false);
 
@@ -449,7 +449,11 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
               })
               .catch((err) => setDialogError(err instanceof Error ? err.message : "Export failed"));
           }}
-          onDelete={() => setOverlay("delete")}
+          onDelete={() => {
+            setDeleteAcknowledged(false);
+            setDialogError(null);
+            setOverlay("delete");
+          }}
           onClose={() => setOverlay(null)}
         />
       )}
@@ -498,20 +502,25 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
       {overlay === "delete" && account && (
         <Dialog title="Delete account" onClose={busy ? undefined : () => setOverlay("account")}>
           <p className="text-xs text-muted leading-relaxed">
-            This permanently deletes the account, its sessions, and galaxies it owns that are not
-            shared. Transfer or delete shared galaxies first. Type DELETE to confirm. Sign in again
-            if asked.
+            This permanently deletes the account and its sessions. Galaxies saved to the account
+            are deleted with it, including galaxies other people can open. You do not need to
+            delete those galaxies first. Sign in again if asked.
           </p>
-          <label className="block space-y-1" htmlFor="delete-account-confirm">
-            <span className="text-[10px] font-display uppercase tracking-wider text-muted">Confirmation</span>
+          <label className="flex items-start gap-2 text-[11px] text-fog leading-relaxed" htmlFor="delete-account-confirm">
             <input
               id="delete-account-confirm"
-              className="hud-input w-full"
-              value={deleteConfirm}
-              onChange={(e) => setDeleteConfirm(e.target.value)}
-              autoComplete="off"
+              type="checkbox"
+              className="mt-0.5"
+              checked={deleteAcknowledged}
+              disabled={busy}
+              onChange={(event) => setDeleteAcknowledged(event.target.checked)}
               aria-required="true"
             />
+            <span>
+              I understand that galaxies saved to this account will be permanently deleted if I
+              have not saved the file, and that even with the file saved a future version may not
+              support it or the file may be corrupted.
+            </span>
           </label>
           {dialogError && (
             <p className="text-[11px] text-danger" role="alert">
@@ -521,7 +530,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="hud-btn w-full"
-            disabled={busy || deleteConfirm !== "DELETE"}
+            disabled={busy || !deleteAcknowledged}
             onClick={() => {
               setBusy(true);
               void deleteAccount()

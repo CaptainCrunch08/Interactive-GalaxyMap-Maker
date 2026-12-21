@@ -328,10 +328,10 @@ async function main() {
   check("deleted map's R2 objects are removed or queued for removal", allKeys.length > 0 && lingering.length === 0, `${lingering.length} left`);
 
   d1(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = '${users.b}'`);
-  const reauthDelete = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: "DELETE" } });
+  const reauthDelete = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: true } });
   check("account deletion needs a recent sign-in", reauthDelete.status === 403 && reauthDelete.data?.code === "reauth_required", reauthDelete.status);
   d1(`UPDATE users SET last_login_at = '${new Date().toISOString()}' WHERE id = '${users.b}'`);
-  const deleted = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: "DELETE" } });
+  const deleted = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: true } });
   const afterDelete = await api("/api/me", { as: "b" });
   const gone = d1(`SELECT COUNT(*) AS n FROM users WHERE id = '${users.b}'`);
   check("account deletion ends the session and removes the account", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);

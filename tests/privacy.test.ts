@@ -49,25 +49,43 @@ describe("privacy and account lifecycle", () => {
     expect(JSON.stringify(body)).not.toMatch(/token_hash|google_sub/);
   });
 
-  it("refuses deletion while the account owns a shared galaxy", async () => {
+  it("requires the confirmation checkbox before deleting an account", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-confirm");
+    await createMap(env, cookie, "kept");
+    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+      method: "POST",
+      cookie,
+      body: { confirm: "DELETE" },
+    });
+    expect(denied.status).toBe(400);
+    expect(await denied.json()).toMatchObject({ code: "confirm_required" });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-confirm'`)).toHaveLength(1);
+    expect(db.rows(`SELECT id FROM maps WHERE id = 'kept'`)).toHaveLength(1);
+  });
+
+  it("deletes owned galaxies with the account, including shared ones", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");
     await signedIn(db, env, "player");
     await createMap(env, owner, "shared");
+    await createMap(env, owner, "private");
     db.sqlite
       .prepare(
         `INSERT INTO map_access (map_id, user_id, player_id, role, display_name, created_at)
          VALUES ('shared', 'player', 'pid-player', 'player', 'P', '2026-12-20T00:00:00Z')`,
       )
       .run();
-    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
       method: "POST",
       cookie: owner,
-      body: { confirm: "DELETE" },
+      body: { confirm: true },
     });
-    expect(denied.status).toBe(409);
-    expect(await denied.json()).toMatchObject({ code: "transfer_required" });
-    expect(db.rows(`SELECT id FROM users WHERE id = 'owner'`)).toHaveLength(1);
+    expect(deleted.status).toBe(200);
+    expect(db.rows(`SELECT id FROM users WHERE id = 'owner'`)).toHaveLength(0);
+    expect(db.rows(`SELECT id FROM users WHERE id = 'player'`)).toHaveLength(1);
+    expect(db.rows(`SELECT id FROM maps WHERE owner_user_id = 'owner'`)).toHaveLength(0);
+    expect(db.rows(`SELECT map_id FROM map_access WHERE map_id = 'shared'`)).toHaveLength(0);
   });
 
   it("deletes an unshared account, ends sessions, and keeps campaign bans", async () => {
@@ -110,7 +128,7 @@ describe("privacy and account lifecycle", () => {
     const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
       method: "POST",
       cookie: player,
-      body: { confirm: "DELETE" },
+      body: { confirm: true },
     });
     expect(deleted.status).toBe(200);
     expect(db.rows(`SELECT id FROM users WHERE id = 'player'`)).toHaveLength(0);
@@ -200,7 +218,7 @@ describe("privacy and account lifecycle", () => {
     const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
       method: "POST",
       cookie,
-      body: { confirm: "DELETE" },
+      body: { confirm: true },
     });
     expect(denied.status).toBe(403);
     expect(await denied.json()).toMatchObject({ code: "reauth_required" });
@@ -334,7 +352,7 @@ describe("privacy and account lifecycle", () => {
         await call(env, accountDelete.onRequestPost, "/api/account/delete", {
           method: "POST",
           cookie: player,
-          body: { confirm: "DELETE" },
+          body: { confirm: true },
         })
       ).status,
     ).toBe(200);

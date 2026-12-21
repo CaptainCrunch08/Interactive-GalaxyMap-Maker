@@ -13,8 +13,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const user = requireUser(context);
     await limitRequests(context.env, "membership", user.id);
     const body = await readJson<Body>(context.request);
-    if (body.confirm !== "DELETE") {
-      throw new ApiError("Type DELETE to confirm account deletion", 400, { code: "confirm_required" });
+    if (body.confirm !== true) {
+      throw new ApiError("Check the box to confirm account deletion", 400, { code: "confirm_required" });
     }
 
     const account = await context.env.DB.prepare(
@@ -25,21 +25,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (!account) return json({ error: "Not found" }, 404);
     if (Date.now() - Date.parse(account.last_login_at) > RECENT_AUTH_MS) {
       throw new ApiError("Sign in again before deleting this account", 403, { code: "reauth_required" });
-    }
-
-    const shared = await context.env.DB.prepare(
-      `SELECT m.id, m.name FROM maps m
-       WHERE m.owner_user_id = ?
-         AND EXISTS (SELECT 1 FROM map_access a WHERE a.map_id = m.id)`,
-    )
-      .bind(user.id)
-      .all<{ id: string; name: string }>();
-    if ((shared.results ?? []).length > 0) {
-      throw new ApiError(
-        "Transfer or delete shared galaxies before deleting this account",
-        409,
-        { code: "transfer_required", maps: shared.results },
-      );
     }
 
     const owned = await context.env.DB.prepare(`SELECT id FROM maps WHERE owner_user_id = ?`)
