@@ -21,6 +21,7 @@ import {
   parsePlayAction,
 } from "../../../../src/lib/playActions";
 import { applyPlayAction } from "../../../../src/store/playRunner";
+import { requireAcceptedTerms } from "../../../_shared/terms";
 import type { Campaign } from "../../../../src/types/campaign";
 
 const ACTION_BODY_LIMIT = 64 * 1024;
@@ -47,6 +48,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (!can(access.role, "playTurn")) {
       throw new ApiError("Spectators cannot take actions", 403, { code: "viewer_readonly" });
     }
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "mapAction", user.id);
 
     const body = await readJson<ActionBody>(context.request, ACTION_BODY_LIMIT);

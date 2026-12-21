@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import * as me from "../functions/api/me";
+import * as terms from "../functions/api/account/terms";
+import * as accountExport from "../functions/api/account/export";
+import * as accountDelete from "../functions/api/account/delete";
+import * as mapsIndex from "../functions/api/maps/index";
+import * as members from "../functions/api/maps/[id]/members";
+import * as join from "../functions/api/share/join";
+import * as shareLink from "../functions/api/maps/[id]/share-link";
+import { call, createMap, setup, signedIn } from "./apiHarness";
+import { CURRENT_TERMS_VERSION } from "../functions/_shared/terms";
+
+describe("privacy and account lifecycle", () => {
+  it("requires the current terms before cloud writes and records acceptance", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-terms");
+    db.sqlite.prepare(`UPDATE users SET terms_version = NULL, terms_accepted_at = NULL WHERE id = 'u-terms'`).run();
+
+    const before = await call(env, me.onRequestGet, "/api/me", { cookie });
+    expect(await before.json()).toMatchObject({ needsTerms: true, currentTermsVersion: CURRENT_TERMS_VERSION });
+    expect((await createMap(env, cookie, "blocked")).status).toBe(403);
+
+    const accepted = await call(env, terms.onRequestPost, "/api/account/terms", {
+      method: "POST",
+      cookie,
+      body: { version: CURRENT_TERMS_VERSION },
+    });
+    expect(accepted.status).toBe(200);
+    expect((await createMap(env, cookie, "allowed")).status).toBe(201);
+    expect(db.rows(`SELECT terms_version FROM users WHERE id = 'u-terms'`)).toEqual([
+      { terms_version: CURRENT_TERMS_VERSION },
+    ]);
+  });
+
+  it("exports only the signed-in account and rejects signed-out export", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-export");
+    await createMap(env, cookie, "mine");
+    expect((await call(env, accountExport.onRequestGet, "/api/account/export")).status).toBe(401);
+    const exported = await call(env, accountExport.onRequestGet, "/api/account/export", { cookie });
+    expect(exported.status).toBe(200);
+    const body = (await exported.json()) as { account: { id: string; email: string }; maps: { id: string }[] };
+    expect(body.account).toMatchObject({ id: "u-export", email: "u-export@example.test" });
+    expect(body.maps.map((m) => m.id)).toEqual(["mine"]);
+    expect(JSON.stringify(body)).not.toMatch(/token_hash|google_sub/);
+  });
+
+  it("refuses deletion while the account owns a shared galaxy", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    await signedIn(db, env, "player");
+    await createMap(env, owner, "shared");
+    db.sqlite
+      .prepare(
+        `INSERT INTO map_access (map_id, user_id, player_id, role, display_name, created_at)
+         VALUES ('shared', 'player', 'pid-player', 'player', 'P', '2026-12-20T00:00:00Z')`,
+      )
+      .run();
+    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+      method: "POST",
+      cookie: owner,
+      body: { confirm: "DELETE" },
+    });
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toMatchObject({ code: "transfer_required" });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'owner'`)).toHaveLength(1);
+  });
+
+  it("deletes an unshared account, ends sessions, and keeps campaign bans", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const player = await signedIn(db, env, "player");
+    await createMap(env, owner, "solo");
+    await createMap(env, owner, "hosted");
+    const link = await call(env, shareLink.onRequestPost, "/api/maps/hosted/share-link", {
+      method: "POST",
+      cookie: owner,
+      params: { id: "hosted" },
+      body: { role: "player", expiresInDays: 7 },
+    });
+    const token = ((await link.json()) as { link: { token: string } }).link.token;
+    expect(
+      (
+        await call(env, join.onRequestPost, "/api/share/join", {
+          method: "POST",
+          cookie: player,
+          body: { token, displayName: "Pat" },
+        })
+      ).status,
+    ).toBe(200);
+    const roster = await call(env, members.onRequestGet, "/api/maps/hosted/members", {
+      cookie: owner,
+      params: { id: "hosted" },
+    });
+    const playerId = ((await roster.json()) as { members: { playerId: string }[] }).members[0]!.playerId;
+    expect(
+      (
+        await call(env, members.onRequestDelete, `/api/maps/hosted/members?player=${playerId}`, {
+          method: "DELETE",
+          cookie: owner,
+          params: { id: "hosted" },
+        })
+      ).status,
+    ).toBe(204);
+
+    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+      method: "POST",
+      cookie: player,
+      body: { confirm: "DELETE" },
+    });
+    expect(deleted.status).toBe(200);
+    expect(db.rows(`SELECT id FROM users WHERE id = 'player'`)).toHaveLength(0);
+    expect(db.rows(`SELECT * FROM sessions WHERE user_id = 'player'`)).toHaveLength(0);
+    expect((await call(env, me.onRequestGet, "/api/me", { cookie: player })).status).toBe(401);
+
+    db.sqlite
+      .prepare(
+        `INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
+         VALUES ('player-2', 'sub-player', 'player@example.test', '2026-12-21T00:00:00Z', ?, ?, ?)`,
+      )
+      .run(new Date().toISOString(), CURRENT_TERMS_VERSION, new Date().toISOString());
+    const { createSession } = await import("../functions/_shared/auth");
+    const cookie2 = (await createSession(env, "player-2", new Date())).split(";")[0]!;
+    const rejoined = await call(env, join.onRequestPost, "/api/share/join", {
+      method: "POST",
+      cookie: cookie2,
+      body: { token, displayName: "Pat" },
+    });
+    expect(rejoined.status).toBe(403);
+    expect(await rejoined.json()).toMatchObject({ code: "removed_by_owner" });
+  });
+});

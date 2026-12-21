@@ -256,6 +256,8 @@ export function AccountDialog({
   error,
   onUploadLocal,
   onSignOut,
+  onExport,
+  onDelete,
   onClose,
 }: {
   account: CloudAccount;
@@ -264,6 +266,8 @@ export function AccountDialog({
   error: string | null;
   onUploadLocal: () => void;
   onSignOut: (opts: { everywhere: boolean; removeCache: boolean }) => void;
+  onExport: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const [removeCache, setRemoveCache] = useState(false);
@@ -313,6 +317,12 @@ export function AccountDialog({
           onClick={() => onSignOut({ everywhere: true, removeCache })}
         >
           Sign out of all devices
+        </button>
+        <button type="button" className="hud-btn w-full" disabled={busy} onClick={onExport}>
+          Download account data
+        </button>
+        <button type="button" className="hud-btn w-full" disabled={busy} onClick={onDelete}>
+          Delete account…
         </button>
         <button type="button" className="hud-btn w-full" disabled={busy} onClick={onClose}>
           Close

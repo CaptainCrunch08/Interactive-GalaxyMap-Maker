@@ -256,6 +256,10 @@ export async function removeAndBlockMember(
        ON CONFLICT(map_id, user_id) DO NOTHING`,
     ).bind(mapId, userId, createdAt),
     env.DB.prepare(`DELETE FROM map_access WHERE map_id = ? AND user_id = ?`).bind(mapId, userId),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO account_bans (google_sub, map_id, created_at)
+       SELECT google_sub, ?, ? FROM users WHERE id = ?`,
+    ).bind(mapId, createdAt, userId),
   ]);
   return true;
 }
@@ -275,9 +279,21 @@ export async function listMapBlocks(env: Env, mapId: string): Promise<MapBlock[]
 }
 
 export async function unblockMember(env: Env, mapId: string, playerId: string): Promise<void> {
+  const blocked = await env.DB.prepare(
+    `SELECT user_id FROM map_blocks WHERE map_id = ? AND player_id = ?`,
+  )
+    .bind(mapId, playerId)
+    .first<{ user_id: string }>();
   await env.DB.prepare(`DELETE FROM map_blocks WHERE map_id = ? AND player_id = ?`)
     .bind(mapId, playerId)
     .run();
+  if (blocked) {
+    await env.DB.prepare(
+      `DELETE FROM account_bans WHERE map_id = ? AND google_sub = (SELECT google_sub FROM users WHERE id = ?)`,
+    )
+      .bind(mapId, blocked.user_id)
+      .run();
+  }
 }
 
 /**
@@ -437,6 +453,11 @@ export async function joinWithInvite(
      WHERE s.token = ?1 AND s.expires_at > ?5
        AND m.owner_user_id IS NOT NULL AND m.owner_user_id <> ?2
        AND NOT EXISTS (SELECT 1 FROM map_blocks b WHERE b.map_id = s.map_id AND b.user_id = ?2)
+       AND NOT EXISTS (
+         SELECT 1 FROM account_bans ban
+         JOIN users u ON u.google_sub = ban.google_sub
+         WHERE ban.map_id = s.map_id AND u.id = ?2
+       )
      ON CONFLICT(map_id, user_id) DO NOTHING`,
   )
     .bind(args.token, args.userId, newPlayerId(), args.displayName, args.now)
@@ -448,11 +469,13 @@ export async function joinWithInvite(
   if (link.ownerId === args.userId) return "already_member";
   const state = await env.DB.prepare(
     `SELECT (SELECT 1 FROM map_blocks WHERE map_id = ?1 AND user_id = ?2) AS blocked,
+            (SELECT 1 FROM account_bans ban JOIN users u ON u.google_sub = ban.google_sub
+              WHERE ban.map_id = ?1 AND u.id = ?2) AS banned,
             (SELECT 1 FROM map_access WHERE map_id = ?1 AND user_id = ?2) AS member`,
   )
     .bind(link.mapId, args.userId)
-    .first<{ blocked: number | null; member: number | null }>();
-  if (state?.blocked) return "blocked";
+    .first<{ blocked: number | null; banned: number | null; member: number | null }>();
+  if (state?.blocked || state?.banned) return "blocked";
   return state?.member ? "already_member" : "invalid";
 }
 

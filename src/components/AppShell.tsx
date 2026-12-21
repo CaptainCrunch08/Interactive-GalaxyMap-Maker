@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { BattleResolveModal } from "./BattleResolveModal";
 import { SpaceBattleResolveModal } from "./SpaceBattleResolveModal";
 import { EscortCrashNotices } from "./EscortCrashNotices";
@@ -19,6 +19,7 @@ import {
   pendingPlayActionCount,
   retryHeldPlayActions,
 } from "../lib/cloudSync";
+import { downloadCampaign } from "../lib/io";
 import { GalaxyView } from "../views/GalaxyView";
 import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
@@ -44,6 +45,8 @@ export function AppShell() {
   const pending = pendingPlayActionCount(activeMapId);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
   const campaign = useCampaignStore((s) => s.campaign);
+  const maps = useCampaignStore((s) => s.maps);
+  const [storageQuotaFailed, setStorageQuotaFailed] = useState(false);
   const play = campaign.play;
   const seatEmail = (() => {
     if (!play?.active || !play.activeFactionId) return null;
@@ -68,6 +71,7 @@ export function AppShell() {
           ? event.detail
           : "This browser's storage is full. Unsaved work is kept in memory; download the galaxy to keep a copy.";
       useCampaignStore.setState({ cloudSyncHint: message });
+      setStorageQuotaFailed(true);
     };
     window.addEventListener("gmm-storage-quota", onQuota);
     return () => window.removeEventListener("gmm-storage-quota", onQuota);
@@ -123,7 +127,7 @@ export function AppShell() {
         </button>
       </header>
 
-      {(playActive || cloudSyncHint) && (
+      {(playActive || cloudSyncHint || storageQuotaFailed) && (
         <div className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3">
           {waitingForOther ? (
             <span className="text-brass">
@@ -140,6 +144,28 @@ export function AppShell() {
           ) : null}
           {cloudSyncHint && (
             <span className="text-cyan truncate">{cloudSyncHint}</span>
+          )}
+          {storageQuotaFailed && (
+            <span className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => downloadCampaign(campaign)}
+              >
+                Download this galaxy
+              </button>
+              {Object.keys(maps).length > 1 && (
+                <button
+                  type="button"
+                  className="hud-btn"
+                  onClick={() => {
+                    for (const item of Object.values(maps)) downloadCampaign(item);
+                  }}
+                >
+                  Download all galaxies
+                </button>
+              )}
+            </span>
           )}
           {held && (
             <span className="flex items-center gap-1 shrink-0">

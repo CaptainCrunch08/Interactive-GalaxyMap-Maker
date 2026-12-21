@@ -28,11 +28,12 @@ import {
   readActiveRevision,
   sweepGarbage,
 } from "../../_shared/revisions";
-import { parseCampaignJson } from "../../../src/lib/io";
+import { validateCampaignJson } from "../../../src/lib/io";
+import { requireAcceptedTerms } from "../../_shared/terms";
 
 function assertCampaignJson(campaign: unknown): void {
   try {
-    parseCampaignJson(JSON.stringify(campaign));
+    validateCampaignJson(JSON.stringify(campaign));
   } catch {
     throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
   }
@@ -119,6 +120,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
         { code: "use_play_actions" },
       );
     }
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "mapSave", user.id);
 
     const limit = campaignLimitFor(access.row);

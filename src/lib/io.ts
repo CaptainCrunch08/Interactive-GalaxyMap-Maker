@@ -549,6 +549,11 @@ function normalizeTileTerrain(
   return out;
 }
 
+/** Check version 1 campaign JSON without rebuilding settlements or ships. */
+export function validateCampaignJson(json: string): void {
+  campaignSchema.parse(JSON.parse(json) as unknown);
+}
+
 export function parseCampaignJson(json: string): Campaign {
   const data = JSON.parse(json) as unknown;
   const campaign = campaignSchema.parse(data) as Campaign;

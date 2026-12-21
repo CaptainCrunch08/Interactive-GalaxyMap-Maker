@@ -111,15 +111,32 @@ async function measure(label, n, fn) {
   return samples;
 }
 
+function padCampaign(campaign, targetBytes) {
+  let pad = "";
+  let next = campaign;
+  while (JSON.stringify(next).length < targetBytes) {
+    pad += "x".repeat(Math.min(512 * 1024, targetBytes - JSON.stringify(next).length));
+    next = { ...campaign, benchPad: pad };
+  }
+  return next;
+}
+
 async function benchMap(kit, size, campaign) {
   const mapId = `bench-${size}-${run}`;
   mapIds.push(mapId);
   const created = await api("/api/maps", {
     method: "POST",
     as: "a",
-    body: { id: mapId, name: campaign.name, campaign },
+    body: {
+      id: mapId,
+      name: campaign.name,
+      campaign: size === "xl" ? { version: 1, name: campaign.name, factions: [], systems: [], planets: [] } : campaign,
+    },
   });
   if (created.status !== 201) throw new Error(`create ${size} ${created.status}`);
+  if (size === "xl") {
+    d1(`UPDATE maps SET size_limit_bytes = ${32 * 1024 * 1024} WHERE id = '${mapId}'`);
+  }
   const ownerPlayer = (await api(`/api/maps/${mapId}`, { as: "a" })).data?.playerId;
   const bPlayer = randomBytes(9).toString("hex");
   d1(`INSERT INTO map_access (map_id, user_id, player_id, role, display_name, created_at)
@@ -213,12 +230,17 @@ async function benchMap(kit, size, campaign) {
     });
   }
 
-  const ended = await api(`/api/maps/${mapId}/actions`, {
-    method: "POST",
-    as: "b",
-    body: { actionId: crypto.randomUUID(), baseRevision: rev, action: { type: "endTurn", args: [] } },
+  await measure(`${size} endTurn`, size === "xl" ? 3 : 4, async () => {
+    const got = await api(`/api/maps/${mapId}`, { as: "a" });
+    rev = got.data.revision;
+    const ended = await api(`/api/maps/${mapId}/actions`, {
+      method: "POST",
+      as: "a",
+      body: { actionId: crypto.randomUUID(), baseRevision: rev, action: { type: "endTurn", args: [] } },
+    });
+    if (ended.status === 200) rev = ended.data.revision;
+    return ended;
   });
-  console.log(`${size} endTurn`.padEnd(42), `status=${ended.status} ${ended.ms}ms`);
 }
 
 async function cleanup() {
@@ -234,9 +256,9 @@ async function cleanup() {
 try {
   const kit = await loadKit();
   const now = new Date().toISOString();
-  d1(`INSERT INTO users (id, google_sub, email, display_name, status, created_at, last_login_at)
-      VALUES ('${users.a}', 'bench-sub-a-${run}', 'bench-a-${run}@example.test', 'A', 'active', '${now}', '${now}'),
-             ('${users.b}', 'bench-sub-b-${run}', 'bench-b-${run}@example.test', 'B', 'active', '${now}', '${now}')`);
+  d1(`INSERT INTO users (id, google_sub, email, display_name, status, created_at, last_login_at, terms_version, terms_accepted_at)
+      VALUES ('${users.a}', 'bench-sub-a-${run}', 'bench-a-${run}@example.test', 'A', 'active', '${now}', '${now}', '2026-12-21', '${now}'),
+             ('${users.b}', 'bench-sub-b-${run}', 'bench-b-${run}@example.test', 'B', 'active', '${now}', '${now}', '2026-12-21', '${now}')`);
   newSession("a");
   newSession("b");
 
@@ -244,6 +266,8 @@ try {
   await benchMap(kit, "small", demo);
   await benchMap(kit, "medium", kit.generateGalaxyCampaign("medium", "Bench medium", 42));
   await benchMap(kit, "large", kit.generateGalaxyCampaign("large", "Bench large", 43));
+  const xl = padCampaign(kit.generateGalaxyCampaign("large", "Bench xl", 44), Math.floor(22.5 * 1024 * 1024));
+  await benchMap(kit, "xl", xl);
 } catch (err) {
   console.error(err);
   process.exitCode = 1;

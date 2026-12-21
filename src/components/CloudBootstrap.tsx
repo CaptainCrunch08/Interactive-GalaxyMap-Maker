@@ -3,6 +3,9 @@ import {
   AUTH_LOST_EVENT,
   CloudApiError,
   abortCloudRequests,
+  acceptTerms,
+  deleteAccount,
+  exportAccountData,
   fetchMe,
   joinShareLink,
   peekShareLink,
@@ -45,7 +48,7 @@ type Phase =
   | { kind: "join"; invite: Invite; account: CloudAccount | null }
   | { kind: "ready"; account: CloudAccount | null };
 
-type Overlay = "signin" | "account" | "upload" | null;
+type Overlay = "signin" | "account" | "upload" | "terms" | "delete" | null;
 
 function readJoinParams(): { token: string; mapId: string | null } | null {
   try {
@@ -102,6 +105,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   const [authLost, setAuthLost] = useState<"signed_out" | "account_changed" | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
   const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
   const [cloudLoaded, setCloudLoaded] = useState(false);
 
@@ -118,7 +122,8 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           `Changes to ${conflicts.map((n) => `"${n}"`).join(", ")} were made here while another device saved newer versions. Your changes were kept as "(unsynced copy)" galaxies.`,
         );
       }
-      if (empty && readLocalWorkspaceCampaigns().length > 0) setOverlay("upload");
+      if (account.needsTerms) setOverlay("terms");
+      else if (empty && readLocalWorkspaceCampaigns().length > 0) setOverlay("upload");
     } catch (err) {
       if (err instanceof CloudApiError && err.code === "signed_out") throw err;
       console.warn("[cloud] showing cached galaxies", err);
@@ -195,7 +200,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   }, []);
 
   const account = phase.kind === "ready" ? phase.account : null;
-  const syncReady = account != null && authLost == null && cloudLoaded;
+  const syncReady = account != null && authLost == null && cloudLoaded && !account.needsTerms;
   useEffect(() => {
     if (!syncReady) return;
     return enableCloudSync();
@@ -429,8 +434,108 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           error={dialogError}
           onUploadLocal={() => setOverlay("upload")}
           onSignOut={(opts) => void signOut(opts)}
+          onExport={() => {
+            void exportAccountData()
+              .then((data) => {
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "galaxy-map-maker-account.json";
+                a.click();
+                URL.revokeObjectURL(url);
+              })
+              .catch((err) => setDialogError(err instanceof Error ? err.message : "Export failed"));
+          }}
+          onDelete={() => setOverlay("delete")}
           onClose={() => setOverlay(null)}
         />
+      )}
+      {overlay === "terms" && account && (
+        <Dialog title="Accept terms">
+          <p className="text-xs text-muted leading-relaxed">
+            Cloud accounts use the current{" "}
+            <a className="underline" href="/terms" target="_blank" rel="noreferrer">
+              terms of use
+            </a>
+            . Accepting the terms is not consent to unrelated data processing. The{" "}
+            <a className="underline" href="/privacy" target="_blank" rel="noreferrer">
+              privacy policy
+            </a>{" "}
+            describes what the site stores.
+          </p>
+          {dialogError && (
+            <p className="text-[11px] text-crimson" role="alert">
+              {dialogError}
+            </p>
+          )}
+          <button
+            type="button"
+            className="hud-btn w-full hud-btn-active"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setDialogError(null);
+              void acceptTerms(account.currentTermsVersion ?? "2026-12-21")
+                .then(() => fetchMe())
+                .then((next) => {
+                  setPhase({ kind: "ready", account: next });
+                  setOverlay(null);
+                })
+                .catch((err) => setDialogError(err instanceof Error ? err.message : "Could not save acceptance"))
+                .finally(() => setBusy(false));
+            }}
+          >
+            Accept current terms
+          </button>
+          <button type="button" className="hud-btn w-full" onClick={() => setOverlay(null)}>
+            Not now
+          </button>
+        </Dialog>
+      )}
+      {overlay === "delete" && account && (
+        <Dialog title="Delete account" onClose={busy ? undefined : () => setOverlay("account")}>
+          <p className="text-xs text-muted leading-relaxed">
+            This permanently deletes the account, its sessions, and galaxies it owns that are not
+            shared. Transfer or delete shared galaxies first. Type DELETE to confirm. Sign in again
+            if asked.
+          </p>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-display uppercase tracking-wider text-muted">Confirmation</span>
+            <input
+              className="hud-input w-full"
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              autoComplete="off"
+            />
+          </label>
+          {dialogError && (
+            <p className="text-[11px] text-crimson" role="alert">
+              {dialogError}
+            </p>
+          )}
+          <button
+            type="button"
+            className="hud-btn w-full"
+            disabled={busy || deleteConfirm !== "DELETE"}
+            onClick={() => {
+              setBusy(true);
+              void deleteAccount()
+                .then(() => {
+                  abortCloudRequests();
+                  removeAccountCache(account.id);
+                  removeSyncRecords(account.id);
+                  reloadPage();
+                })
+                .catch((err) => {
+                  setBusy(false);
+                  setDialogError(err instanceof Error ? err.message : "Could not delete the account");
+                });
+            }}
+          >
+            Delete account
+          </button>
+        </Dialog>
       )}
       {overlay === "upload" && account && (
         <UploadLocalDialog

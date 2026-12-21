@@ -46,7 +46,9 @@ R2 objects: list `r2_key` from the D1 export, then for each key
 `npx wrangler r2 object get "galaxy-map-saves/<key with % escaped as %25>" --remote --file <private dir>/r2/<id>.json`.
 Store backups outside any repository; they contain user content. D1 Time Travel (30 days) is a secondary fallback.
 
-Restore a D1 backup only with approval: `npx wrangler d1 execute galaxy-map-saves --remote --env production --file <private dir>/d1.sql`
+Restore a D1 backup only with approval. D1 dumps create `maps` before `users`, so prepend
+`PRAGMA foreign_keys=OFF;` to the export, then
+`npx wrangler d1 execute galaxy-map-saves --remote --env production --file <private dir>/d1.sql`
 after confirming the export. Restore R2 by putting each saved object back under its original key.
 Never delete an object that `maps.r2_key` or `map_revisions` still references.
 
@@ -234,14 +236,29 @@ The script creates two temporary accounts and sessions in the target D1, checks 
 sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
 fixtures. It refuses production. Real Google sign-in must still be tried in a browser.
 
-## Production release (accounts, gameplay actions, migrations 0004–0009)
+### Privacy, terms, and account deletion
+
+Cloud writes require the current terms version (`CURRENT_TERMS_VERSION` in
+`functions/_shared/terms.ts`). Acceptance is stored on `users.terms_version` and
+`users.terms_accepted_at`. Signed-in users can export account metadata from
+`GET /api/account/export` and delete the account with `POST /api/account/delete`
+after a sign-in in the last 15 minutes. Shared galaxies must be transferred or
+deleted first. Campaign bans are also stored in `account_bans` by Google subject
+so recreating an account cannot bypass a removal.
+
+Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
+Services remains the only third-party script. Migration `0010_privacy.sql` adds
+`account_bans`. Apply it to staging before deploying code that writes bans.
+Production application still needs approval.
+
+## Production release (accounts, gameplay actions, migrations 0004–0010)
 
 Every step that touches production requires the owner's explicit approval.
 
 1. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
    Note the time for D1 Time Travel.
 2. **Migrate** (new tables and columns, revision backfill; 0008 rebuilds `map_access`, which
-   is still empty in production at this point; 0009 adds `map_actions`):
+   is still empty in production at this point; 0009 adds `map_actions`; 0010 adds `account_bans`):
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).

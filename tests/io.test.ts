@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateGalaxyCampaign } from "../src/lib/generateGalaxy";
-import { parseCampaignJson, serializeCampaign } from "../src/lib/io";
+import { parseCampaignJson, serializeCampaign, validateCampaignJson } from "../src/lib/io";
 import { createDemoCampaign } from "../src/lib/seed";
 
 describe("campaign JSON compatibility", () => {
@@ -92,5 +92,7 @@ describe("campaign JSON compatibility", () => {
   it("rejects malformed files", () => {
     expect(() => parseCampaignJson("{")).toThrow();
     expect(() => parseCampaignJson(JSON.stringify({ version: 2, name: "x" }))).toThrow();
+    expect(() => validateCampaignJson(JSON.stringify({ version: 2, name: "x" }))).toThrow();
+    expect(() => validateCampaignJson(serializeCampaign(createDemoCampaign()))).not.toThrow();
   });
 });

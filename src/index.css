@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Orbitron";
+  src: url("/fonts/Orbitron-Variable.ttf") format("truetype");
+  font-weight: 500 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Exo 2";
+  src: url("/fonts/Exo2-Variable.ttf") format("truetype");
+  font-weight: 400 600;
+  font-display: swap;
+}
+
 @theme {
   --font-display: "Orbitron", "Cinzel", sans-serif;
   --font-body: "Exo 2", "IBM Plex Sans", system-ui, sans-serif;

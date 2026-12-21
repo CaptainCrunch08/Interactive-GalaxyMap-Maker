@@ -117,6 +117,11 @@ async function main() {
   check("static pages send HSTS and nosniff", !!home.headers.get("strict-transport-security") && home.headers.get("x-content-type-options") === "nosniff");
   const privacy = await fetch(`${base}/privacy`);
   check("privacy page reachable without sign-in", privacy.status === 200 && (await privacy.text()).includes("<title>Privacy"));
+  const terms = await fetch(`${base}/terms`);
+  check("terms page reachable without sign-in", terms.status === 200 && (await terms.text()).includes("<title>Terms"));
+  const contact = await fetch(`${base}/contact`);
+  check("contact page reachable without sign-in", contact.status === 200 && (await contact.text()).includes("<title>Contact"));
+  check("static pages do not load Google Fonts", !csp.includes("fonts.googleapis.com") && !csp.includes("fonts.gstatic.com"));
 
   const me = await api("/api/me");
   check("/api/me signed out → 401", me.status === 401, me.status);
@@ -147,8 +152,8 @@ async function main() {
   // ---------------------------------------------------------- fixtures
   const now = new Date().toISOString();
   for (const who of ["a", "b"]) {
-    d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at)
-        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}')`);
+    d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
+        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-21', '${now}')`);
     newSession(who);
   }
 

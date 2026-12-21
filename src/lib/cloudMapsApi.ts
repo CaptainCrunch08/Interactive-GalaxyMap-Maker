@@ -59,6 +59,10 @@ export type CloudAccount = {
   id: string;
   email: string;
   displayName: string | null;
+  termsVersion?: string | null;
+  termsAcceptedAt?: string | null;
+  needsTerms?: boolean;
+  currentTermsVersion?: string;
 };
 
 export type CloudShareLink = {
@@ -233,6 +237,18 @@ export async function signOutOfCloud(everywhere: boolean): Promise<void> {
     method: "POST",
     body: JSON.stringify({ everywhere }),
   });
+}
+
+export async function acceptTerms(version: string): Promise<void> {
+  await api("/api/account/terms", { method: "POST", body: JSON.stringify({ version }) });
+}
+
+export async function exportAccountData(): Promise<unknown> {
+  return api("/api/account/export");
+}
+
+export async function deleteAccount(): Promise<void> {
+  await api("/api/account/delete", { method: "POST", body: JSON.stringify({ confirm: "DELETE" }) });
 }
 
 export async function listCloudMaps(): Promise<CloudMapMeta[]> {

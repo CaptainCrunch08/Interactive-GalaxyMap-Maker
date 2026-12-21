@@ -119,6 +119,39 @@ export function StrategicView() {
   const controlLabel = planetOwnership
     ? planetOwnershipLabel(planetOwnership)
     : "Unclaimed";
+  const cities = planet?.cities ?? [];
+  const structures = planet?.structures ?? [];
+  const independentDistricts = planet?.independentDistricts ?? [];
+  const tileTerrain = planet?.tileTerrain ?? {};
+  const settlementReservedTiles = useMemo(
+    () => [...settlementTileSet(cities, structures, independentDistricts)],
+    [cities, structures, independentDistricts],
+  );
+  const cityHubTiles = useMemo(
+    () => cities.map((c) => c.tileIndex),
+    [cities],
+  );
+  const legend = useMemo(
+    () =>
+      planet
+        ? activeTerrainLegend(
+            planet.id,
+            planet.classification,
+            planet.type,
+            tileTerrain,
+          )
+        : [],
+    [planet, tileTerrain],
+  );
+  const currentTerrainPercents = useMemo(
+    () =>
+      regenTilesOpen && planet
+        ? terrainPercentsOnPlanet(planet)
+        : null,
+    // Recompute when the dialog opens so sliders match the live map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional open gate
+    [regenTilesOpen, planet?.id, planet?.classification, planet?.type, tileTerrain],
+  );
 
   useEffect(() => {
     setSelectedFamousBattleId(null);
@@ -177,43 +210,7 @@ export function StrategicView() {
     turnFactionId != null
       ? planetControllerContribution(campaign, planet, turnFactionId)
       : null;
-  const cities = planet.cities ?? [];
-  const structures = planet.structures ?? [];
-  const settlementReservedTiles = useMemo(
-    () => [
-      ...settlementTileSet(
-        cities,
-        structures,
-        planet.independentDistricts ?? [],
-      ),
-    ],
-    [cities, structures, planet.independentDistricts],
-  );
-  const cityHubTiles = useMemo(
-    () => cities.map((c) => c.tileIndex),
-    [cities],
-  );
   const tileClaims = planet.tileClaims ?? {};
-  const tileTerrain = planet.tileTerrain ?? {};
-  const legend = useMemo(
-    () =>
-      activeTerrainLegend(
-        planet.id,
-        planet.classification,
-        planet.type,
-        tileTerrain,
-      ),
-    [planet.id, planet.classification, planet.type, tileTerrain],
-  );
-  const currentTerrainPercents = useMemo(
-    () =>
-      regenTilesOpen
-        ? terrainPercentsOnPlanet(planet)
-        : null,
-    // Recompute when the dialog opens so sliders match the live map.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional open gate
-    [regenTilesOpen, planet.id, planet.classification, planet.type, tileTerrain],
-  );
   const armies = planet.armies ?? [];
   const famousBattleSites = planet.famousBattleSites ?? [];
   const selectedFamousBattle =

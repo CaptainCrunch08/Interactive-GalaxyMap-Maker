@@ -11,37 +11,119 @@
       <p><a href="/">← Galaxy Map Maker</a></p>
       <h1>Privacy</h1>
       <p class="draft">
-        Draft for the closed test. The privacy policy has not been published yet and will be
-        available before public launch.
+        Draft dated 21 December 2026. Operator identity, contact address, and some retention
+        periods still need the operator’s confirmation before public launch. This page describes
+        the current closed-test implementation. It is not a claim of legal compliance.
       </p>
-      <h2>What the site currently processes</h2>
+
+      <h2>Who operates the site</h2>
+      <p>
+        Galaxy Map Maker is an independent website at galaxymapmaker.com. The operator’s legal
+        name and postal contact have not been published yet. Until then, testers can use the
+        <a href="/contact">contact page</a>.
+      </p>
+
+      <h2>Information collected and why</h2>
       <ul>
         <li>
-          <strong>Google sign-in:</strong> your Google account identifier, email address and
-          name. The site does not request access to Gmail, Drive, contacts or other Google
-          services.
+          <strong>Google sign-in.</strong> The site receives a Google account identifier, email
+          address, and name from Google Identity Services. It does not request Gmail, Drive,
+          contacts, or other Google data. The Google identifier links the account. Email is used
+          for tester approval and account display. Accounts are never linked by email alone.
         </li>
         <li>
-          <strong>Account and sessions:</strong> an account record with the details above and
-          sign-in times; session records that store only a hash of your session cookie.
+          <strong>Account records.</strong> The service stores an internal account id, Google
+          identifier, email, display name, account status, sign-in times, and the accepted terms
+          version and time.
         </li>
         <li>
-          <strong>Campaigns:</strong> galaxies you save to the cloud, a limited number of recent
-          and daily revisions, invite links, and display names you choose for shared galaxies.
+          <strong>Sessions.</strong> A hashed session token, creation time, refresh time, and
+          expiry are stored. The browser holds an HttpOnly session cookie.
         </li>
         <li>
-          <strong>Abuse prevention:</strong> short-lived request counters keyed by account or by
-          a hash of your network address.
+          <strong>Campaigns.</strong> Cloud galaxies, revision history, invite links, membership,
+          campaign-specific player ids, display names chosen for a galaxy, and gameplay action
+          ids are stored so the campaign can be saved and shared.
         </li>
         <li>
-          <strong>In your browser:</strong> an HttpOnly session cookie, and galaxies stored in
-          local storage (separately for signed-out use and for each signed-in account).
+          <strong>Abuse prevention.</strong> Short-lived request counters are keyed by account or
+          by a hash of the network address. Raw IP addresses are not stored in the application
+          database.
         </li>
         <li>
-          <strong>Third parties:</strong> the site is hosted on Cloudflare. Fonts load from
-          Google Fonts, and the Google sign-in script loads from Google when sign-in is shown.
+          <strong>Browser storage.</strong> Signed-out galaxies stay in this browser. Each signed-in
+          account has its own cache, sync records, and pending gameplay actions.
+        </li>
+        <li>
+          <strong>User-generated content.</strong> Campaign files can contain names, notes, battle
+          records, and other text the user enters.
         </li>
       </ul>
+
+      <h2>Hosting and processors</h2>
+      <p>
+        The site is hosted on Cloudflare Pages, with campaign metadata in Cloudflare D1 and
+        campaign files in Cloudflare R2. Cloudflare processes requests, security logs, and
+        infrastructure data as the host. Google processes the sign-in flow when a user chooses
+        Google sign-in. Fonts are served from this site. No advertising or analytics scripts are
+        included in the application.
+      </p>
+
+      <h2>Sharing</h2>
+      <p>
+        People invited to a galaxy can see that galaxy’s campaign content and the display names
+        of members. They do not receive other members’ account ids or email addresses. Invite
+        links grant player or spectator access until they expire or are revoked.
+      </p>
+
+      <h2>Cookies and local storage</h2>
+      <ul>
+        <li><code>__Host-gmm_session</code> — essential sign-in session. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_login</code> — short-lived Google sign-in nonce. HttpOnly, Secure, SameSite=Strict.</li>
+        <li>Local storage keys for the signed-out workspace, each account cache, sync state, pending actions, and an optional guest display name.</li>
+      </ul>
+      <p>
+        These are used to provide the requested editor, sign-in, and cloud-save functions. The
+        application does not set advertising cookies.
+      </p>
+
+      <h2>Retention and backups</h2>
+      <p>
+        Sessions expire after 14 days idle or 30 days total. Gameplay action ids are kept for 7
+        days. Invite links expire after 1, 7, or 30 days. Campaign revisions keep the newest 5
+        saves plus the last save of each UTC day for 7 days. Rate-limit counters are purged after
+        about a day. Cloudflare D1 Time Travel can restore the database for 30 days. Application
+        backups, if taken, are stored outside the repository. Exact backup retention for operator
+        copies still needs the operator’s decision. Deleted data may remain in those backups until
+        they expire.
+      </p>
+
+      <h2>Access, export, and deletion</h2>
+      <p>
+        Signed-in users can download account data from the account dialog, export galaxies they
+        can open, sign out of all sessions, and delete the account after a recent sign-in.
+        Shared galaxies must be transferred or deleted first. Campaign bans are kept by Google
+        identifier so deleting an account does not bypass a removal. Legacy campaigns from before
+        accounts are kept until recovered or until a retention policy is approved.
+      </p>
+
+      <h2>Disclosures and rights</h2>
+      <p>
+        Personal information is used to operate the site, not sold. Hosting and sign-in providers
+        process data as described above. Depending on where a user lives, they may have rights to
+        access, correct, delete, or export personal information, or to object to certain
+        processing. Requests can be made through the contact page. The operator still needs to
+        confirm which laws apply to this site’s audience.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        A minimum age for cloud accounts has not been finally decided. The local editor can be
+        used without an account. The site does not collect birth dates.
+      </p>
+
+      <h2>Changes</h2>
+      <p>This draft is effective for the closed test on 21 December 2026. Later versions will update this date.</p>
     </main>
   </body>
 </html>
