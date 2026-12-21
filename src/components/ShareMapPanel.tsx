@@ -28,6 +28,7 @@ import {
   setGuestDisplayName,
 } from "../lib/guestIdentity";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { useConfirm } from "../lib/useConfirm";
 import { normalizeCampaignPlay } from "../types/campaign";
 import {
   interleavedPlayerTurnOrder,
@@ -58,6 +59,7 @@ type RosterPlayer = {
 };
 
 export function ShareMapPanel({ mapId }: { mapId: string }) {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const mapRoles = useCampaignStore((s) => s.mapRoles);
   const setPlayerEmailForFaction = useCampaignStore(
@@ -247,11 +249,15 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const onRemove = (p: RosterPlayer) => {
     const leaving = p.id === you;
-    const confirmed = window.confirm(
+    void ask(
       leaving
         ? "Leave this galaxy? It will be removed from this browser. You can rejoin with an invite link."
         : `Remove ${p.label}? They won't be able to rejoin with an invite link until you allow them back.`,
-    );
+      {
+        title: leaving ? "Leave galaxy" : "Remove player",
+        confirmLabel: leaving ? "Leave" : "Remove",
+      },
+    ).then((confirmed) => {
     if (!confirmed) return;
     void run(async () => {
       await removeMapMember(mapId, p.id);
@@ -267,6 +273,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
       }
       await refresh();
     }, leaving ? "Could not leave" : "Remove failed");
+    });
   };
 
   const onRoleChange = (p: RosterPlayer, next: MemberRole) =>
@@ -275,17 +282,19 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     }, "Could not change role");
 
   const onTransfer = (p: RosterPlayer) => {
-    const confirmed = window.confirm(
+    void ask(
       `Make ${p.label} the owner of this galaxy? You will stay on as a game master, ` +
         "but only the new owner can manage players, invites, or delete it.",
-    );
-    if (!confirmed) return;
-    void run(async () => {
-      await flushCloudSavesNow();
-      await transferMapOwnership(mapId, p.id);
-      await focusCloudMap(mapId);
-      await refresh();
-    }, "Could not transfer ownership");
+      { title: "Transfer ownership", confirmLabel: "Transfer" },
+    ).then((confirmed) => {
+      if (!confirmed) return;
+      void run(async () => {
+        await flushCloudSavesNow();
+        await transferMapOwnership(mapId, p.id);
+        await focusCloudMap(mapId);
+        await refresh();
+      }, "Could not transfer ownership");
+    });
   };
 
   const onUnblock = (playerId: string) =>
@@ -654,6 +663,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
           {error}
         </p>
       )}
+      {dialog}
     </div>
   );
 }

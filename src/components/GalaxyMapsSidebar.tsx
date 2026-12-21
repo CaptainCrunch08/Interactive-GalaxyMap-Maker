@@ -118,7 +118,7 @@ export function GalaxyMapsSidebar() {
           </h2>
           <button
             type="button"
-            className="text-muted hover:text-cyan text-lg leading-none px-1"
+            className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
             onClick={toggleSideMenu}
             title="Close menu"
             aria-label="Close menu"

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Campaign,
   CampaignBattleLogEntry,
@@ -435,6 +436,7 @@ function FleetForm({
 }
 
 export function FleetsOverviewPanel() {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const updateFleet = useCampaignStore((s) => s.updateFleet);
   const deleteFleet = useCampaignStore((s) => s.deleteFleet);
@@ -545,15 +547,14 @@ export function FleetsOverviewPanel() {
   };
 
   const handleDelete = (fleet: Fleet) => {
-    if (
-      !confirm(
-        `Delete fleet “${fleet.name}” from the encyclopedia? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
-    if (editingId === fleet.id) cancelForm();
-    deleteFleet(fleet.id);
+    void ask(
+      `Delete fleet “${fleet.name}” from the encyclopedia? This cannot be undone.`,
+      { title: "Delete fleet", confirmLabel: "Delete" },
+    ).then((ok) => {
+      if (!ok) return;
+      if (editingId === fleet.id) cancelForm();
+      deleteFleet(fleet.id);
+    });
   };
 
   return (
@@ -671,6 +672,7 @@ export function FleetsOverviewPanel() {
           })}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

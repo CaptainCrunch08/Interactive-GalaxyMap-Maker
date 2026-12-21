@@ -17,6 +17,7 @@ import {
 import { sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName } from "../../lib/territory";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Faction,
   FactionModelCategoryConfig,
@@ -61,6 +62,7 @@ function patchFactionModelCategory(
 }
 
 export function EditGalaxyFactionsPanel() {
+  const { ask, dialog } = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importForFactionId, setImportForFactionId] = useState<string | null>(
     null,
@@ -185,13 +187,12 @@ export function EditGalaxyFactionsPanel() {
                     type="button"
                     className="text-xs text-danger shrink-0 hud-btn"
                     onClick={() => {
-                      if (
-                        confirm(
-                          `Delete faction “${f.name}”? Ownership and armies for this faction will be cleared.`,
-                        )
-                      ) {
-                        deleteFaction(f.id);
-                      }
+                      void ask(
+                        `Delete faction “${f.name}”? Ownership and armies for this faction will be cleared.`,
+                        { title: "Delete faction", confirmLabel: "Delete" },
+                      ).then((ok) => {
+                        if (ok) deleteFaction(f.id);
+                      });
                     }}
                   >
                     Delete
@@ -567,6 +568,7 @@ export function EditGalaxyFactionsPanel() {
           setImportForFactionId(null);
         }}
       />
+      {dialog}
     </div>
   );
 }

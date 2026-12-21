@@ -37,6 +37,10 @@ body,
   margin: 0;
 }
 
+html {
+  scroll-padding-top: 5rem;
+}
+
 body {
   font-family: var(--font-body);
   background: var(--color-void);
@@ -151,12 +155,21 @@ body {
   border-color: rgba(79, 210, 255, 0.2);
 }
 
+.icon-btn {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .hud-btn {
   font-family: var(--font-display);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   min-height: 1.75rem;
+  min-width: 1.5rem;
   padding: 0.4rem 0.75rem;
   color: var(--color-text);
   background: rgba(20, 40, 55, 0.7);

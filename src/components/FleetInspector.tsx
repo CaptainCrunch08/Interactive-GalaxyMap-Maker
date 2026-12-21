@@ -42,6 +42,7 @@ import { isArmyOnStationEntrance } from "../lib/warpGates";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { AutoGrowTextarea } from "./AutoGrowTextarea";
+import { useConfirm } from "../lib/useConfirm";
 
 const inputClass = "hud-input";
 
@@ -58,6 +59,7 @@ type FleetInspectorProps = {
 };
 
 export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const fleetMoveModeId = useCampaignStore((s) => s.fleetMoveModeId);
   const viewLevel = useCampaignStore((s) => s.viewLevel);
@@ -146,7 +148,7 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
             </button>
             <button
               type="button"
-              className="text-muted hover:text-cyan text-lg leading-none px-1"
+              className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
               onClick={toggleInspector}
               title="Hide panel"
               aria-label="Hide details panel"
@@ -669,16 +671,21 @@ export function FleetInspector({ fleet, onClose }: FleetInspectorProps) {
             type="button"
             className="text-xs px-2 py-1 rounded border border-crimson/50 text-danger"
             onClick={() => {
-              if (confirm(`Delete fleet ${fleet.name}?`)) {
+              void ask(`Delete fleet ${fleet.name}?`, {
+                title: "Delete fleet",
+                confirmLabel: "Delete",
+              }).then((ok) => {
+                if (!ok) return;
                 deleteFleet(fleet.id);
                 onClose();
-              }
+              });
             }}
           >
             Delete fleet
           </button>
         </section>
       </div>
+      {dialog}
     </>
   );
 }

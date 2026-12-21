@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contrastRatio, contrastingInk, normalizeHex } from "../src/lib/contrast";
 import { describeStationTile, stationTileRole } from "../src/lib/stationAccess";
@@ -26,5 +27,14 @@ describe("station corridor descriptions", () => {
     expect(text).toContain("Boarding Lock A");
     expect(text).toContain("1st Company, Ultramarines");
     expect(text).toMatch(/Connects to \d+ open square/);
+  });
+});
+
+describe("layout accessibility styles", () => {
+  it("keeps close controls and HUD buttons at least 24 CSS pixels", () => {
+    const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.icon-btn\s*\{[^}]*min-width:\s*1\.5rem/);
+    expect(css).toMatch(/\.icon-btn\s*\{[^}]*min-height:\s*1\.5rem/);
+    expect(css).toMatch(/\.hud-btn\s*\{[^}]*min-height:\s*1\.75rem/);
   });
 });

@@ -13,6 +13,7 @@ import { useMapCamera } from "../../hooks/useMapCamera";
 import { useThrottledMapScale } from "../../hooks/useThrottledMapScale";
 import { useCampaignStore } from "../../store/useCampaignStore";
 import { useDialogFocus } from "../../lib/useDialogFocus";
+import { useConfirm } from "../../lib/useConfirm";
 import { getSystemOwnership } from "../../lib/territory";
 import { campaignMapSize } from "../../types/campaign";
 import { EditGalaxyContentsInspector } from "./EditGalaxyContentsInspector";
@@ -98,6 +99,7 @@ function ContentsChrome({
 }
 
 export function EditGalaxyContentsPanel() {
+  const { ask, dialog } = useConfirm();
   const transformRef = useRef<ReactZoomPanPinchRef>(null);
   const [mapScale, setMapScale] = useThrottledMapScale(0.4);
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
@@ -340,7 +342,7 @@ export function EditGalaxyContentsPanel() {
   }
 
   return (
-    <div className="flex-1 min-h-0 flex">
+    <div className="flex-1 min-h-0 flex relative">
       <div className="flex-1 min-w-0 relative galaxy-bg overflow-hidden">
         <TransformWrapper
           ref={transformRef}
@@ -643,16 +645,16 @@ export function EditGalaxyContentsPanel() {
             type="button"
             className="hud-btn"
             onClick={() => {
-              if (
-                confirm(
-                  laneEdits
-                    ? "Rebuild hyperlanes from current star positions? Manual lane edits will be cleared."
-                    : "Hyperlanes are already fully automatic.",
-                )
-              ) {
+              void ask(
+                laneEdits
+                  ? "Rebuild hyperlanes from current star positions? Manual lane edits will be cleared."
+                  : "Hyperlanes are already fully automatic.",
+                { title: "Rebuild hyperlanes", confirmLabel: "Rebuild" },
+              ).then((ok) => {
+                if (!ok) return;
                 resetHyperlanesToAuto();
                 setConnectFromId(null);
-              }
+              });
             }}
             disabled={!laneEdits}
             title={
@@ -829,6 +831,7 @@ export function EditGalaxyContentsPanel() {
         selectedSystemId={selectedSystemId}
         selectedPlanetId={selectedPlanetId}
       />
+      {dialog}
     </div>
   );
 }

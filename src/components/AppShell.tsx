@@ -87,7 +87,7 @@ export function AppShell() {
   return (
     <div
       className={`h-full flex flex-col relative transition-[padding] duration-200 ${
-        sideMenuOpen ? "pl-64" : ""
+        sideMenuOpen ? "md:pl-64" : ""
       }`}
     >
       <a className="skip-link" href="#main-content">
@@ -103,7 +103,7 @@ export function AppShell() {
       <BattleResolveModal />
       <SpaceBattleResolveModal />
       <EscortCrashNotices />
-      <header className="shrink-0 hud-topbar flex items-center gap-3 px-3 py-2.5">
+      <header className="shrink-0 hud-topbar flex flex-wrap items-center gap-3 px-3 py-2.5">
         <button
           type="button"
           className={`hud-btn shrink-0 ${sideMenuOpen ? "hud-btn-active" : ""}`}
@@ -221,7 +221,7 @@ export function AppShell() {
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0">
+      <div className="flex-1 flex min-h-0 relative">
         <main id="main-content" className="flex-1 min-w-0 relative" tabIndex={-1}>
           {!pauseMapView && (
             <ViewErrorBoundary

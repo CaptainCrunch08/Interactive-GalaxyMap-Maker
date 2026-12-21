@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AutoGrowTextarea } from "./AutoGrowTextarea";
 import { FactionSwatch } from "./FactionSwatch";
 import { useDialogFocus } from "../lib/useDialogFocus";
+import { useConfirm } from "../lib/useConfirm";
 import {
   PLANET_CLASSIFICATION_LABELS,
   PLANET_TYPE_LABELS,
@@ -190,6 +191,7 @@ function PlanetDisclosure({
 }
 
 export function InspectorPanel() {
+  const { ask, dialog } = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const campaign = useCampaignStore((s) => s.campaign);
   const isDirty = useCampaignStore((s) => s.isDirty);
@@ -383,8 +385,9 @@ export function InspectorPanel() {
   };
 
   return (
+    <>
     <aside
-      className="w-80 shrink-0 border-l hud-side flex flex-col overflow-hidden"
+      className="absolute inset-y-0 right-0 z-20 w-full max-w-80 sm:static sm:w-80 sm:max-w-none shrink-0 border-l hud-side flex flex-col overflow-hidden"
       aria-label="Details"
     >
       {selectedFleet ? (
@@ -401,7 +404,7 @@ export function InspectorPanel() {
               </h2>
               <button
                 type="button"
-                className="text-muted hover:text-cyan text-lg leading-none px-1"
+                className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
                 onClick={toggleInspector}
                 title="Hide panel"
                 aria-label="Hide details panel"
@@ -455,10 +458,12 @@ export function InspectorPanel() {
                 type="button"
                 className="hud-btn"
                 onClick={() => {
-                  if (
-                    confirm("Reset to demo campaign? Unsaved changes are lost.")
-                  )
-                    resetToDemo();
+                  void ask("Reset to demo campaign? Unsaved changes are lost.", {
+                    title: "Reset demo",
+                    confirmLabel: "Reset",
+                  }).then((ok) => {
+                    if (ok) resetToDemo();
+                  });
                 }}
               >
                 Demo data
@@ -502,6 +507,7 @@ export function InspectorPanel() {
                 </p>
                 <input
                   className={inputClass + " mb-2"}
+                  aria-label="Moment label (optional)"
                   placeholder="Moment label (optional)"
                   value={captureLabel}
                   onChange={(e) => setCaptureLabel(e.target.value)}
@@ -522,13 +528,12 @@ export function InspectorPanel() {
                       type="button"
                       className="hud-btn text-xs text-danger"
                       onClick={() => {
-                        if (
-                          confirm(
-                            "Clear all chronicle frames? Events are kept.",
-                          )
-                        ) {
-                          clearTimelineFrames();
-                        }
+                        void ask("Clear all chronicle frames? Events are kept.", {
+                          title: "Clear history",
+                          confirmLabel: "Clear",
+                        }).then((ok) => {
+                          if (ok) clearTimelineFrames();
+                        });
                       }}
                     >
                       Clear history
@@ -564,6 +569,7 @@ export function InspectorPanel() {
                             <input
                               className={inputClass + " w-16 shrink-0"}
                               style={{ fontSize: "0.75rem" }}
+                              aria-label="Event time"
                               title="Time (m:ss or seconds)"
                               defaultValue={formatTime(ev.timeSec)}
                               key={`${ev.id}-t-${ev.timeSec}`}
@@ -581,6 +587,7 @@ export function InspectorPanel() {
                             <input
                               className={inputClass + " flex-1"}
                               style={{ fontSize: "0.75rem" }}
+                              aria-label="Event title"
                               value={ev.title}
                               onChange={(e) =>
                                 updateTimelineEvent(ev.id, {
@@ -590,7 +597,8 @@ export function InspectorPanel() {
                             />
                             <button
                               type="button"
-                              className="text-xs text-danger shrink-0"
+                              className="icon-btn text-xs text-danger shrink-0"
+                              aria-label={`Delete event ${ev.title || "untitled"}`}
                               onClick={() => deleteTimelineEvent(ev.id)}
                             >
                               ×
@@ -601,6 +609,7 @@ export function InspectorPanel() {
                               inputClass + " w-full min-h-[2.5rem] resize-y"
                             }
                             style={{ fontSize: "0.75rem" }}
+                            aria-label="Event summary"
                             placeholder="Summary…"
                             value={ev.summary ?? ""}
                             onChange={(e) =>
@@ -691,7 +700,7 @@ export function InspectorPanel() {
                 </button>
                 <button
                   type="button"
-                  className="text-muted hover:text-cyan text-lg leading-none px-1"
+                  className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
                   onClick={toggleInspector}
                   title="Hide panel"
                   aria-label="Hide details panel"
@@ -711,7 +720,8 @@ export function InspectorPanel() {
             className="flex-1 overflow-y-auto p-4 space-y-6"
           >
             <section>
-              <label className="block text-xs text-muted mb-1">Name</label>
+              <label className="block text-xs text-muted mb-1">
+                Name
               <input
                 className={inputClass + " mb-2"}
                 value={planet.name}
@@ -719,7 +729,9 @@ export function InspectorPanel() {
                   updatePlanet(planet.id, { name: e.target.value })
                 }
               />
-              <label className="block text-xs text-muted mb-1">Type</label>
+              </label>
+              <label className="block text-xs text-muted mb-1">
+                Type
               <select
                 className={inputClass + " mb-2"}
                 value={planet.type}
@@ -755,6 +767,7 @@ export function InspectorPanel() {
                   </option>
                 ))}
               </select>
+              </label>
               {planet.type === "custom" && (
                 <label className="block text-xs text-muted mb-2">
                   Custom type name
@@ -852,7 +865,6 @@ export function InspectorPanel() {
                 <>
                   <label className="block text-xs text-muted mb-1">
                     Classification
-                  </label>
                   <select
                     className={inputClass + " mb-2"}
                     value={planet.classification ?? "earthlike"}
@@ -875,9 +887,10 @@ export function InspectorPanel() {
                       </option>
                     ))}
                   </select>
+                  </label>
                 </>
               )}
-              <label className="block text-xs text-muted mb-1">
+              <label className="block text-xs text-muted mb-1" htmlFor="planet-owner">
                 Controlling faction
               </label>
               <div className="flex items-center gap-2 mb-1">
@@ -889,6 +902,7 @@ export function InspectorPanel() {
                     <FactionSwatch key={f.id} color={f.color} />
                   ))}
                 <select
+                  id="planet-owner"
                   className={inputClass + " flex-1"}
                   value={
                     planetOwnership?.status === "owned"
@@ -972,12 +986,12 @@ export function InspectorPanel() {
                     type="button"
                     className="text-[10px] text-brass"
                     onClick={() => {
-                      if (
-                        confirm(
-                          "Regenerate cities, districts, and structures for this world class?",
-                        )
-                      )
-                        regenerateSettlements(planet.id);
+                      void ask(
+                        "Regenerate cities, districts, and structures for this world class?",
+                        { title: "Regenerate settlements", confirmLabel: "Regenerate" },
+                      ).then((ok) => {
+                        if (ok) regenerateSettlements(planet.id);
+                      });
                     }}
                   >
                     Regenerate
@@ -1459,10 +1473,12 @@ export function InspectorPanel() {
                   type="button"
                   className="text-[10px] text-brass"
                   onClick={() => {
-                    if (
-                      confirm("Clear all open-hex claims on this world?")
-                    )
-                      clearOpenTileClaims(planet.id);
+                    void ask("Clear all open-hex claims on this world?", {
+                      title: "Clear claims",
+                      confirmLabel: "Clear",
+                    }).then((ok) => {
+                      if (ok) clearOpenTileClaims(planet.id);
+                    });
                   }}
                 >
                   Clear open
@@ -2440,6 +2456,7 @@ export function InspectorPanel() {
                         <input
                           className={inputClass + " flex-1"}
                           style={{ fontSize: "0.75rem" }}
+                          aria-label="Battle date"
                           placeholder="Date (e.g. 05.07.2026)"
                           value={battle.date}
                           onChange={(e) =>
@@ -2450,7 +2467,8 @@ export function InspectorPanel() {
                         />
                         <button
                           type="button"
-                          className="text-xs text-danger shrink-0"
+                          className="icon-btn text-xs text-danger shrink-0"
+                          aria-label="Delete battle entry"
                           onClick={() => deleteBattle(planet.id, battle.id)}
                         >
                           ×
@@ -2477,6 +2495,7 @@ export function InspectorPanel() {
                       <input
                         className={inputClass}
                         style={{ fontSize: "0.75rem" }}
+                        aria-label="Battle summary"
                         placeholder="Summary"
                         value={battle.summary}
                         onChange={(e) =>
@@ -2488,6 +2507,7 @@ export function InspectorPanel() {
                       <input
                         className={inputClass}
                         style={{ fontSize: "0.75rem" }}
+                        aria-label="Battle outcome"
                         placeholder="Outcome"
                         value={battle.outcome}
                         onChange={(e) =>
@@ -2507,8 +2527,12 @@ export function InspectorPanel() {
                 type="button"
                 className="text-xs px-2 py-1 rounded border border-crimson/50 text-danger"
                 onClick={() => {
-                  if (confirm(`Delete ${planet.name}?`))
-                    deletePlanet(planet.id);
+                  void ask(`Delete ${planet.name}?`, {
+                    title: "Delete planet",
+                    confirmLabel: "Delete",
+                  }).then((ok) => {
+                    if (ok) deletePlanet(planet.id);
+                  });
                 }}
               >
                 Delete planet
@@ -2535,7 +2559,7 @@ export function InspectorPanel() {
                 )}
                 <button
                   type="button"
-                  className="text-muted hover:text-cyan text-lg leading-none px-1"
+                  className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
                   onClick={toggleInspector}
                   title="Hide panel"
                   aria-label="Hide details panel"
@@ -2571,7 +2595,6 @@ export function InspectorPanel() {
 
               <label className="block text-xs text-muted mb-1">
                 Star class (core)
-              </label>
               <select
                 className={inputClass + " mb-2"}
                 value={system.starClass ?? "G"}
@@ -2593,6 +2616,7 @@ export function InspectorPanel() {
                   </option>
                 ))}
               </select>
+              </label>
 
               <label className="flex items-center gap-2 text-xs text-muted mb-2 cursor-pointer">
                 <input
@@ -2621,7 +2645,7 @@ export function InspectorPanel() {
                 </p>
               )}
 
-              <label className="block text-xs text-muted mb-1">
+              <label className="block text-xs text-muted mb-1" htmlFor="system-owner">
                 System owner
               </label>
               <div className="flex items-center gap-2 mb-1">
@@ -2633,6 +2657,7 @@ export function InspectorPanel() {
                     <FactionSwatch key={f.id} color={f.color} />
                   ))}
                 <select
+                  id="system-owner"
                   className={inputClass + " flex-1"}
                   value={systemOwnerSelectValue(system, systemOwnership)}
                   onChange={(e) => {
@@ -2660,7 +2685,8 @@ export function InspectorPanel() {
                 Split owned planets make the system contested.
               </p>
 
-              <label className="block text-xs text-muted mb-1">Notes</label>
+              <label className="block text-xs text-muted mb-1">
+                Notes
               <AutoGrowTextarea
                 className={inputClass + " min-h-16 mb-2"}
                 value={system.notes}
@@ -2668,6 +2694,7 @@ export function InspectorPanel() {
                   updateSystem(system.id, { notes: e.target.value })
                 }
               />
+              </label>
             </section>
 
             <section>
@@ -2730,8 +2757,12 @@ export function InspectorPanel() {
                 type="button"
                 className="text-xs px-2 py-1 rounded border border-crimson/50 text-danger"
                 onClick={() => {
-                  if (confirm(`Delete ${system.name} and all its planets?`))
-                    deleteSystem(system.id);
+                  void ask(`Delete ${system.name} and all its planets?`, {
+                    title: "Delete system",
+                    confirmLabel: "Delete",
+                  }).then((ok) => {
+                    if (ok) deleteSystem(system.id);
+                  });
                 }}
               >
                 Delete system
@@ -2792,5 +2823,7 @@ export function InspectorPanel() {
         </div>
       )}
     </aside>
+    {dialog}
+    </>
   );
 }

@@ -76,7 +76,7 @@ export function SelectAllTilesDialog({
           </div>
           <button
             type="button"
-            className="text-muted hover:text-cyan text-lg leading-none px-1"
+            className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
             onClick={onCancel}
             aria-label="Cancel"
           >

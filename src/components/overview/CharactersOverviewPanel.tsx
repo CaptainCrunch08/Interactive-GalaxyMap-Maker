@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Campaign,
   CampaignCharacter,
@@ -862,6 +863,7 @@ function payloadFromDraft(campaign: Campaign, draft: Draft) {
 }
 
 export function CharactersOverviewPanel() {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const addCharacter = useCampaignStore((s) => s.addCharacter);
   const updateCharacter = useCampaignStore((s) => s.updateCharacter);
@@ -983,15 +985,14 @@ export function CharactersOverviewPanel() {
   };
 
   const handleDelete = (c: CampaignCharacter) => {
-    if (
-      !confirm(
-        `Delete character “${c.name}”? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
-    if (editingId === c.id) cancelForm();
-    deleteCharacter(c.id);
+    void ask(`Delete character “${c.name}”? This cannot be undone.`, {
+      title: "Delete character",
+      confirmLabel: "Delete",
+    }).then((ok) => {
+      if (!ok) return;
+      if (editingId === c.id) cancelForm();
+      deleteCharacter(c.id);
+    });
   };
 
   return (
@@ -1107,6 +1108,7 @@ export function CharactersOverviewPanel() {
           })}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

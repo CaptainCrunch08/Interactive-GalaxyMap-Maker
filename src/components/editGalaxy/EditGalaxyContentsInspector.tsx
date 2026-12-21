@@ -23,6 +23,7 @@ import {
   warpGateLinkCandidates,
 } from "../../lib/warpGates";
 import { AutoGrowTextarea } from "../AutoGrowTextarea";
+import { useConfirm } from "../../lib/useConfirm";
 
 const inputClass = "hud-input";
 
@@ -35,6 +36,7 @@ export function EditGalaxyContentsInspector({
   selectedSystemId,
   selectedPlanetId,
 }: Props) {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const selectSystem = useCampaignStore((s) => s.selectSystem);
   const selectPlanet = useCampaignStore((s) => s.selectPlanet);
@@ -71,7 +73,7 @@ export function EditGalaxyContentsInspector({
     .sort((a, b) => a.orbitIndex - b.orbitIndex);
 
   return (
-    <aside className="w-80 shrink-0 border-l border-panel-border bg-[#070d14] flex flex-col min-h-0">
+    <aside className="absolute inset-y-0 right-0 z-20 w-full max-w-80 sm:static sm:w-80 sm:max-w-none shrink-0 border-l border-panel-border bg-[#070d14] flex flex-col min-h-0">
       <div className="px-3 py-3 border-b border-panel-border">
         <h3 className="font-display text-[10px] text-cyan uppercase tracking-[0.16em]">
           Contents
@@ -196,10 +198,14 @@ export function EditGalaxyContentsInspector({
                 type="button"
                 className="hud-btn text-danger"
                 onClick={() => {
-                  if (confirm(`Delete system “${system.name}”?`)) {
+                  void ask(`Delete system “${system.name}”?`, {
+                    title: "Delete system",
+                    confirmLabel: "Delete",
+                  }).then((ok) => {
+                    if (!ok) return;
                     deleteSystem(system.id);
                     selectPlanet(null);
-                  }
+                  });
                 }}
               >
                 Delete
@@ -470,10 +476,14 @@ export function EditGalaxyContentsInspector({
                 type="button"
                 className="hud-btn text-danger"
                 onClick={() => {
-                  if (confirm(`Delete planet “${planet.name}”?`)) {
+                  void ask(`Delete planet “${planet.name}”?`, {
+                    title: "Delete planet",
+                    confirmLabel: "Delete",
+                  }).then((ok) => {
+                    if (!ok) return;
                     deletePlanet(planet.id);
                     selectPlanet(null);
-                  }
+                  });
                 }}
               >
                 Delete planet
@@ -542,16 +552,16 @@ export function EditGalaxyContentsInspector({
                         </select>
                         <button
                           type="button"
-                          className="text-danger text-xs px-1"
+                          className="icon-btn text-danger text-xs px-1"
                           title="Delete city and its districts"
+                          aria-label={`Delete city ${city.name}`}
                           onClick={() => {
-                            if (
-                              confirm(
-                                `Delete city “${city.name}” and its districts?`,
-                              )
-                            ) {
-                              deleteCity(planet.id, city.id);
-                            }
+                            void ask(
+                              `Delete city “${city.name}” and its districts?`,
+                              { title: "Delete city", confirmLabel: "Delete" },
+                            ).then((ok) => {
+                              if (ok) deleteCity(planet.id, city.id);
+                            });
                           }}
                         >
                           ×
@@ -788,6 +798,7 @@ export function EditGalaxyContentsInspector({
           </div>
         )}
       </div>
+      {dialog}
     </aside>
   );
 }
