@@ -548,6 +548,14 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           >
             Delete account
           </button>
+          <button
+            type="button"
+            className="hud-btn w-full"
+            disabled={busy}
+            onClick={() => setOverlay("account")}
+          >
+            ← Back
+          </button>
         </Dialog>
       )}
       {overlay === "upload" && account && (
