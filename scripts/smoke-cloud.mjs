@@ -147,8 +147,18 @@ async function verifyTarget() {
   }
   d1("SELECT 1 AS ok");
   if (target === "staging") {
-    const info = wrangler(["d1", "info", DB.name, "--remote"]);
-    if (info.status !== 0 || !`${info.stdout}${info.stderr}`.includes("galaxy-map-saves-staging")) {
+    const info = wrangler(["d1", "info", DB.name, "--json"]);
+    let described = null;
+    try {
+      described = JSON.parse(info.stdout);
+    } catch {
+      described = null;
+    }
+    if (
+      info.status !== 0 ||
+      described?.name !== "galaxy-map-saves-staging" ||
+      described?.uuid !== "41816ecb-6d54-4ee8-b02e-c29cb20443ac"
+    ) {
       throw new Error("Staging D1 could not be verified");
     }
     const bucket = wrangler(["r2", "bucket", "info", DB.bucket]);
