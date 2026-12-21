@@ -13,6 +13,7 @@ import {
   revokeShareLinks,
   rotateShareLink,
 } from "../../../_shared/mapsDb";
+import { requireAcceptedTerms } from "../../../_shared/terms";
 import type { MapShareLink } from "../../../types";
 
 async function ownerAccess(context: Parameters<PagesFunction<Env>>[0]) {
@@ -52,6 +53,7 @@ type Body = {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId } = await ownerAccess(context);
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "inviteCreate", user.id);
     const body = await readJson<Body>(context.request).catch(() => ({}) as Body);
     const days = (INVITE_EXPIRY_DAYS as readonly unknown[]).includes(body.expiresInDays)
@@ -74,7 +76,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 /** Revoke the invite link without creating a new one. */
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   try {
-    const { mapId } = await ownerAccess(context);
+    const { user, mapId } = await ownerAccess(context);
+    await requireAcceptedTerms(context.env, user.id);
     await revokeShareLinks(context.env, mapId);
     return noContent();
   } catch (err) {

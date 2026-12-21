@@ -5,6 +5,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** "true" opens registration to every verified Google account; otherwise beta_testers only. */
   PUBLIC_REGISTRATION?: string;
+  /** "production" on the production Pages slot; previews and local dev report staging. */
+  GMM_DEPLOYMENT?: string;
 }
 
 /**

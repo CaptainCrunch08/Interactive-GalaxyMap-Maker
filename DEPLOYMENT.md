@@ -5,9 +5,14 @@ It serves the static app from `dist/` and the API from `functions/`, with D1 and
 
 | Environment | URL | D1 (`DB`) | R2 (`MAPS`) |
 |---|---|---|---|
-| Production (git `main`) | galaxymapmaker.com, galaxy-map-maker.pages.dev | `galaxy-map-saves` | `galaxy-map-saves` |
-| Previews (other git branches, manual `staging` deploys) | `<branch>.galaxy-map-maker.pages.dev`, staging.galaxy-map-maker.pages.dev | `galaxy-map-saves-staging` | `galaxy-map-saves-staging` |
+| Production | galaxymapmaker.com, galaxy-map-maker.pages.dev | `galaxy-map-saves` | `galaxy-map-saves` |
+| Authoritative staging | https://staging.galaxy-map-maker.pages.dev | `galaxy-map-saves-staging` | `galaxy-map-saves-staging` |
+| Other previews | `<branch-or-id>.galaxy-map-maker.pages.dev` | `galaxy-map-saves-staging` | `galaxy-map-saves-staging` |
 | Local (`npm run pages:dev`) | http://127.0.0.1:8788 | local simulation of staging | local simulation of staging |
+
+Do not use `test-hardening.galaxy-map-maker.pages.dev` for tests until its routing and
+bindings have been independently verified. Smoke and benchmark scripts refuse every host
+except the staging allowlist and local `:8788`.
 
 [`wrangler.toml`](wrangler.toml) is the source of truth for bindings and variables. Top-level
 settings apply to previews and local dev; `[env.production]` applies only to production.
@@ -15,14 +20,18 @@ Dashboard edits to bindings or variables are overridden by this file.
 
 ## Rules
 
-- Merging or pushing to git `main` deploys production immediately. Work on `test/*` branches;
-  merging to `main` requires the owner's explicit approval.
+- GitHub `main` is protected by the Production Protection ruleset: pull requests required,
+  force pushes blocked, conversation resolution required, empty bypass list. Do not weaken it.
+- Production deployments are manual and need explicit approval. Do not assume a merge to
+  `main` is a safe automatic release.
+- Work on `test/hardening`. Pushing that branch and merging into `main` both need approval.
 - Production migrations require explicit approval and a fresh backup. Apply a migration to
-  production before merging code that depends on it.
-- Manual deploys (`deploy:staging`) are for development; they refuse a dirty tree.
+  production before deploying code that depends on it.
+- Manual deploys (`deploy:staging`) refuse a dirty tree and record the full commit hash.
   `deploy:production` is an emergency path only and needs approval.
 - Never set development identity variables or bypasses in any environment.
 - Pages "branch" (`--branch main`) selects the Pages production slot; it is unrelated to git branches.
+- Do not disable Cloudflare Access to run tests. Do not add public API path overrides.
 
 ## Commands
 
@@ -83,6 +92,19 @@ UPDATE maps SET size_limit_bytes = <bytes> WHERE id = '<map id>';
 Rate limits are fixed-window counters in D1 (`rate_limits`), keyed by account or a hashed
 client IP. Stale counters are purged automatically.
 
+Authenticated campaign reads are limited in each Worker isolate to 300 requests per
+account per minute (`functions/_shared/readLimit.ts`). That budget covers normal 4-second
+polls, several tabs, and reconnect bursts, and it avoids a D1 write on every poll. A 429
+includes `Retry-After`; the client backs off and shows a retry hint. Isolate limits are
+not a global quota. If monitoring shows sustained read abuse on either
+`galaxymapmaker.com` or `galaxy-map-maker.pages.dev`, add a Cloudflare rate-limiting rule
+for `/api/maps*` on both hosts. Do not rely on a production hostname denylist alone.
+
+Earlier local or pre-cap measurements above 23 MB are not current cloud-save limits.
+Cloud create and save reject campaign JSON over 8 MiB, or over the request envelope of
+that limit plus 64 KiB. A legacy map may receive `size_limit_bytes` up to 32 MiB.
+Gameplay actions are capped at 64 KiB. Local import is not the cloud request limit.
+
 ## Security headers
 
 `public/_headers` sets the CSP and browser hardening headers for static assets (the CSP allows
@@ -96,8 +118,16 @@ Preview hosts are served with `X-Robots-Tag: noindex`.
   Cloudflare; do not change). Production branch `main`. Preview branch control (Settings >
   Builds > Branch control): "Custom branches" with `test/*` under "Include preview branches".
   With an empty include list, pushes create preview deployments that stay queued and never build.
-- **Preview access**: Settings > General > "Enable access policy" protects all preview
-  deployments with Cloudflare Access (free for up to 50 users). Production is not affected.
+- **Preview access**: Cloudflare Access protects preview deployments, including
+  `staging.galaxy-map-maker.pages.dev`. The intended policy is an email Allow list for
+  approved testers with one-time PIN. Application Google sign-in remains required for
+  accounts and campaign permissions. Production custom domain and
+  `galaxy-map-maker.pages.dev` stay outside that preview Access application.
+- **Automatic production deployments**: disable Git-triggered production deploys in the
+  Pages dashboard. Production releases are manual and need approval.
+- **Access service tokens for smoke tests**: create a token only after approval, attach a
+  Service Auth policy to the preview Access application, and store the client id and secret
+  outside the repository.
 - **Google OAuth client**: see "Google sign-in" below.
 
 ## Google sign-in
@@ -113,9 +143,9 @@ Google Cloud Console > APIs & Services > Credentials > OAuth 2.0 Client ID (Web 
 
 - Authorised JavaScript origins: `https://galaxymapmaker.com`,
   `https://galaxy-map-maker.pages.dev`, `https://staging.galaxy-map-maker.pages.dev`,
-  `https://test-hardening.galaxy-map-maker.pages.dev` (one per preview branch you test on),
   `http://localhost:8788`, `http://localhost:5173`. Google does not accept wildcards or
-  `127.0.0.1`; open local dev at `localhost`.
+  `127.0.0.1`; open local dev at `localhost`. Add another preview origin only after that
+  hostname is independently verified.
 - Authorised redirect URIs: none (popup mode).
 - OAuth consent screen: scopes `openid`, `email`, `profile` only. While the app is in
   "Testing", add each tester as a test user.
@@ -127,6 +157,7 @@ Variables (both public, set in `wrangler.toml`):
 |---|---|---|
 | `GOOGLE_CLIENT_ID` | the OAuth client id | Same client for all environments. Missing → sign-in shows "unavailable"; the app stays usable locally. |
 | `PUBLIC_REGISTRATION` | unset | Only `"true"` opens registration. Otherwise new accounts need a `beta_testers` row. |
+| `GMM_DEPLOYMENT` | `staging` or `production` | Returned by `GET /api/env`. Does not name databases or buckets. Hostname or a static bundle alone is not enough to treat a target as staging. |
 
 Approve a tester (staging shown; production needs `--env production` and approval):
 
@@ -229,30 +260,48 @@ while the tab is hidden.
 
 ```bash
 node scripts/smoke-cloud.mjs local   http://127.0.0.1:8788
-node scripts/smoke-cloud.mjs staging https://test-hardening.galaxy-map-maker.pages.dev
+node scripts/smoke-cloud.mjs staging https://staging.galaxy-map-maker.pages.dev
 ```
+
+The script refuses production, `test-hardening`, and any host that is not the allowlisted
+target. It then checks `GET /api/env` for `staging` and, on remote staging, verifies the
+staging D1 database and R2 bucket before creating fixtures. It records the local commit
+under test. Staging requests need a Cloudflare Access service token in
+`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. Keep those values outside the
+repository. The minimum Access setup is a Service Auth policy for the staging preview
+application, limited to that hostname. Do not disable Access, and do not add a public
+bypass for `/api`. If the token is unavailable, local tests can still run; staging smoke
+stays blocked.
 
 The script creates two temporary accounts and sessions in the target D1, checks headers,
 sign-in endpoints, sessions, access control, saving, conflicts and R2 objects, then deletes its
-fixtures. It refuses production. Real Google sign-in must still be tried in a browser.
+fixtures. Real Google sign-in must still be tried in a browser.
 
 ### Privacy, terms, and account deletion
 
-Cloud writes require the current terms version (`CURRENT_TERMS_VERSION` in
-`functions/_shared/terms.ts`). Acceptance is stored on `users.terms_version` and
-`users.terms_accepted_at`. Signed-in users can export account metadata from
+Cloud writes require the current draft terms version (`CURRENT_TERMS_VERSION` in
+`functions/_shared/terms.ts`). That includes create, save, gameplay actions, join,
+restore, invites, membership changes, and ownership transfer. Acceptance is stored
+on `users.terms_version` and `users.terms_accepted_at`. Users who have not accepted
+the current draft can still open the legal pages, sign out, export account data,
+read campaigns they can already access, leave a campaign, delete a campaign they
+own, and delete their account. Signed-in users can export account metadata from
 `GET /api/account/export` and delete the account with `POST /api/account/delete`
 after a sign-in in the last 15 minutes. Shared galaxies must be transferred or
-deleted first. Campaign bans are also stored in `account_bans` as a SHA-256 hash
-of the Google subject so recreating an account cannot bypass a removal. Join
-checks still accept a legacy plaintext subject so existing staging bans keep
+deleted first. Campaign bans are stored in `map_blocks` and in `account_bans` as a
+SHA-256 hash of the Google subject so recreating an account cannot bypass a removal.
+Join checks still accept a legacy plaintext subject so existing staging bans keep
 working. Account deletion rewrites any remaining plaintext ban for that subject
-to the hash.
+to the hash, keeps the owner's `map_blocks` row under that hash, and does not
+return the hash to the owner. The owner can still review and lift the ban by
+campaign player id. Deleting a campaign removes both `map_blocks` and
+`account_bans` for that map.
 
 Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
 Services remains the only third-party script. Migration `0010_privacy.sql` adds
-`account_bans`. Apply it to staging before deploying code that writes bans.
-Production application still needs approval.
+`account_bans`. Migration `0011_ban_lifecycle.sql` lets `map_blocks` survive account
+deletion. Apply pending migrations to staging before deploying code that depends on
+them. Production application still needs approval.
 
 ### Built-in assets
 
@@ -278,7 +327,7 @@ are unchanged so legacy exports still load.
 | Campaign JSON and revisions | Save and restore galaxies | R2 objects; D1 metadata | Owner and current members | Active map until deleted; newest 5 revisions plus last daily save for 7 days | Owner delete; leftover objects queued in `r2_gc` |
 | Membership, player ids, display names | Shared play | D1 `map_access` | Owner sees roster without account ids | While membership lasts | Leave, removal, map delete, account deletion |
 | Invite tokens | Join a galaxy | D1 `map_share_links` | Owner API; anyone with the URL can peek | 1, 7, or 30 days | Revoke, replace, map delete. Expired rows are purged on later Google sign-in |
-| Campaign bans | Stop removed players rejoining | D1 `map_blocks`, `account_bans` | Server | Until the owner allows the player back, or the map is deleted | Owner unblock; map delete. `account_bans` survives account deletion as a hashed Google subject |
+| Campaign bans | Stop removed players rejoining | D1 `map_blocks`, `account_bans` | Server; owner sees campaign player id and display name only | Until the owner allows the player back, or the map is deleted | Owner unblock; map delete. After account deletion the ban remains as a hashed subject so the owner can still lift it |
 | Tester emails | Closed registration | D1 `beta_testers` | Operator | Until the operator removes the row | Operator SQL |
 | Rate-limit counters | Abuse prevention | D1 `rate_limits` | Server | About one day | Automatic purge on later sign-in |
 | Browser caches | Local editor and offline copy | `localStorage` keys per workspace | This browser only | Until the user clears site data or chooses to remove the cache | Sign-out cache removal; account deletion |
@@ -345,31 +394,58 @@ Privacy and terms pages stay in draft until those decisions are made. Public
 registration stays disabled. Production still holds 78 legacy campaigns and
 must not be migrated or deleted without approval.
 
-## Production release (accounts, gameplay actions, migrations 0004–0010)
+## GitHub CI
+
+`.github/workflows/ci.yml` runs `npm test`, `npm run lint`, `npm run build`, and
+`npm audit --omit=dev` on `test/hardening`, `main`, and pull requests into `main`.
+After the workflow has run once, make the `check` job a required status on the
+Production Protection ruleset. Do not add bypass actors.
+
+## Historical production deployments
+
+Unique production deployment URLs can remain reachable after a later release.
+Some of those historical deployments still lack the candidate CSP and HSTS headers
+and may still bind production D1 and R2. Do not delete or rewrite them until an
+approved release. During that release, disable or delete historical production
+deployments that still serve an older authentication implementation or that still
+reach production data. Keep a record of each deployment id and commit first.
+
+## Production release (accounts, gameplay actions, migrations 0004–0011)
 
 Every step that touches production requires the owner's explicit approval.
+Public registration stays disabled. The 78 legacy production campaigns stay in place.
 
-1. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
-   Note the time for D1 Time Travel.
-2. **Migrate** (new tables and columns, revision backfill; 0008 rebuilds `map_access`, which
-   is still empty in production at this point; 0009 adds `map_actions`; 0010 adds `account_bans`):
+1. **Confirm protections.** GitHub `main` ruleset is active. Production auto-deploy is
+   disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on.
+2. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
+   Note the time for D1 Time Travel. Record backup retention separately.
+3. **Migrate** in order through `0011_ban_lifecycle.sql`:
    `npm run db:migrate:production`, then check
-   `SELECT COUNT(*) FROM maps` (unchanged), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
+   `SELECT COUNT(*) FROM maps` (unchanged, currently 78), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
-   The currently deployed code keeps working on the migrated schema.
-3. **Approve testers**: insert their emails into `beta_testers` (`--env production`).
-4. **Deploy**: merge `test/hardening` into `main`; the Git build deploys production.
-5. **Verify** on galaxymapmaker.com: `/api/me` signed out → 401; a tester signs in; a
-   non-tester gets "limited to approved testers"; create, reload, share, remove and block a
-   player with two tester accounts; seat the player, move a unit and end the turn as that
-   player, and confirm Edit Galaxy is hidden for them; response headers include the CSP and `no-store` on `/api`.
-6. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
+   Apply each migration before deploying code that depends on it.
+4. **Approve testers**: insert their emails into `beta_testers` (`--env production`).
+5. **Merge by pull request** from `test/hardening` into `main` after approval. Do not push
+   directly to `main`.
+6. **Deploy production manually** from the approved `main` commit. Record the commit and
+   Pages deployment id.
+7. **Verify** on galaxymapmaker.com **and** galaxy-map-maker.pages.dev: `/api/me` signed out → 401;
+   `/api/env` reports `production`; a tester signs in; a non-tester gets "limited to approved testers";
+   create, reload, share, remove and block a player with two tester accounts; seat the player,
+   move a unit and end the turn as that player, and confirm Edit Galaxy is hidden for them;
+   static pages and `/api` responses include CSP, HSTS, frame protections, and `no-store` on `/api`.
+8. **Retire unsafe historical deployments** only after the new production deployment is verified.
+9. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
 
 Rollback:
 
-- Code: Pages > Deployments > previous production deployment > "Rollback to this deployment"
-  (or revert the merge on `main`). The migrated schema stays compatible with the old code;
-  galaxies created under accounts are invisible to it but left intact.
+- Code: roll back only to a verified deployment that already uses Google session authentication
+  and the current security headers. Do not restore a deployment that trusted guest or Access
+  identity headers, or that lacks fail-closed session checks.
+- If no such production deployment exists, redeploy the last verified candidate commit instead
+  of an older unique URL.
 - Data: only if data was damaged, restore D1 with
   `npx wrangler d1 time-travel restore galaxy-map-saves --env production --timestamp <step 1 time>`
   or re-import the export. R2 revision objects are immutable and never overwritten.
+- The migrated schema must stay compatible with the rollback target. Do not roll back across
+  `0011` without confirming ban rows still load.

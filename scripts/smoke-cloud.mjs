@@ -3,12 +3,14 @@
  * against a running deployment and its real D1 + R2.
  *
  *   node scripts/smoke-cloud.mjs local   http://127.0.0.1:8788
- *   node scripts/smoke-cloud.mjs staging https://test-hardening.galaxy-map-maker.pages.dev
+ *   node scripts/smoke-cloud.mjs staging https://staging.galaxy-map-maker.pages.dev
  *
  * Creates two throwaway accounts with sessions directly in the target D1
  * (Google sign-in itself needs a browser), runs the checks over HTTP, then
  * removes everything it created. Session tokens stay in memory and are never
- * printed. Refuses to run against production.
+ * printed. Refuses production and any host that is not the authorized target.
+ * Staging requests send Cloudflare Access service-token headers from the
+ * environment; the token values are never printed.
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -16,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { assertSmokeTarget } from "./stagingTarget.mjs";
 
 /** The app's own demo galaxy and play helpers, bundled for this script. */
 async function loadCampaignKit() {
@@ -43,11 +46,30 @@ const DB = {
   local: { name: "galaxy-map-saves-staging", where: "--local", bucket: "galaxy-map-saves-staging" },
   staging: { name: "galaxy-map-saves-staging", where: "--remote", bucket: "galaxy-map-saves-staging" },
 }[target];
-if (!DB || !base || /galaxymapmaker\.com/i.test(base)) {
-  console.error("Usage: node scripts/smoke-cloud.mjs <local|staging> <baseUrl>");
+let ORIGIN;
+try {
+  ORIGIN = assertSmokeTarget(target, base);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 }
-const ORIGIN = new URL(base).origin;
+if (!DB || DB.name !== "galaxy-map-saves-staging" || DB.bucket !== "galaxy-map-saves-staging") {
+  console.error("Refusing to run: smoke tests may only use staging D1 and R2.");
+  process.exit(1);
+}
+
+const ACCESS = (() => {
+  if (target !== "staging") return {};
+  const id = process.env.CF_ACCESS_CLIENT_ID;
+  const secret = process.env.CF_ACCESS_CLIENT_SECRET;
+  if (!id || !secret) {
+    console.error(
+      "Staging smoke tests need CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in the environment.",
+    );
+    process.exit(1);
+  }
+  return { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret };
+})();
 const stub = (extra = {}) => ({ version: 1, name: "Smoke", factions: [], systems: [], planets: [], ...extra });
 
 function wrangler(args) {
@@ -78,7 +100,7 @@ function check(label, ok, detail = "") {
 }
 
 async function api(path, { method = "GET", as, body, headers = {}, origin = ORIGIN } = {}) {
-  const h = { ...headers };
+  const h = { ...ACCESS, ...headers };
   if (method !== "GET") h.Origin = origin;
   if (as) h.Cookie = `__Host-gmm_session=${tokens[as]}`;
   if (body !== undefined) h["Content-Type"] = "application/json";
@@ -109,19 +131,47 @@ function newSession(who) {
       VALUES ('${hash}', '${users[who]}', '${now.toISOString()}', '${now.toISOString()}', '${later}')`);
 }
 
+async function fetchPage(path) {
+  return fetch(`${base}${path}`, { headers: ACCESS, redirect: "manual" });
+}
+
+async function verifyTarget() {
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  console.log(`Testing ${target} ${ORIGIN} from local commit ${commit || "unknown"}`);
+  const marker = await api("/api/env");
+  if (marker.status === 302 || marker.status === 401 || marker.status === 403) {
+    throw new Error("Target refused the request; Cloudflare Access authorization is missing or invalid");
+  }
+  if (marker.status !== 200 || marker.data?.environment !== "staging") {
+    throw new Error("Target did not identify itself as staging");
+  }
+  d1("SELECT 1 AS ok");
+  if (target === "staging") {
+    const info = wrangler(["d1", "info", DB.name, "--remote"]);
+    if (info.status !== 0 || !`${info.stdout}${info.stderr}`.includes("galaxy-map-saves-staging")) {
+      throw new Error("Staging D1 could not be verified");
+    }
+    const bucket = wrangler(["r2", "bucket", "info", DB.bucket]);
+    if (bucket.status !== 0) {
+      throw new Error("Staging R2 bucket could not be verified");
+    }
+  }
+}
+
 async function main() {
+  await verifyTarget();
   // ---------------------------------------------------------- signed out
-  const home = await fetch(`${base}/`);
+  const home = await fetchPage("/");
   const csp = home.headers.get("content-security-policy") ?? "";
   check("static CSP allows Google Identity Services", csp.includes("https://accounts.google.com/gsi/client"));
   check("static pages send HSTS and nosniff", !!home.headers.get("strict-transport-security") && home.headers.get("x-content-type-options") === "nosniff");
-  const privacy = await fetch(`${base}/privacy`);
+  const privacy = await fetchPage("/privacy");
   check("privacy page reachable without sign-in", privacy.status === 200 && (await privacy.text()).includes("<title>Privacy"));
-  const terms = await fetch(`${base}/terms`);
+  const terms = await fetchPage("/terms");
   check("terms page reachable without sign-in", terms.status === 200 && (await terms.text()).includes("<title>Terms"));
-  const contact = await fetch(`${base}/contact`);
+  const contact = await fetchPage("/contact");
   check("contact page reachable without sign-in", contact.status === 200 && (await contact.text()).includes("<title>Contact"));
-  const accessibility = await fetch(`${base}/accessibility`);
+  const accessibility = await fetchPage("/accessibility");
   const accessibilityText = await accessibility.text();
   check(
     "accessibility page reachable without sign-in",
@@ -129,10 +179,10 @@ async function main() {
       accessibilityText.includes("<title>Accessibility") &&
       accessibilityText.includes("warp-gate corridor"),
   );
-  const favicon = await fetch(`${base}/favicon.svg`);
+  const favicon = await fetchPage("/favicon.svg");
   const faviconText = await favicon.text();
   check("favicon is the Galaxy Map Maker icon", favicon.status === 200 && faviconText.includes("Galaxy Map Maker") && !faviconText.includes("vite"));
-  const homeHtml = await (await fetch(`${base}/`)).text();
+  const homeHtml = await (await fetchPage("/")).text();
   check(
     "static pages do not load Google Fonts",
     !csp.includes("fonts.googleapis.com") &&
@@ -158,7 +208,7 @@ async function main() {
   check("Google token without login cookie → 401 nonce_missing", noNonce.status === 401 && noNonce.data?.code === "nonce_missing", JSON.stringify(noNonce.data));
   const forged = await fetch(`${base}/api/auth/google`, {
     method: "POST",
-    headers: { Origin: ORIGIN, "Content-Type": "application/json", Cookie: loginCookie?.split(";")[0] ?? "" },
+    headers: { ...ACCESS, Origin: ORIGIN, "Content-Type": "application/json", Cookie: loginCookie?.split(";")[0] ?? "" },
     body: JSON.stringify({ credential: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln" }),
   });
   check("forged Google token → 401", forged.status === 401, forged.status);

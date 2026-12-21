@@ -16,6 +16,7 @@ import {
 } from "../../lib/modelCasualties";
 import { sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName } from "../../lib/territory";
+import { safeSymbolSrc } from "../../lib/symbolUrl";
 import { useCampaignStore } from "../../store/useCampaignStore";
 import { useConfirm } from "../../lib/useConfirm";
 import type {
@@ -334,7 +335,7 @@ export function EditGalaxyFactionsPanel() {
                             }`}
                           >
                             <img
-                              src={sym.imageDataUrl}
+                              src={safeSymbolSrc(sym.imageDataUrl)}
                               alt=""
                               className="w-9 h-9 object-contain rounded bg-void/60 border border-panel-border"
                             />
@@ -443,7 +444,7 @@ export function EditGalaxyFactionsPanel() {
                           }
                         >
                           <img
-                            src={c.imageDataUrl}
+                            src={safeSymbolSrc(c.imageDataUrl)}
                             alt={c.name}
                             className="w-full h-full object-contain"
                           />
@@ -501,7 +502,7 @@ export function EditGalaxyFactionsPanel() {
                   className="flex items-center gap-2 rounded border border-panel-border/80 p-1.5"
                 >
                   <img
-                    src={sym.imageDataUrl}
+                    src={safeSymbolSrc(sym.imageDataUrl)}
                     alt=""
                     className="w-9 h-9 object-contain rounded bg-void/60 border border-panel-border"
                   />

@@ -20,7 +20,8 @@ if (git(["status", "--porcelain"])) {
   process.exit(1);
 }
 
-const commit = git(["rev-parse", "--short", "HEAD"]);
+const commit = git(["rev-parse", "HEAD"]);
+console.log(`Deploying ${target} from commit ${commit}`);
 const result = spawnSync(
   "npx",
   [

@@ -13,6 +13,7 @@ import type {
   PlanetType,
   StarClass,
 } from "../types/campaign";
+import { safeSymbolSrc } from "../lib/symbolUrl";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { promptCustomLabel } from "../lib/customLabel";
 import { downloadCampaign } from "../lib/io";
@@ -2173,15 +2174,21 @@ export function InspectorPanel() {
                         onClick={() => selectArmy(army.id)}
                       >
                         <div className="flex items-center gap-2">
-                          {(army.symbolId ?? fac?.defaultSymbolId) ? (
+                          {safeSymbolSrc(
+                            campaign.symbols?.find(
+                              (s) =>
+                                s.id ===
+                                (army.symbolId ?? fac?.defaultSymbolId),
+                            )?.imageDataUrl,
+                          ) ? (
                             <img
-                              src={
+                              src={safeSymbolSrc(
                                 campaign.symbols?.find(
                                   (s) =>
                                     s.id ===
                                     (army.symbolId ?? fac?.defaultSymbolId),
-                                )?.imageDataUrl
-                              }
+                                )?.imageDataUrl,
+                              )}
                               alt=""
                               className="w-8 h-8 object-contain rounded bg-void/50 border border-panel-border"
                             />

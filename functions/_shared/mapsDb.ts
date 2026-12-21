@@ -311,13 +311,14 @@ export async function unblockMember(env: Env, mapId: string, playerId: string): 
     const account = await env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
       .bind(blocked.user_id)
       .first<{ google_sub: string }>();
-    if (account) {
-      await env.DB.prepare(
-        `DELETE FROM account_bans WHERE map_id = ? AND google_sub IN (?, ?)`,
-      )
-        .bind(mapId, account.google_sub, await banSubjectKey(account.google_sub))
-        .run();
-    }
+    const keys = account
+      ? [account.google_sub, await banSubjectKey(account.google_sub), blocked.user_id]
+      : [blocked.user_id];
+    await env.DB.prepare(
+      `DELETE FROM account_bans WHERE map_id = ? AND google_sub IN (${keys.map(() => "?").join(", ")})`,
+    )
+      .bind(mapId, ...keys)
+      .run();
   }
 }
 
@@ -481,7 +482,7 @@ export async function joinWithInvite(
      FROM map_share_links s JOIN maps m ON m.id = s.map_id
      WHERE s.token = ?1 AND s.expires_at > ?5
        AND m.owner_user_id IS NOT NULL AND m.owner_user_id <> ?2
-       AND NOT EXISTS (SELECT 1 FROM map_blocks b WHERE b.map_id = s.map_id AND b.user_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM map_blocks b WHERE b.map_id = s.map_id AND b.user_id IN (?2, ?6))
        AND NOT EXISTS (
          SELECT 1 FROM account_bans ban
          JOIN users u ON u.id = ?2
@@ -497,7 +498,7 @@ export async function joinWithInvite(
   if (!link) return "invalid";
   if (link.ownerId === args.userId) return "already_member";
   const state = await env.DB.prepare(
-    `SELECT (SELECT 1 FROM map_blocks WHERE map_id = ?1 AND user_id = ?2) AS blocked,
+    `SELECT (SELECT 1 FROM map_blocks WHERE map_id = ?1 AND user_id IN (?2, ?3)) AS blocked,
             (SELECT 1 FROM account_bans ban JOIN users u ON u.id = ?2
               WHERE ban.map_id = ?1 AND ban.google_sub IN (u.google_sub, ?3)) AS banned,
             (SELECT 1 FROM map_access WHERE map_id = ?1 AND user_id = ?2) AS member`,

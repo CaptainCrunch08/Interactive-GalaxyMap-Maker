@@ -7,6 +7,7 @@ import {
   requirePermission,
   transferOwnership,
 } from "../../../_shared/mapsDb";
+import { requireAcceptedTerms } from "../../../_shared/terms";
 
 /** Owner hands the campaign to a member (body `{ playerId }`); they stay on as game master. */
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -17,6 +18,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
     requirePermission(access, "ownCampaign");
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "membership", user.id);
     const body = await readJson<{ playerId?: unknown }>(context.request);
     const playerId = typeof body.playerId === "string" ? body.playerId.trim() : "";

@@ -8,7 +8,10 @@ import * as mapItem from "../functions/api/maps/[id]";
 import * as members from "../functions/api/maps/[id]/members";
 import * as join from "../functions/api/share/join";
 import * as shareLink from "../functions/api/maps/[id]/share-link";
-import { call, createMap, setup, signedIn } from "./apiHarness";
+import * as logout from "../functions/api/auth/logout";
+import * as envMarker from "../functions/api/env";
+import * as revision from "../functions/api/maps/[id]/revisions/[rev]";
+import { call, createMap, setup, signedIn, stubCampaign } from "./apiHarness";
 import { CURRENT_TERMS_VERSION } from "../functions/_shared/terms";
 
 describe("privacy and account lifecycle", () => {
@@ -214,5 +217,199 @@ describe("privacy and account lifecycle", () => {
     });
     const text = JSON.stringify(await denied.json());
     expect(text).not.toMatch(/sub-u-secret|google_sub|token_hash/);
+  });
+
+  it("requires terms for join, restore, and membership writes, with privacy exceptions", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-terms");
+    const player = await signedIn(db, env, "player-terms");
+    await createMap(env, owner, "terms-map");
+    const token = (
+      (await (
+        await call(env, shareLink.onRequestPost, "/api/maps/terms-map/share-link", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "terms-map" },
+          body: { role: "player", expiresInDays: 7 },
+        })
+      ).json()) as { link: { token: string } }
+    ).link.token;
+    db.sqlite.prepare(`UPDATE users SET terms_version = NULL WHERE id IN ('owner-terms', 'player-terms')`).run();
+
+    expect(
+      (
+        await call(env, join.onRequestPost, "/api/share/join", {
+          method: "POST",
+          cookie: player,
+          body: { token, displayName: "Pat" },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await call(env, mapsIndex.onRequestGet, "/api/maps", { cookie: owner })).status).toBe(200);
+    expect((await call(env, accountExport.onRequestGet, "/api/account/export", { cookie: owner })).status).toBe(200);
+    expect(
+      (
+        await call(env, revision.onRequestPost, "/api/maps/terms-map/revisions/1", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "terms-map", rev: "1" },
+          body: { confirm: true, expectedRevision: 1 },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(env, shareLink.onRequestPost, "/api/maps/terms-map/share-link", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "terms-map" },
+          body: { role: "player" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await call(env, logout.onRequestPost, "/api/auth/logout", { method: "POST", cookie: owner, body: {} })).status,
+    ).toBe(204);
+  });
+
+  it("rejects unsafe cloud symbol URLs and accepts a PNG data URL", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "symbols");
+    const bad = await createMap(
+      env,
+      cookie,
+      "bad-symbol",
+      stubCampaign({ symbols: [{ id: "s1", name: "X", imageDataUrl: "https://evil.example/x.png" }] }),
+    );
+    expect(bad.status).toBe(400);
+    const good = await createMap(
+      env,
+      cookie,
+      "good-symbol",
+      stubCampaign({ symbols: [{ id: "s1", name: "X", imageDataUrl: "data:image/png;base64,QQ==" }] }),
+    );
+    expect(good.status).toBe(201);
+  });
+
+  it("lets the owner review and lift a ban after the banned account is deleted", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-ban");
+    const player = await signedIn(db, env, "player-ban");
+    await createMap(env, owner, "ban-map");
+    const token = (
+      (await (
+        await call(env, shareLink.onRequestPost, "/api/maps/ban-map/share-link", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "ban-map" },
+          body: { role: "player", expiresInDays: 7 },
+        })
+      ).json()) as { link: { token: string } }
+    ).link.token;
+    expect(
+      (
+        await call(env, join.onRequestPost, "/api/share/join", {
+          method: "POST",
+          cookie: player,
+          body: { token, displayName: "Pat" },
+        })
+      ).status,
+    ).toBe(200);
+    const roster = await call(env, members.onRequestGet, "/api/maps/ban-map/members", {
+      cookie: owner,
+      params: { id: "ban-map" },
+    });
+    const playerId = ((await roster.json()) as { members: { playerId: string }[] }).members[0]!.playerId;
+    expect(
+      (
+        await call(env, members.onRequestDelete, `/api/maps/ban-map/members?player=${playerId}`, {
+          method: "DELETE",
+          cookie: owner,
+          params: { id: "ban-map" },
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+          method: "POST",
+          cookie: player,
+          body: { confirm: "DELETE" },
+        })
+      ).status,
+    ).toBe(200);
+
+    const afterDelete = await call(env, members.onRequestGet, "/api/maps/ban-map/members", {
+      cookie: owner,
+      params: { id: "ban-map" },
+    });
+    const blocked = ((await afterDelete.json()) as { blocked: { playerId: string }[] }).blocked;
+    expect(blocked.map((row) => row.playerId)).toContain(playerId);
+    expect(JSON.stringify(blocked)).not.toMatch(/google_sub|sub-player-ban/);
+
+    expect(
+      (
+        await call(env, members.onRequestDelete, `/api/maps/ban-map/members?unblock=${playerId}`, {
+          method: "DELETE",
+          cookie: owner,
+          params: { id: "ban-map" },
+        })
+      ).status,
+    ).toBe(204);
+    expect(db.rows(`SELECT * FROM account_bans WHERE map_id = 'ban-map'`)).toHaveLength(0);
+    expect(db.rows(`SELECT * FROM map_blocks WHERE map_id = 'ban-map'`)).toHaveLength(0);
+  });
+
+  it("removes campaign bans when the map is deleted", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-del");
+    const player = await signedIn(db, env, "player-del");
+    await createMap(env, owner, "gone-map");
+    const token = (
+      (await (
+        await call(env, shareLink.onRequestPost, "/api/maps/gone-map/share-link", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "gone-map" },
+          body: { role: "player", expiresInDays: 7 },
+        })
+      ).json()) as { link: { token: string } }
+    ).link.token;
+    await call(env, join.onRequestPost, "/api/share/join", {
+      method: "POST",
+      cookie: player,
+      body: { token, displayName: "Pat" },
+    });
+    const roster = await call(env, members.onRequestGet, "/api/maps/gone-map/members", {
+      cookie: owner,
+      params: { id: "gone-map" },
+    });
+    const playerId = ((await roster.json()) as { members: { playerId: string }[] }).members[0]!.playerId;
+    await call(env, members.onRequestDelete, `/api/maps/gone-map/members?player=${playerId}`, {
+      method: "DELETE",
+      cookie: owner,
+      params: { id: "gone-map" },
+    });
+    expect(db.rows(`SELECT * FROM account_bans WHERE map_id = 'gone-map'`).length).toBeGreaterThan(0);
+    expect(
+      (
+        await call(env, mapItem.onRequestDelete, "/api/maps/gone-map", {
+          method: "DELETE",
+          cookie: owner,
+          params: { id: "gone-map" },
+        })
+      ).status,
+    ).toBe(204);
+    expect(db.rows(`SELECT * FROM account_bans WHERE map_id = 'gone-map'`)).toHaveLength(0);
+    expect(db.rows(`SELECT * FROM map_blocks WHERE map_id = 'gone-map'`)).toHaveLength(0);
+  });
+
+  it("reports a non-sensitive staging marker by default", async () => {
+    const { env } = setup();
+    const res = await call(env, envMarker.onRequestGet, "/api/env");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ environment: "staging" });
+    const prod = await call({ ...env, GMM_DEPLOYMENT: "production" }, envMarker.onRequestGet, "/api/env");
+    expect(await prod.json()).toEqual({ environment: "production" });
   });
 });

@@ -917,6 +917,9 @@ export async function pollActiveMapFromCloud(): Promise<void> {
       pollFailures += 1;
       const offline = typeof navigator !== "undefined" && navigator.onLine === false;
       setStatus(offline ? "offline" : "reconnecting");
+      if (err instanceof CloudApiError && err.status === 429) {
+        setSyncHint("Too many campaign reads. Retrying shortly.");
+      }
     }
     console.warn("[cloudSync] poll failed", err);
   }

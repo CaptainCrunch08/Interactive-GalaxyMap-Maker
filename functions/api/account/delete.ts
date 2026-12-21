@@ -68,7 +68,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
          SELECT ?, map_id, created_at FROM account_bans WHERE google_sub = ?`,
       ).bind(banKey, account.google_sub),
       context.env.DB.prepare(`DELETE FROM account_bans WHERE google_sub = ?`).bind(account.google_sub),
-      context.env.DB.prepare(`DELETE FROM map_blocks WHERE user_id = ?`).bind(user.id),
+      context.env.DB.prepare(`UPDATE map_blocks SET user_id = ? WHERE user_id = ?`).bind(banKey, user.id),
       context.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(user.id),
       context.env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(user.id),
     ]);

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { assertSmokeTarget } from "./stagingTarget.mjs";
 
 async function loadKit() {
   const outfile = join(tmpdir(), `gmm-bench-kit-${randomBytes(4).toString("hex")}.mjs`);
@@ -36,12 +37,26 @@ async function loadKit() {
 }
 
 const [target, base] = process.argv.slice(2);
-if (target !== "staging" || !base || /galaxymapmaker\.com/i.test(base)) {
-  console.error("Usage: node scripts/bench-cloud.mjs staging <baseUrl>");
+let ORIGIN;
+try {
+  if (target !== "staging") throw new Error("Usage: node scripts/bench-cloud.mjs staging <baseUrl>");
+  ORIGIN = assertSmokeTarget(target, base);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 }
-const ORIGIN = new URL(base).origin;
 const DB = { name: "galaxy-map-saves-staging", where: "--remote" };
+const ACCESS = (() => {
+  const id = process.env.CF_ACCESS_CLIENT_ID;
+  const secret = process.env.CF_ACCESS_CLIENT_SECRET;
+  if (!id || !secret) {
+    console.error(
+      "Staging benchmarks need CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in the environment.",
+    );
+    process.exit(1);
+  }
+  return { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret };
+})();
 
 function wrangler(args) {
   return spawnSync(["npx", "wrangler", ...args].join(" "), { encoding: "utf8", shell: true });
@@ -67,7 +82,7 @@ function newSession(who) {
 }
 
 async function api(path, { method = "GET", as, body } = {}) {
-  const headers = { Origin: ORIGIN };
+  const headers = { ...ACCESS, Origin: ORIGIN };
   if (as) headers.Cookie = `__Host-gmm_session=${tokens[as]}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const started = Date.now();

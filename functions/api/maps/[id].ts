@@ -29,7 +29,9 @@ import {
   sweepGarbage,
 } from "../../_shared/revisions";
 import { validateCampaign } from "../../../src/lib/io";
+import { assertSafeCampaignImages } from "../../../src/lib/symbolUrl";
 import { requireAcceptedTerms } from "../../_shared/terms";
+import { limitCampaignReads } from "../../_shared/readLimit";
 
 function assertCampaignJson(campaign: unknown): void {
   try {
@@ -62,6 +64,7 @@ function logBackground(task: Promise<unknown>): Promise<void> {
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
+    limitCampaignReads(user.id);
     const mapId = context.params.id;
     if (typeof mapId !== "string" || !mapId) {
       return json({ error: "Missing map id" }, 400);
@@ -132,6 +135,11 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     const sizeBytes = utf8Bytes(serialized);
     assertCampaignSize(sizeBytes, limit);
     assertCampaignJson(body.campaign);
+    try {
+      assertSafeCampaignImages(body.campaign);
+    } catch {
+      throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
+    }
 
     const saveIdHeader = context.request.headers.get("X-Save-Id")?.trim() ?? "";
     const saveId = SAVE_ID_RE.test(saveIdHeader) ? saveIdHeader : null;

@@ -3,6 +3,7 @@ import { requireUser } from "../../_shared/auth";
 import { handleError, json, readJson } from "../../_shared/http";
 import { limitRequests } from "../../_shared/limits";
 import { getAccessibleMap, getShareLinkByToken, joinWithInvite } from "../../_shared/mapsDb";
+import { requireAcceptedTerms } from "../../_shared/terms";
 
 type Body = {
   token?: string;
@@ -14,6 +15,7 @@ type Body = {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "join", user.id);
     const body = await readJson<Body>(context.request);
     const token = typeof body.token === "string" ? body.token.trim() : "";

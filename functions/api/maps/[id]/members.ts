@@ -22,6 +22,8 @@ import {
   unblockMember,
   type AccessibleMap,
 } from "../../../_shared/mapsDb";
+import { requireAcceptedTerms } from "../../../_shared/terms";
+import { limitCampaignReads } from "../../../_shared/readLimit";
 
 /**
  * Members see the roster by campaign player id; account ids never leave the
@@ -49,7 +51,8 @@ async function loadAccess(context: Parameters<PagesFunction<Env>>[0]) {
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
-    const { mapId, access } = await loadAccess(context);
+    const { user, mapId, access } = await loadAccess(context);
+    limitCampaignReads(user.id);
     return membersResponse(context.env, mapId, access);
   } catch (err) {
     return handleError(err);
@@ -60,6 +63,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId, access } = await loadAccess(context);
+    await requireAcceptedTerms(context.env, user.id);
     const body = await readJson<{ displayName?: string }>(context.request);
     const name = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 48) : "";
     if (!name) return json({ error: "displayName required" }, 400);
@@ -75,6 +79,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId, access } = await loadAccess(context);
     requirePermission(access, "manageMembers");
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "membership", user.id);
     const player = new URL(context.request.url).searchParams.get("player")?.trim() ?? "";
     const body = await readJson<{ role?: unknown }>(context.request);
@@ -101,6 +106,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     const unblock = params.get("unblock")?.trim() ?? "";
     if (unblock) {
       requirePermission(access, "manageMembers");
+      await requireAcceptedTerms(context.env, user.id);
       await unblockMember(context.env, mapId, unblock);
       return noContent();
     }
@@ -117,6 +123,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       return noContent();
     }
     requirePermission(access, "manageMembers");
+    await requireAcceptedTerms(context.env, user.id);
     await limitRequests(context.env, "membership", user.id);
     if (!(await removeAndBlockMember(context.env, mapId, player, new Date().toISOString()))) {
       return json({ error: "Player not found" }, 404);

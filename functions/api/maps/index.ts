@@ -11,11 +11,14 @@ import {
 import { listMapsForUser } from "../../_shared/mapsDb";
 import { createMapWithRevision } from "../../_shared/revisions";
 import { validateCampaign } from "../../../src/lib/io";
+import { assertSafeCampaignImages } from "../../../src/lib/symbolUrl";
 import { requireAcceptedTerms } from "../../_shared/terms";
+import { limitCampaignReads } from "../../_shared/readLimit";
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
     const user = requireUser(context);
+    limitCampaignReads(user.id);
     const maps = await listMapsForUser(context.env, user.id);
     return json({ maps });
   } catch (err) {
@@ -57,6 +60,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const campaign = body.campaign ?? { version: 1, name, factions: [], systems: [], planets: [] };
     try {
       validateCampaign(campaign);
+      assertSafeCampaignImages(campaign);
     } catch {
       throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
     }
