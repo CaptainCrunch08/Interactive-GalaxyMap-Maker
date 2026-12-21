@@ -39,6 +39,12 @@ import { HexTileNavigator } from "../components/strategic/HexTileNavigator";
 import { CollapsibleHudPanel } from "../components/strategic/CollapsibleHudPanel";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
 import { planetControllerContribution } from "../lib/districtBuffs";
+import {
+  STRATEGIC_HINT_ID,
+  dismissHint,
+  isHintDismissed,
+  strategicHintPlayerKey,
+} from "../lib/dismissedHints";
 
 export function StrategicView() {
   const campaign = useCampaignStore((s) => s.campaign);
@@ -58,6 +64,8 @@ export function StrategicView() {
   const surfacePlaceMode = useCampaignStore((s) => s.surfacePlaceMode);
   const playBuildMode = useCampaignStore((s) => s.playBuildMode);
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
+  const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
+  const activeMapId = useCampaignStore((s) => s.activeMapId);
   const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
   const galaxyEditorTab = useCampaignStore((s) => s.galaxyEditorTab);
   const selectSettlement = useCampaignStore((s) => s.selectSettlement);
@@ -181,6 +189,19 @@ export function StrategicView() {
       enterPlanet(planet.id);
     }
   }, [planet, enterPlanet]);
+
+  const hintPlay = normalizeCampaignPlay(campaign.play);
+  const hintPlayerKey = strategicHintPlayerKey({
+    cloudPlayerId: cloudUserEmail,
+    mapId: activeMapId,
+    factionId: hintPlay.active ? hintPlay.activeFactionId : null,
+  });
+  const [hintDismissed, setHintDismissed] = useState(() =>
+    isHintDismissed(hintPlayerKey, STRATEGIC_HINT_ID),
+  );
+  useEffect(() => {
+    setHintDismissed(isHintDismissed(hintPlayerKey, STRATEGIC_HINT_ID));
+  }, [hintPlayerKey]);
 
   if (!planet) {
     return (
@@ -906,15 +927,30 @@ export function StrategicView() {
         </CollapsibleHudPanel>
       </div>
 
+      {!hintDismissed && (
       <div className="absolute bottom-2 left-2 right-2 z-[2] pointer-events-none @min-[56rem]/strategic:left-[17.5rem] @min-[56rem]/strategic:right-[min(19.5rem,calc(100%-1rem))]">
         <CollapsibleHudPanel
           title="Hint"
           className="max-w-[min(28rem,100%)]"
           bodyClassName="px-3 pb-1.5 text-[11px] text-muted"
+          headerRight={
+            <button
+              type="button"
+              className="icon-btn text-muted hover:text-cyan"
+              aria-label="Dismiss hint"
+              onClick={() => {
+                dismissHint(hintPlayerKey, STRATEGIC_HINT_ID);
+                setHintDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          }
         >
           {hint}
         </CollapsibleHudPanel>
       </div>
+      )}
         </div>
       </div>
 
