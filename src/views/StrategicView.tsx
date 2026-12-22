@@ -106,6 +106,8 @@ export function StrategicView() {
   const [selectedFamousBattleId, setSelectedFamousBattleId] = useState<
     string | null
   >(null);
+  const [hoveredHex, setHoveredHex] = useState<number | null>(null);
+  const [selectedHex, setSelectedHex] = useState<number | null>(null);
   const [regenTilesOpen, setRegenTilesOpen] = useState(false);
   const [selectAllTilesOpen, setSelectAllTilesOpen] = useState(false);
 
@@ -165,6 +167,8 @@ export function StrategicView() {
 
   useEffect(() => {
     setSelectedFamousBattleId(null);
+    setHoveredHex(null);
+    setSelectedHex(null);
   }, [planet?.id]);
 
   useEffect(() => {
@@ -394,7 +398,13 @@ export function StrategicView() {
 
       <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2 flex flex-col @min-[56rem]/strategic:block">
         <div className="w-full @min-[56rem]/strategic:absolute @min-[56rem]/strategic:top-0 @min-[56rem]/strategic:left-2 @min-[56rem]/strategic:z-[3] @min-[56rem]/strategic:w-64 shrink-0 overflow-hidden flex flex-col min-h-0 max-h-[min(32cqh,14rem)] @min-[56rem]/strategic:max-h-[calc(100%-0.5rem)]">
-          <HexTileNavigator planet={planet} collapsible />
+          <HexTileNavigator
+            planet={planet}
+            collapsible
+            selectedTileIndex={selectedHex}
+            onHoverTile={setHoveredHex}
+            onSelectedTileChange={setSelectedHex}
+          />
         </div>
         <div className="relative flex-1 min-w-0 min-h-[16rem] @min-[56rem]/strategic:min-h-0 @min-[56rem]/strategic:absolute @min-[56rem]/strategic:inset-0">
         <HexPlanet
@@ -425,6 +435,9 @@ export function StrategicView() {
             surfacePlaceMode != null || playBuildMode != null
           }
           surfaceEraseActive={surfacePlaceMode?.kind === "erase"}
+          hoveredTileIndex={hoveredHex}
+          selectedTileIndex={selectedHex}
+          onSelectTile={setSelectedHex}
           onSelectSettlement={(cityId, districtId) => {
             setSelectedFamousBattleId(null);
             selectSettlement(cityId, districtId);

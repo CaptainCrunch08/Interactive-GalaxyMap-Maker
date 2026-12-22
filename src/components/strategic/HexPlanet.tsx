@@ -50,6 +50,10 @@ import { perfMark, perfMeasure, perfTime } from "../../lib/perfDebug";
 const FREQUENCY = SETTLEMENT_HEX_FREQUENCY;
 /** Combat target hex glow (distinct from selection / paint accent). */
 const ENGAGE_HIGHLIGHT = "#e85a4f";
+/** Hex under the pointer or keyboard focus while choosing a tile. */
+const HEX_HOVER_OUTLINE = "#ff3344";
+/** Hex the player has chosen, until they choose another. */
+const HEX_SELECTED_OUTLINE = "#3dde6a";
 const PLANET_RADIUS = 1.35;
 /** Shrink tiles toward their centers so gaps show empire borders clearly. */
 const TILE_INSET = 0.86;
@@ -135,6 +139,12 @@ type HexPlanetProps = {
   onClaimTiles: (claims: Record<number, string | null>) => void;
   onPaintTerrain?: (patches: Record<number, string | null>) => void;
   onPlaceAtTile?: (tileIndex: number) => void;
+  /** Tile under the hex list pointer or keyboard focus. */
+  hoveredTileIndex?: number | null;
+  /** Tile chosen from the hex list or a click on the globe. */
+  selectedTileIndex?: number | null;
+  /** A click on the globe chose this tile. */
+  onSelectTile?: (tileIndex: number) => void;
 };
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -252,6 +262,72 @@ function buildTileHighlight(
   outline.userData = { kind: "tile-highlight-outline" };
   group.add(outline);
 
+  return group;
+}
+
+/** Thick seam so a hovered or selected hex reads against the dark tile edge. */
+function buildTileOutline(tileIndex: number, colorHex: string): THREE.Group {
+  const group = new THREE.Group();
+  group.userData = { kind: "tile-focus-outline", tileIndex };
+  const tile = planetSphere().tiles[tileIndex];
+  if (!tile) return group;
+
+  const radius = PLANET_RADIUS * 1.03;
+  const half = 0.016;
+  const ring = tile.ring.map((p) =>
+    new THREE.Vector3(
+      p.x * TILE_INSET + tile.center.x * (1 - TILE_INSET),
+      p.y * TILE_INSET + tile.center.y * (1 - TILE_INSET),
+      p.z * TILE_INSET + tile.center.z * (1 - TILE_INSET),
+    ).normalize(),
+  );
+  const positions: number[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const tangent = new THREE.Vector3().subVectors(b, a);
+    const side = new THREE.Vector3().crossVectors(a, tangent).normalize();
+    const aL = a
+      .clone()
+      .addScaledVector(side, -half)
+      .normalize()
+      .multiplyScalar(radius);
+    const aR = a
+      .clone()
+      .addScaledVector(side, half)
+      .normalize()
+      .multiplyScalar(radius);
+    const bL = b
+      .clone()
+      .addScaledVector(side, -half)
+      .normalize()
+      .multiplyScalar(radius);
+    const bR = b
+      .clone()
+      .addScaledVector(side, half)
+      .normalize()
+      .multiplyScalar(radius);
+    positions.push(
+      aL.x, aL.y, aL.z, bL.x, bL.y, bL.z, bR.x, bR.y, bR.z,
+      aL.x, aL.y, aL.z, bR.x, bR.y, bR.z, aR.x, aR.y, aR.z,
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex),
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  mesh.renderOrder = 4;
+  group.add(mesh);
   return group;
 }
 
@@ -1461,6 +1537,9 @@ export function HexPlanet({
   onClaimTiles,
   onPaintTerrain,
   onPlaceAtTile,
+  hoveredTileIndex = null,
+  selectedTileIndex = null,
+  onSelectTile,
 }: HexPlanetProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const onSelectSettlementRef = useRef(onSelectSettlement);
@@ -1473,6 +1552,9 @@ export function HexPlanet({
   const onClaimTilesRef = useRef(onClaimTiles);
   const onPaintTerrainRef = useRef(onPaintTerrain);
   const onPlaceAtTileRef = useRef(onPlaceAtTile);
+  const onSelectTileRef = useRef(onSelectTile);
+  const hoveredTileRef = useRef<number | null>(hoveredTileIndex);
+  const selectedTileRef = useRef<number | null>(selectedTileIndex);
   const placingRef = useRef(placingArmyId);
   const paintRef = useRef(terrainPaintFactionId);
   const kindPaintRef = useRef(terrainPaintKind);
@@ -1496,6 +1578,9 @@ export function HexPlanet({
   onClaimTilesRef.current = onClaimTiles;
   onPaintTerrainRef.current = onPaintTerrain;
   onPlaceAtTileRef.current = onPlaceAtTile;
+  onSelectTileRef.current = onSelectTile;
+  hoveredTileRef.current = hoveredTileIndex;
+  selectedTileRef.current = selectedTileIndex;
   placingRef.current = placingArmyId;
   paintRef.current = terrainPaintFactionId;
   kindPaintRef.current = terrainPaintKind;
@@ -1804,6 +1889,64 @@ export function HexPlanet({
       planet.add(tileHighlight);
     };
 
+    let hoverOutline: THREE.Group | null = null;
+    let selectedOutline: THREE.Group | null = null;
+    let shownHover: number | null = null;
+    let shownSelected: number | null = null;
+    let listHover: number | null = null;
+    let selectedTileFocus: number | null = null;
+    let pointerHover: number | null = null;
+    let lastFacedTile: number | null = null;
+
+    const replaceOutline = (
+      current: THREE.Group | null,
+      tileIndex: number | null,
+      color: string,
+    ) => {
+      if (current) {
+        planet.remove(current);
+        disposeGroup(current);
+      }
+      if (tileIndex == null) return null;
+      const next = buildTileOutline(tileIndex, color);
+      planet.add(next);
+      return next;
+    };
+
+    const paintFocus = () => {
+      const selected = selectedTileFocus;
+      const rawHover = listHover != null ? listHover : pointerHover;
+      const hover = rawHover != null && rawHover !== selected ? rawHover : null;
+      if (hover !== shownHover) {
+        hoverOutline = replaceOutline(hoverOutline, hover, HEX_HOVER_OUTLINE);
+        shownHover = hover;
+      }
+      if (selected !== shownSelected) {
+        selectedOutline = replaceOutline(
+          selectedOutline,
+          selected,
+          HEX_SELECTED_OUTLINE,
+        );
+        shownSelected = selected;
+      }
+    };
+
+    const applyHexFocus = (hover: number | null, selected: number | null) => {
+      listHover = hover;
+      selectedTileFocus = selected;
+      paintFocus();
+      const face = hover ?? selected;
+      if (face == null || face === lastFacedTile) return;
+      lastFacedTile = face;
+      faceFeature(dirFromTileIndex(face));
+    };
+
+    const setPointerHover = (tileIndex: number | null) => {
+      if (pointerHover === tileIndex) return;
+      pointerHover = tileIndex;
+      paintFocus();
+    };
+
     const setPointerFromEvent = (e: { clientX: number; clientY: number }) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2007,28 +2150,33 @@ export function HexPlanet({
         applyTerrainPaintAtPointer();
         return;
       }
-      if (!armyDrag) return;
-      setPointerFromEvent(e);
-      const hits = raycaster.intersectObject(surface, false);
-      const surfaceHit = hits[0];
-      if (!surfaceHit) {
-        armyDrag.tileIndex = null;
-        setHighlightedTile(null);
+      if (armyDrag) {
+        setPointerFromEvent(e);
+        const hits = raycaster.intersectObject(surface, false);
+        const surfaceHit = hits[0];
+        if (!surfaceHit) {
+          armyDrag.tileIndex = null;
+          setHighlightedTile(null);
+          setPointerHover(null);
+          return;
+        }
+        const n = localDirFromWorldPoint(surfaceHit.point);
+        const tileIndex = nearestTileIndex(planetSphere(), n);
+        if (armyDrag.tileIndex !== tileIndex) {
+          armyDrag.tileIndex = tileIndex;
+          setArmyWallTile(
+            armyDrag.marker,
+            tileIndex,
+            armyDrag.color,
+            armyDrag.selected,
+            armyDrag.stackIndex,
+          );
+        }
+        setHighlightedTile(tileIndex);
         return;
       }
-      const n = localDirFromWorldPoint(surfaceHit.point);
-      const tileIndex = nearestTileIndex(planetSphere(), n);
-      if (armyDrag.tileIndex !== tileIndex) {
-        armyDrag.tileIndex = tileIndex;
-        setArmyWallTile(
-          armyDrag.marker,
-          tileIndex,
-          armyDrag.color,
-          armyDrag.selected,
-          armyDrag.stackIndex,
-        );
-      }
-      setHighlightedTile(tileIndex);
+      setPointerFromEvent(e);
+      setPointerHover(tileIndexFromSurfaceHit());
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -2079,6 +2227,7 @@ export function HexPlanet({
             independentDistrictsRef.current,
           );
           if (featureTile != null) {
+            onSelectTileRef.current?.(featureTile);
             onPlaceArmyRef.current(dirFromTileIndex(featureTile));
             return;
           }
@@ -2089,6 +2238,7 @@ export function HexPlanet({
             planetSphere(),
             localDirFromWorldPoint(surfaceHit.point),
           );
+          onSelectTileRef.current?.(tileIndex);
           onPlaceArmyRef.current(dirFromTileIndex(tileIndex));
           return;
         }
@@ -2101,6 +2251,7 @@ export function HexPlanet({
             planetSphere(),
             localDirFromWorldPoint(surfaceHit.point),
           );
+          onSelectTileRef.current?.(tileIndex);
           if (
             surfaceEraseRef.current ||
             !occupiedTilesRef.current.has(tileIndex)
@@ -2151,6 +2302,7 @@ export function HexPlanet({
           planetSphere(),
           localDirFromWorldPoint(tileProbe.point),
         );
+        onSelectTileRef.current?.(tileIndex);
         const onTile = armiesOnTile(armiesRef.current, tileIndex);
         if (onTile.length > 0) {
           const preferId = selectedArmyIdRef.current;
@@ -2211,6 +2363,7 @@ export function HexPlanet({
           planetSphere(),
           localDirFromWorldPoint(armyHit.point),
         );
+        onSelectTileRef.current?.(clickTile);
         if (clickTile !== armyTile) {
           if (selectFeatureOnTile(clickTile)) return;
           onSelectFamousBattleRef.current?.(null);
@@ -2240,11 +2393,16 @@ export function HexPlanet({
       endArmyDrag(false);
     };
 
+    const onPointerLeave = () => {
+      setPointerHover(null);
+    };
+
     renderer.domElement.addEventListener("contextmenu", onContextMenu);
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointermove", onPointerMove);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
     renderer.domElement.addEventListener("pointercancel", onPointerCancel);
+    renderer.domElement.addEventListener("pointerleave", onPointerLeave);
 
     refreshEngageHighlights(armies, engageArmyId);
 
@@ -2472,6 +2630,12 @@ export function HexPlanet({
     ).__setAccent = (color: string) => {
       rim.color.set(color);
     };
+    (
+      mount as HTMLDivElement & {
+        __setHexFocus?: (hover: number | null, selected: number | null) => void;
+      }
+    ).__setHexFocus = applyHexFocus;
+    applyHexFocus(hoveredTileRef.current, selectedTileRef.current);
 
     return () => {
       cancelAnimationFrame(frame);
@@ -2482,12 +2646,16 @@ export function HexPlanet({
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       renderer.domElement.removeEventListener("pointercancel", onPointerCancel);
+      renderer.domElement.removeEventListener("pointerleave", onPointerLeave);
       delete (mount as HTMLDivElement & { __refreshOverlays?: unknown })
         .__refreshOverlays;
       delete (mount as HTMLDivElement & { __faceFeature?: unknown })
         .__faceFeature;
       delete (mount as HTMLDivElement & { __setAccent?: unknown }).__setAccent;
+      delete (mount as HTMLDivElement & { __setHexFocus?: unknown }).__setHexFocus;
       clearTileHighlight();
+      if (hoverOutline) disposeGroup(hoverOutline);
+      if (selectedOutline) disposeGroup(selectedOutline);
       clearEngageHighlights();
       core.geometry.dispose();
       (core.material as THREE.Material).dispose();
@@ -2559,6 +2727,15 @@ export function HexPlanet({
     mount?.__setAccent?.(accentColor);
   }, [accentColor]);
 
+  useEffect(() => {
+    const mount = mountRef.current as
+      | (HTMLDivElement & {
+          __setHexFocus?: (hover: number | null, selected: number | null) => void;
+        })
+      | null;
+    mount?.__setHexFocus?.(hoveredTileIndex, selectedTileIndex);
+  }, [hoveredTileIndex, selectedTileIndex]);
+
   // Rotate so the selected army / city / district / structure / battle faces the user
   const lastFacedKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -2566,7 +2743,9 @@ export function HexPlanet({
   }, [planetId]);
   useEffect(() => {
     // Don't spin the globe while painting — keeps the camera stable.
+    // A hex under the list pointer or keyboard focus keeps that tile in view.
     if (terrainPaintFactionId != null || terrainPaintKind != null) return;
+    if (hoveredTileIndex != null) return;
 
     const mount = mountRef.current as
       | (HTMLDivElement & {
@@ -2634,6 +2813,7 @@ export function HexPlanet({
     selectedCityId,
     selectedDistrictId,
     selectedStructureId,
+    hoveredTileIndex,
     armies,
     famousBattleSites,
     terrainPaintFactionId,

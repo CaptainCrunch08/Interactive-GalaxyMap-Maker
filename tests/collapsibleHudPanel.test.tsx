@@ -157,6 +157,33 @@ describe("HexTileNavigator collapsibility", () => {
     expect(document.querySelectorAll("ul li").length).toBeGreaterThan(before);
   });
 
+  it("reports the hex under focus and the hex that is chosen", () => {
+    const planet = useCampaignStore.getState().campaign.planets.find(
+      (item) => item.type !== "warp_gate",
+    );
+    const hovers: Array<number | null> = [];
+    const chosen: number[] = [];
+    render(
+      <HexTileNavigator
+        planet={planet!}
+        onHoverTile={(index) => hovers.push(index)}
+        onSelectedTileChange={(index) => chosen.push(index)}
+      />,
+    );
+
+    const button = document.querySelector("ul button") as HTMLButtonElement;
+    act(() => {
+      button.focus();
+    });
+    expect(hovers.at(-1)).toEqual(expect.any(Number));
+
+    act(() => {
+      button.click();
+    });
+    expect(chosen).toEqual([hovers.at(-1)]);
+    expect(button.className).toContain("outliner-item-active");
+  });
+
   it("uses a disclosure heading on the strategic overlay", () => {
     const planet = useCampaignStore.getState().campaign.planets.find(
       (item) => item.type !== "warp_gate",

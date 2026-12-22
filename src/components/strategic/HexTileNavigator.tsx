@@ -26,12 +26,24 @@ type TileRow = {
   occupied: boolean;
 };
 
+function pointerLeftList(current: HTMLElement, next: EventTarget | null) {
+  if (!(next instanceof Node)) return true;
+  return !current.closest("ul")?.contains(next);
+}
+
 export function HexTileNavigator({
   planet,
   collapsible = false,
+  selectedTileIndex,
+  onHoverTile,
+  onSelectedTileChange,
 }: {
   planet: Planet;
   collapsible?: boolean;
+  /** When set, the parent owns which hex is selected. */
+  selectedTileIndex?: number | null;
+  onHoverTile?: (tileIndex: number | null) => void;
+  onSelectedTileChange?: (tileIndex: number) => void;
 }) {
   const campaign = useCampaignStore((s) => s.campaign);
   const selectedArmyId = useCampaignStore((s) => s.selectedArmyId);
@@ -50,7 +62,9 @@ export function HexTileNavigator({
   const demolishSurfaceAtTile = useCampaignStore((s) => s.demolishSurfaceAtTile);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const [selectedTile, setSelectedTile] = useState<number | null>(null);
+  const [localSelectedTile, setLocalSelectedTile] = useState<number | null>(null);
+  const selectedTile =
+    selectedTileIndex !== undefined ? selectedTileIndex : localSelectedTile;
 
   const sphere = useMemo(() => buildHexSphere(SETTLEMENT_HEX_FREQUENCY), []);
   const rows = useMemo(() => {
@@ -129,7 +143,8 @@ export function HexTileNavigator({
   const selectedArmy = (planet.armies ?? []).find((a) => a.id === selectedArmyId);
 
   const chooseTile = (index: number) => {
-    setSelectedTile(index);
+    if (selectedTileIndex === undefined) setLocalSelectedTile(index);
+    onSelectedTileChange?.(index);
     const feature = featureAtTileIndex(
       index,
       planet.cities ?? [],
@@ -249,6 +264,18 @@ export function HexTileNavigator({
               className={`outliner-item ${
                 selectedTile === row.index ? "outliner-item-active" : ""
               }`}
+              onMouseEnter={() => onHoverTile?.(row.index)}
+              onMouseLeave={(e) => {
+                if (pointerLeftList(e.currentTarget, e.relatedTarget)) {
+                  onHoverTile?.(null);
+                }
+              }}
+              onFocus={() => onHoverTile?.(row.index)}
+              onBlur={(e) => {
+                if (pointerLeftList(e.currentTarget, e.relatedTarget)) {
+                  onHoverTile?.(null);
+                }
+              }}
               onClick={() => chooseTile(row.index)}
             >
               <span className="block text-star">
