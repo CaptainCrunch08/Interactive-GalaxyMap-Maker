@@ -308,8 +308,9 @@ them. Production application still needs approval.
 | Asset | Provenance | Licence / action |
 |---|---|---|
 | `public/favicon.svg` | Original Galaxy Map Maker mark created for this project | Original work; no third-party licence |
-| `public/fonts/Orbitron-Variable.ttf`, `Exo2-Variable.ttf` | Bundled webfonts | SIL Open Font License 1.1; licence texts in `public/fonts/` |
-| `public/models/districts/*.glb` | Blender glTF export (`Khronos glTF Blender I/O v5.0.21`); node names HiveSpireMain, Bastion, Manufactorum, SpacePort; added as authored models | No embedded copyright or licence. Operator should confirm authorship or replace before public launch |
+| `public/fonts/Orbitron-Variable.ttf` | Display face | SIL Open Font License 1.1. Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name “Orbitron”. Full licence: `public/fonts/Orbitron-OFL.txt`. The font file is unmodified and keeps that name |
+| `public/fonts/Exo2-Variable.ttf` | Body face | SIL Open Font License 1.1. Copyright 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0). No reserved font name is declared. Full licence: `public/fonts/Exo2-OFL.txt` |
+| `public/models/districts/bastion.glb`, `docks.glb`, `manufactorum.glb`, `spire.glb` | District markers on the strategic map. Blender glTF 2.0 export (Khronos glTF Blender I/O v5.0.21). No embedded textures or licence text | Created independently for Galaxy Map Maker. The operator holds written permission for commercial use, modification, and distribution. Attribution is not required. The creator’s name is kept outside this repository |
 | Inline SVG stars, planets, fleets, and UI icons | Drawn in this repository | Original work |
 | `public/station-mazes-preview.svg` | Generated catalog preview | Not used by the shipped UI |
 
@@ -382,7 +383,6 @@ not require an account. The site does not collect birth dates.
 
 These items are recorded, not decided:
 
-- District GLB asset authorship and licensing.
 - Operator identity and contact information.
 - Backup retention policy.
 - Minimum-age eligibility.

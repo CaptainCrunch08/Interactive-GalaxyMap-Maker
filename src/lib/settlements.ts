@@ -83,7 +83,7 @@ function shuffle<T>(rng: Rng, arr: T[]): T[] {
 const CITY_PREFIX: Record<PlanetType, string[]> = {
   hive: ["Megacity", "Arcology", "Spire", "Habitat"],
   forge: ["Forge", "Foundry", "Anvil", "Furnace"],
-  agri: ["Agri-Hub", "Silo", "Granary", "Harvest"],
+  agri: ["Agricultural Hub", "Silo", "Granary", "Harvest"],
   death: ["Fortress", "Outpost", "Hold", "Redoubt"],
   shrine: ["Shrine", "Basilica", "Sanctum", "Pilgrim"],
   feudal: ["Keep", "Fief", "Manor", "Stronghold"],

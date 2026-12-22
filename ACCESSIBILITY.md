@@ -135,7 +135,6 @@ colour-vision checks.
 
 These remain operator decisions. They did not block the accessibility work.
 
-- District GLB asset authorship and licensing.
 - Operator identity and contact information.
 - Backup retention policy.
 - Minimum-age eligibility.
