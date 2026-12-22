@@ -136,6 +136,27 @@ describe("HexTileNavigator collapsibility", () => {
     expect(document.querySelector("button[aria-expanded]")).toBeNull();
   });
 
+  it("toggles Show empty hexes with Enter", () => {
+    const planet = useCampaignStore.getState().campaign.planets.find(
+      (item) => item.type !== "warp_gate",
+    );
+    render(<HexTileNavigator planet={planet!} />);
+
+    const box = document.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    const before = document.querySelectorAll("ul li").length;
+    box.focus();
+    act(() => {
+      box.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+
+    expect(box.checked).toBe(true);
+    expect(document.querySelectorAll("ul li").length).toBeGreaterThan(before);
+  });
+
   it("uses a disclosure heading on the strategic overlay", () => {
     const planet = useCampaignStore.getState().campaign.planets.find(
       (item) => item.type !== "warp_gate",

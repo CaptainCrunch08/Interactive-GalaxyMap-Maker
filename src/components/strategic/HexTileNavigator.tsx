@@ -169,6 +169,11 @@ export function HexTileNavigator({
           type="checkbox"
           checked={showAll}
           onChange={(e) => setShowAll(e.target.checked)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            setShowAll((shown) => !shown);
+          }}
         />
         Show empty hexes
       </label>
