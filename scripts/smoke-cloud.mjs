@@ -232,14 +232,22 @@ async function main() {
   const now = new Date().toISOString();
   for (const who of ["a", "b"]) {
     d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
-        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-21', '${now}')`);
+        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-21.1', '${now}')`);
     newSession(who);
   }
 
   // ---------------------------------------------------------- signed in
   const meA = await api("/api/me", { as: "a" });
   check("/api/me with session", meA.status === 200 && meA.data?.id === users.a, meA.status);
-  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-21", JSON.stringify(meA.data));
+  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-21.1", JSON.stringify(meA.data));
+  d1(`UPDATE users SET terms_version = '2026-12-21' WHERE id = '${users.a}'`);
+  const oldTerms = await api("/api/me", { as: "a" });
+  check(
+    "older terms require acceptance of the current version",
+    oldTerms.data?.needsTerms === true && oldTerms.data?.currentTermsVersion === "2026-12-21.1",
+    JSON.stringify(oldTerms.data),
+  );
+  d1(`UPDATE users SET terms_version = '2026-12-21.1' WHERE id = '${users.a}'`);
   const exported = await api("/api/account/export", { as: "a" });
   check(
     "account export returns only this account",
@@ -327,8 +335,32 @@ async function main() {
   const lingering = allKeys.filter((k) => !queued.includes(k) && r2Exists(k));
   check("deleted map's R2 objects are removed or queued for removal", allKeys.length > 0 && lingering.length === 0, `${lingering.length} left`);
 
+  const reauthNoNonce = await api("/api/account/reauth", { method: "POST", as: "b", body: { credential: "x.y.z" } });
+  check("reauth without login cookie → 401 nonce_missing", reauthNoNonce.status === 401 && reauthNoNonce.data?.code === "nonce_missing", JSON.stringify(reauthNoNonce.data));
+  const preview = await api("/api/account/deletion-preview", { as: "b" });
+  const reviewedCampaigns = (preview.data?.campaigns ?? []).map((campaign) => ({
+    id: campaign.id,
+    otherMembers: campaign.otherMembers,
+  }));
+  const unconfirmed = await api("/api/account/delete", {
+    method: "POST",
+    as: "b",
+    body: { confirm: false, reviewedCampaigns },
+  });
+  check("unconfirmed deletion is rejected", unconfirmed.status === 400 && unconfirmed.data?.code === "confirm_required", `${unconfirmed.status}/${unconfirmed.data?.code}`);
   d1(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = '${users.b}'`);
-  const deleted = await api("/api/account/delete", { method: "POST", as: "b", body: { confirm: true } });
+  const staleDelete = await api("/api/account/delete", {
+    method: "POST",
+    as: "b",
+    body: { confirm: true, reviewedCampaigns },
+  });
+  check("stale sign-in cannot delete the account", staleDelete.status === 403 && staleDelete.data?.code === "reauth_required", `${staleDelete.status}/${staleDelete.data?.code}`);
+  d1(`UPDATE users SET last_login_at = '${new Date().toISOString()}' WHERE id = '${users.b}'`);
+  const deleted = await api("/api/account/delete", {
+    method: "POST",
+    as: "b",
+    body: { confirm: true, reviewedCampaigns },
+  });
   const afterDelete = await api("/api/me", { as: "b" });
   const gone = d1(`SELECT COUNT(*) AS n FROM users WHERE id = '${users.b}'`);
   check("account deletion ends the session and removes the account", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);

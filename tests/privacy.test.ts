@@ -1,18 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { LOGIN_COOKIE } from "../functions/_shared/auth";
 import * as me from "../functions/api/me";
 import * as terms from "../functions/api/account/terms";
 import * as accountExport from "../functions/api/account/export";
 import * as accountDelete from "../functions/api/account/delete";
+import * as deletionPreview from "../functions/api/account/deletion-preview";
+import * as accountReauth from "../functions/api/account/reauth";
+import * as start from "../functions/api/auth/start";
 import * as mapsIndex from "../functions/api/maps/index";
 import * as mapItem from "../functions/api/maps/[id]";
 import * as members from "../functions/api/maps/[id]/members";
+import * as transfer from "../functions/api/maps/[id]/transfer";
 import * as join from "../functions/api/share/join";
 import * as shareLink from "../functions/api/maps/[id]/share-link";
 import * as logout from "../functions/api/auth/logout";
 import * as envMarker from "../functions/api/env";
 import * as revision from "../functions/api/maps/[id]/revisions/[rev]";
-import { call, createMap, setup, signedIn, stubCampaign } from "./apiHarness";
+import type { Env } from "../functions/types";
+import { call, createMap, grant, setup, signedIn, stubCampaign } from "./apiHarness";
 import { CURRENT_TERMS_VERSION } from "../functions/_shared/terms";
+import { testSigner, type TestSigner } from "./testGoogle";
+
+async function reviewedCampaigns(env: Env, cookie: string) {
+  const preview = await call(env, deletionPreview.onRequestGet, "/api/account/deletion-preview", { cookie });
+  const body = (await preview.json()) as {
+    campaigns: { id: string; otherMembers: number }[];
+  };
+  return body.campaigns.map((campaign) => ({ id: campaign.id, otherMembers: campaign.otherMembers }));
+}
+
+async function deleteReviewed(env: Env, cookie: string, extra: Record<string, unknown> = {}) {
+  return call(env, accountDelete.onRequestPost, "/api/account/delete", {
+    method: "POST",
+    cookie,
+    body: { confirm: true, reviewedCampaigns: await reviewedCampaigns(env, cookie), ...extra },
+  });
+}
 
 describe("privacy and account lifecycle", () => {
   it("requires the current terms before cloud writes and records acceptance", async () => {
@@ -67,7 +90,7 @@ describe("privacy and account lifecycle", () => {
   it("deletes owned galaxies with the account, including shared ones", async () => {
     const { env, db } = setup();
     const owner = await signedIn(db, env, "owner");
-    await signedIn(db, env, "player");
+    const player = await signedIn(db, env, "player");
     await createMap(env, owner, "shared");
     await createMap(env, owner, "private");
     db.sqlite
@@ -76,16 +99,20 @@ describe("privacy and account lifecycle", () => {
          VALUES ('shared', 'player', 'pid-player', 'player', 'P', '2026-12-20T00:00:00Z')`,
       )
       .run();
-    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
-      method: "POST",
-      cookie: owner,
-      body: { confirm: true },
-    });
+    const deleted = await deleteReviewed(env, owner);
     expect(deleted.status).toBe(200);
     expect(db.rows(`SELECT id FROM users WHERE id = 'owner'`)).toHaveLength(0);
     expect(db.rows(`SELECT id FROM users WHERE id = 'player'`)).toHaveLength(1);
     expect(db.rows(`SELECT id FROM maps WHERE owner_user_id = 'owner'`)).toHaveLength(0);
     expect(db.rows(`SELECT map_id FROM map_access WHERE map_id = 'shared'`)).toHaveLength(0);
+    expect(
+      (
+        await call(env, mapItem.onRequestGet, "/api/maps/shared", {
+          cookie: player,
+          params: { id: "shared" },
+        })
+      ).status,
+    ).toBe(404);
   });
 
   it("deletes an unshared account, ends sessions, and keeps campaign bans", async () => {
@@ -125,11 +152,7 @@ describe("privacy and account lifecycle", () => {
       ).status,
     ).toBe(204);
 
-    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
-      method: "POST",
-      cookie: player,
-      body: { confirm: true },
-    });
+    const deleted = await deleteReviewed(env, player);
     expect(deleted.status).toBe(200);
     expect(db.rows(`SELECT id FROM users WHERE id = 'player'`)).toHaveLength(0);
     expect(db.rows(`SELECT * FROM sessions WHERE user_id = 'player'`)).toHaveLength(0);
@@ -209,19 +232,104 @@ describe("privacy and account lifecycle", () => {
     expect(body.maps.map((m) => m.id)).not.toContain("secret-map");
   });
 
-  it("deletes an account from its current session without a fresh sign-in", async () => {
+  it("rejects deletion when the last Google sign-in is older than 15 minutes", async () => {
     const { env, db } = setup();
     const cookie = await signedIn(db, env, "u-stale");
+    await createMap(env, cookie, "kept-stale");
     db.sqlite
       .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-stale'`)
       .run();
-    const deleted = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+    const deleted = await deleteReviewed(env, cookie);
+    expect(deleted.status).toBe(403);
+    expect(await deleted.json()).toMatchObject({ code: "reauth_required" });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-stale'`)).toHaveLength(1);
+    expect(db.rows(`SELECT id FROM maps WHERE id = 'kept-stale'`)).toHaveLength(1);
+  });
+
+  it("rejects a confirmed deletion that does not include the reviewed campaign list", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-review");
+    await createMap(env, cookie, "review-map");
+    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
       method: "POST",
       cookie,
       body: { confirm: true },
     });
+    expect(denied.status).toBe(400);
+    expect(await denied.json()).toMatchObject({ code: "review_required" });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-review'`)).toHaveLength(1);
+  });
+
+  it("keeps a transferred campaign after the previous owner deletes the account", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-xfer");
+    const member = await signedIn(db, env, "member-xfer");
+    await createMap(env, owner, "kept-shared");
+    const playerId = grant(db, "kept-shared", "member-xfer", "player");
+    expect(
+      (
+        await call(env, transfer.onRequestPost, "/api/maps/kept-shared/transfer", {
+          method: "POST",
+          cookie: owner,
+          params: { id: "kept-shared" },
+          body: { playerId },
+        })
+      ).status,
+    ).toBe(200);
+    const deleted = await deleteReviewed(env, owner);
     expect(deleted.status).toBe(200);
-    expect(db.rows(`SELECT id FROM users WHERE id = 'u-stale'`)).toHaveLength(0);
+    expect(db.rows(`SELECT owner_user_id FROM maps WHERE id = 'kept-shared'`)).toEqual([
+      { owner_user_id: "member-xfer" },
+    ]);
+    expect(
+      (
+        await call(env, mapItem.onRequestGet, "/api/maps/kept-shared", {
+          cookie: member,
+          params: { id: "kept-shared" },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("leaves campaigns owned by other accounts when a member deletes their account", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-keep");
+    const member = await signedIn(db, env, "member-leave");
+    await createMap(env, owner, "other-owned");
+    grant(db, "other-owned", "member-leave", "player");
+    const deleted = await deleteReviewed(env, member);
+    expect(deleted.status).toBe(200);
+    expect(db.rows(`SELECT id FROM maps WHERE id = 'other-owned'`)).toHaveLength(1);
+    expect(
+      (
+        await call(env, mapItem.onRequestGet, "/api/maps/other-owned", {
+          cookie: owner,
+          params: { id: "other-owned" },
+        })
+      ).status,
+    ).toBe(200);
+    expect(db.rows(`SELECT user_id FROM map_access WHERE map_id = 'other-owned'`)).toHaveLength(0);
+  });
+
+  it("requires another review when owned campaigns change during confirmation", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner-race");
+    await signedIn(db, env, "member-race");
+    await createMap(env, owner, "race-map");
+    const reviewed = await reviewedCampaigns(env, owner);
+    grant(db, "race-map", "member-race", "player");
+    const denied = await call(env, accountDelete.onRequestPost, "/api/account/delete", {
+      method: "POST",
+      cookie: owner,
+      body: { confirm: true, reviewedCampaigns: reviewed },
+    });
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toMatchObject({
+      code: "ownership_changed",
+      campaigns: [{ id: "race-map", otherMembers: 1 }],
+    });
+    expect(db.rows(`SELECT id FROM users WHERE id = 'owner-race'`)).toHaveLength(1);
+    expect((await deleteReviewed(env, owner)).status).toBe(200);
   });
 
   it("does not put Google subject or session hashes in API errors", async () => {
@@ -348,11 +456,7 @@ describe("privacy and account lifecycle", () => {
     ).toBe(204);
     expect(
       (
-        await call(env, accountDelete.onRequestPost, "/api/account/delete", {
-          method: "POST",
-          cookie: player,
-          body: { confirm: true },
-        })
+        await deleteReviewed(env, player)
       ).status,
     ).toBe(200);
 
@@ -428,5 +532,133 @@ describe("privacy and account lifecycle", () => {
     expect(await res.json()).toEqual({ environment: "staging" });
     const prod = await call({ ...env, GMM_DEPLOYMENT: "production" }, envMarker.onRequestGet, "/api/env");
     expect(await prod.json()).toEqual({ environment: "production" });
+  });
+});
+
+describe("account deletion reauthentication", () => {
+  let signer: TestSigner;
+  beforeAll(async () => {
+    signer = await testSigner();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function serveGoogleKeys() {
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      if (String(url) !== "https://www.googleapis.com/oauth2/v3/certs") {
+        throw new Error(`unexpected fetch ${url}`);
+      }
+      return new Response(JSON.stringify(signer.jwks), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+  }
+
+  async function startLogin(env: Env) {
+    const res = await call(env, start.onRequestPost, "/api/auth/start", { method: "POST" });
+    const { nonce } = (await res.json()) as { nonce: string };
+    const set = res.headers.getSetCookie().find((cookie) => cookie.startsWith(`${LOGIN_COOKIE}=`))!;
+    return { nonce, loginCookie: set.split(";")[0]! };
+  }
+
+  it("refreshes recent authentication only for the same Google account", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-reauth");
+    db.sqlite
+      .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-reauth'`)
+      .run();
+    serveGoogleKeys();
+    const same = await startLogin(env);
+    const refreshed = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie: `${cookie}; ${same.loginCookie}`,
+      body: {
+        credential: await signer.sign({
+          nonce: same.nonce,
+          sub: "sub-u-reauth",
+          email: "u-reauth@example.test",
+        }),
+      },
+    });
+    expect(refreshed.status).toBe(200);
+    expect((await deleteReviewed(env, cookie)).status).toBe(200);
+  });
+
+  it("rejects reauthentication without a matching login nonce and rejects a replay after the nonce cookie is cleared", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-nonce");
+    db.sqlite
+      .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-nonce'`)
+      .run();
+    serveGoogleKeys();
+    const started = await startLogin(env);
+    const credential = await signer.sign({
+      nonce: started.nonce,
+      sub: "sub-u-nonce",
+      email: "u-nonce@example.test",
+    });
+    const missing = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie,
+      body: { credential },
+    });
+    expect(missing.status).toBe(401);
+    expect(await missing.json()).toMatchObject({ code: "nonce_missing" });
+
+    const other = await startLogin(env);
+    const mismatched = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie: `${cookie}; ${other.loginCookie}`,
+      body: { credential },
+    });
+    expect(mismatched.status).toBe(401);
+    expect(await mismatched.json()).toMatchObject({ code: "nonce_mismatch" });
+
+    const accepted = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie: `${cookie}; ${started.loginCookie}`,
+      body: { credential },
+    });
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.getSetCookie().join()).toContain(`${LOGIN_COOKIE}=;`);
+
+    const replay = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie,
+      body: { credential },
+    });
+    expect(replay.status).toBe(401);
+    expect(await replay.json()).toMatchObject({ code: "nonce_missing" });
+    expect(db.rows(`SELECT last_login_at FROM users WHERE id = 'u-nonce'`)).not.toEqual([
+      { last_login_at: "2026-01-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("rejects Google reauthentication for a different account and keeps the session", async () => {
+    const { env, db } = setup();
+    const cookie = await signedIn(db, env, "u-keep");
+    await signedIn(db, env, "u-other");
+    db.sqlite
+      .prepare(`UPDATE users SET last_login_at = '2026-01-01T00:00:00.000Z' WHERE id = 'u-keep'`)
+      .run();
+    serveGoogleKeys();
+    const other = await startLogin(env);
+    const denied = await call(env, accountReauth.onRequestPost, "/api/account/reauth", {
+      method: "POST",
+      cookie: `${cookie}; ${other.loginCookie}`,
+      body: {
+        credential: await signer.sign({
+          nonce: other.nonce,
+          sub: "sub-u-other",
+          email: "u-other@example.test",
+        }),
+      },
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "account_mismatch" });
+    expect((await call(env, me.onRequestGet, "/api/me", { cookie })).status).toBe(200);
+    expect(db.rows(`SELECT last_login_at FROM users WHERE id = 'u-keep'`)).toEqual([
+      { last_login_at: "2026-01-01T00:00:00.000Z" },
+    ]);
+    expect(db.rows(`SELECT id FROM users WHERE id = 'u-other'`)).toHaveLength(1);
   });
 });

@@ -2,7 +2,7 @@ import type { Env } from "../types";
 import { ApiError } from "./http";
 
 /** Bump this when the published terms change in a way that needs a new acceptance. */
-export const CURRENT_TERMS_VERSION = "2026-12-21";
+export const CURRENT_TERMS_VERSION = "2026-12-21.1";
 
 export async function requireAcceptedTerms(env: Env, userId: string): Promise<void> {
   const row = await env.DB.prepare(`SELECT terms_version FROM users WHERE id = ?`)

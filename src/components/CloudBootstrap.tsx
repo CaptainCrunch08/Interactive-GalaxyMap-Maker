@@ -6,13 +6,16 @@ import {
   acceptTerms,
   deleteAccount,
   exportAccountData,
+  fetchDeletionPreview,
   fetchMe,
   joinShareLink,
   peekShareLink,
   setApiAccount,
   signOutOfCloud,
+  transferMapOwnership,
   type CloudAccount,
   type CloudSharePeek,
+  type DeletionPreview,
 } from "../lib/cloudMapsApi";
 import {
   enableCloudSync,
@@ -34,6 +37,7 @@ import { AccountContext } from "../lib/accountContext";
 import { useCampaignStore } from "../store/useCampaignStore";
 import {
   AccountDialog,
+  DeleteAccountDialog,
   Dialog,
   PolicyLinks,
   SignInDialog,
@@ -106,10 +110,36 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [deletionPreview, setDeletionPreview] = useState<DeletionPreview | null>(null);
+  const [deletionLoading, setDeletionLoading] = useState(false);
+  const [deletionReviewNotice, setDeletionReviewNotice] = useState<string | null>(null);
+  const [transferTargets, setTransferTargets] = useState<Record<string, string>>({});
   const [joinName, setJoinName] = useState(getGuestDisplayName() ?? "");
   const [cloudLoaded, setCloudLoaded] = useState(false);
 
   /** Switch this page to the account's workspace and load its cloud galaxies. */
+  const loadDeletionPreview = useCallback(async (notice: string | null = null) => {
+    setDeletionLoading(true);
+    setDialogError(null);
+    try {
+      const preview = await fetchDeletionPreview();
+      setDeletionPreview(preview);
+      setDeletionReviewNotice(notice);
+      setTransferTargets(
+        Object.fromEntries(
+          preview.campaigns
+            .filter((campaign) => campaign.members[0])
+            .map((campaign) => [campaign.id, campaign.members[0]!.playerId]),
+        ),
+      );
+    } catch (err) {
+      setDeletionPreview(null);
+      setDialogError(err instanceof Error ? err.message : "Could not load owned campaigns");
+    } finally {
+      setDeletionLoading(false);
+    }
+  }, []);
+
   const enterAccount = useCallback(async (account: CloudAccount, preferMapId?: string) => {
     setApiAccount(account.id);
     setCloudUserId(account.id);
@@ -452,7 +482,10 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           onDelete={() => {
             setDeleteAcknowledged(false);
             setDialogError(null);
+            setDeletionReviewNotice(null);
+            setDeletionPreview(null);
             setOverlay("delete");
+            void loadDeletionPreview();
           }}
           onClose={() => setOverlay(null)}
         />
@@ -482,7 +515,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
             onClick={() => {
               setBusy(true);
               setDialogError(null);
-              void acceptTerms(account.currentTermsVersion ?? "2026-12-21")
+              void acceptTerms(account.currentTermsVersion ?? "2026-12-21.1")
                 .then(() => fetchMe())
                 .then((next) => {
                   setPhase({ kind: "ready", account: next });
@@ -500,63 +533,100 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
         </Dialog>
       )}
       {overlay === "delete" && account && (
-        <Dialog title="Delete account" onClose={busy ? undefined : () => setOverlay("account")}>
-          <p className="text-xs text-muted leading-relaxed">
-            This permanently deletes the account and its sessions. Galaxies saved to the account
-            are deleted with it, including galaxies other people can open. You do not need to
-            delete those galaxies first.
-          </p>
-          <label className="flex items-start gap-2 text-[11px] text-fog leading-relaxed" htmlFor="delete-account-confirm">
-            <input
-              id="delete-account-confirm"
-              type="checkbox"
-              className="mt-0.5"
-              checked={deleteAcknowledged}
-              disabled={busy}
-              onChange={(event) => setDeleteAcknowledged(event.target.checked)}
-              aria-required="true"
-            />
-            <span>
-              I understand that galaxies saved to this account will be permanently deleted if I
-              have not saved the file, and that even with the file saved a future version may not
-              support it or the file may be corrupted.
-            </span>
-          </label>
-          {dialogError && (
-            <p className="text-[11px] text-danger" role="alert">
-              {dialogError}
-            </p>
-          )}
-          <button
-            type="button"
-            className="hud-btn w-full"
-            disabled={busy || !deleteAcknowledged}
-            onClick={() => {
-              setBusy(true);
-              void deleteAccount()
-                .then(() => {
-                  abortCloudRequests();
-                  removeAccountCache(account.id);
-                  removeSyncRecords(account.id);
-                  reloadPage();
-                })
-                .catch((err) => {
-                  setBusy(false);
-                  setDialogError(err instanceof Error ? err.message : "Could not delete the account");
-                });
-            }}
-          >
-            Delete account
-          </button>
-          <button
-            type="button"
-            className="hud-btn w-full"
-            disabled={busy}
-            onClick={() => setOverlay("account")}
-          >
-            ← Back
-          </button>
-        </Dialog>
+        <DeleteAccountDialog
+          preview={deletionPreview}
+          loading={deletionLoading}
+          busy={busy}
+          error={dialogError}
+          reviewNotice={deletionReviewNotice}
+          acknowledged={deleteAcknowledged}
+          transferTargets={transferTargets}
+          onAcknowledged={setDeleteAcknowledged}
+          onTransferTarget={(mapId, playerId) =>
+            setTransferTargets((current) => ({ ...current, [mapId]: playerId }))
+          }
+          onTransfer={(mapId) => {
+            const playerId = transferTargets[mapId];
+            if (!playerId) return;
+            setBusy(true);
+            setDialogError(null);
+            void transferMapOwnership(mapId, playerId)
+              .then(() => {
+                setDeleteAcknowledged(false);
+                return loadDeletionPreview();
+              })
+              .catch((err) =>
+                setDialogError(err instanceof Error ? err.message : "Could not transfer ownership"),
+              )
+              .finally(() => setBusy(false));
+          }}
+          onExport={() => {
+            void exportAccountData()
+              .then((data) => {
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "galaxy-map-maker-account.json";
+                a.click();
+                URL.revokeObjectURL(url);
+              })
+              .catch((err) => setDialogError(err instanceof Error ? err.message : "Export failed"));
+          }}
+          onReauthenticated={() => {
+            setDeleteAcknowledged(false);
+            void loadDeletionPreview();
+          }}
+          onDelete={() => {
+            if (!deletionPreview) return;
+            setBusy(true);
+            setDialogError(null);
+            void deleteAccount(
+              deletionPreview.campaigns.map((campaign) => ({
+                id: campaign.id,
+                otherMembers: campaign.otherMembers,
+              })),
+            )
+              .then(() => {
+                abortCloudRequests();
+                removeAccountCache(account.id);
+                removeSyncRecords(account.id);
+                reloadPage();
+              })
+              .catch((err) => {
+                setBusy(false);
+                if (err instanceof CloudApiError && err.code === "ownership_changed") {
+                  const campaigns = Array.isArray(err.body?.campaigns)
+                    ? (err.body.campaigns as DeletionPreview["campaigns"])
+                    : null;
+                  setDeleteAcknowledged(false);
+                  if (campaigns) {
+                    setDeletionPreview({
+                      recentAuth: deletionPreview.recentAuth,
+                      campaigns,
+                    });
+                    setDeletionReviewNotice(
+                      "Campaign ownership changed. Review the updated list before deleting.",
+                    );
+                  } else {
+                    void loadDeletionPreview(
+                      "Campaign ownership changed. Review the updated list before deleting.",
+                    );
+                  }
+                  return;
+                }
+                if (err instanceof CloudApiError && err.code === "reauth_required") {
+                  setDeletionPreview((current) =>
+                    current ? { ...current, recentAuth: false } : current,
+                  );
+                  setDialogError("Sign in with Google again before deleting this account.");
+                  return;
+                }
+                setDialogError(err instanceof Error ? err.message : "Could not delete the account");
+              });
+          }}
+          onBack={() => setOverlay("account")}
+        />
       )}
       {overlay === "upload" && account && (
         <UploadLocalDialog

@@ -276,8 +276,8 @@ try {
   const kit = await loadKit();
   const now = new Date().toISOString();
   d1(`INSERT INTO users (id, google_sub, email, display_name, status, created_at, last_login_at, terms_version, terms_accepted_at)
-      VALUES ('${users.a}', 'bench-sub-a-${run}', 'bench-a-${run}@example.test', 'A', 'active', '${now}', '${now}', '2026-12-21', '${now}'),
-             ('${users.b}', 'bench-sub-b-${run}', 'bench-b-${run}@example.test', 'B', 'active', '${now}', '${now}', '2026-12-21', '${now}')`);
+      VALUES ('${users.a}', 'bench-sub-a-${run}', 'bench-a-${run}@example.test', 'A', 'active', '${now}', '${now}', '2026-12-21.1', '${now}'),
+             ('${users.b}', 'bench-sub-b-${run}', 'bench-b-${run}@example.test', 'B', 'active', '${now}', '${now}', '2026-12-21.1', '${now}')`);
   newSession("a");
   newSession("b");
 

@@ -90,16 +90,18 @@ export class CloudApiError extends Error {
   code?: string;
   revision?: number;
   turnEmail?: string;
+  body?: Record<string, unknown>;
   constructor(
     message: string,
     status: number,
-    extras?: { code?: string; revision?: number; turnEmail?: string },
+    extras?: { code?: string; revision?: number; turnEmail?: string; body?: Record<string, unknown> },
   ) {
     super(message);
     this.status = status;
     this.code = extras?.code;
     this.revision = extras?.revision;
     this.turnEmail = extras?.turnEmail;
+    this.body = extras?.body;
   }
 }
 
@@ -195,6 +197,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       code,
       revision: typeof obj.revision === "number" ? obj.revision : undefined,
       turnEmail: typeof obj.turnEmail === "string" ? obj.turnEmail : undefined,
+      body: obj,
     });
   }
   return data as T;
@@ -232,6 +235,14 @@ export async function completeGoogleSignIn(credential: string): Promise<CloudAcc
   });
 }
 
+/** Confirm the current Google account without switching sessions. */
+export async function reauthenticateAccount(credential: string): Promise<void> {
+  await api("/api/account/reauth", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+}
+
 export async function signOutOfCloud(everywhere: boolean): Promise<void> {
   await api("/api/auth/logout", {
     method: "POST",
@@ -247,8 +258,35 @@ export async function exportAccountData(): Promise<unknown> {
   return api("/api/account/export");
 }
 
-export async function deleteAccount(): Promise<void> {
-  await api("/api/account/delete", { method: "POST", body: JSON.stringify({ confirm: true }) });
+export type DeletionMember = {
+  playerId: string;
+  displayName: string | null;
+  role: MemberRole;
+};
+
+export type DeletionCampaign = {
+  id: string;
+  name: string;
+  otherMembers: number;
+  members: DeletionMember[];
+};
+
+export type DeletionPreview = {
+  recentAuth: boolean;
+  campaigns: DeletionCampaign[];
+};
+
+export async function fetchDeletionPreview(): Promise<DeletionPreview> {
+  return api("/api/account/deletion-preview");
+}
+
+export async function deleteAccount(
+  reviewedCampaigns: { id: string; otherMembers: number }[],
+): Promise<void> {
+  await api("/api/account/delete", {
+    method: "POST",
+    body: JSON.stringify({ confirm: true, reviewedCampaigns }),
+  });
 }
 
 export async function listCloudMaps(): Promise<CloudMapMeta[]> {

@@ -85,7 +85,7 @@ server authorization. There is no second game engine.
 | 3.3.1 Error Identification | Partial | Rejected moves, save failures, conflicts, and session expiry show text. A full form-error pass of every editor field is still manual. |
 | 3.3.2 Labels or Instructions | Partial | Account, share, battle, chronicle, and the main inspector fields have labels. Some dense editor inputs still need a screen-reader pass. |
 | 3.3.3 Error Suggestion | Partial | Conflict and rejected-action text says the latest version is loaded and that held actions can be retried or discarded. |
-| 3.3.4 Error Prevention (Legal, Financial, Data) | Verified pass | Destructive map delete, restore, and account deletion ask for confirmation. Account deletion requires a checked acknowledgement while signed in. |
+| 3.3.4 Error Prevention (Legal, Financial, Data) | Verified pass | Destructive map delete, restore, and account deletion ask for confirmation. Account deletion lists owned campaigns, requires a checked acknowledgement and a final confirmation, and asks for the same Google account again if the site last accepted a Google identity confirmation more than 15 minutes ago. |
 | 3.3.7 Redundant Entry | Partial | Campaign data is stored and reused. Sign-in is Google's flow. |
 | 3.3.8 Accessible Authentication (Minimum) | Partial | Sign-in uses Google Identity Services. The site does not add a cognitive puzzle. GIS keyboard and screen-reader behaviour remains third-party. |
 | 4.1.2 Name, Role, Value | Partial | Dialogs, buttons, and status regions expose names and roles. Canvas/WebGL maps are not themselves operable widgets; lists are. |

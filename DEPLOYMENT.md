@@ -286,9 +286,23 @@ on `users.terms_version` and `users.terms_accepted_at`. Users who have not accep
 the current draft can still open the legal pages, sign out, export account data,
 read campaigns they can already access, leave a campaign, delete a campaign they
 own, and delete their account. Signed-in users can export account metadata from
-`GET /api/account/export` and delete the account with `POST /api/account/delete`
-after a sign-in in the last 15 minutes. Shared galaxies must be transferred or
-deleted first. Campaign bans are stored in `map_blocks` and in `account_bans` as a
+`GET /api/account/export`, review owned campaigns from `GET /api/account/deletion-preview`,
+and delete the account with `POST /api/account/delete` when `users.last_login_at`
+is within the last 15 minutes. That timestamp is set when this application last
+accepted a verified Google ID token for the account, at Google sign-in or at
+`POST /api/account/reauth`. It is not Google's `auth_time` claim, and the server
+does not require Google to prompt again for a password or second factor.
+Reauth verifies the ID token signature, issuer, audience, expiry, nonce, and
+verified email, then requires the token `sub` to match the current session. A
+different Google account is rejected and the session is left unchanged. The
+login nonce is bound to an HttpOnly cookie and cleared after the attempt. The
+server does not keep a consumed-nonce ledger; replay protection depends on that
+cookie clear and on token expiry. Transferring a shared campaign
+and exporting data are optional. Deletion removes campaigns the account still
+owns, including shared campaigns, and other members lose cloud access to those
+campaigns. The delete request must include the reviewed campaign list; if
+ownership or membership of those campaigns changed, the server returns
+`ownership_changed` and the user must review the updated list. Campaign bans are stored in `map_blocks` and in `account_bans` as a
 SHA-256 hash of the Google subject so recreating an account cannot bypass a removal.
 Join checks still accept a legacy plaintext subject so existing staging bans keep
 working. Account deletion rewrites any remaining plaintext ban for that subject
@@ -373,9 +387,11 @@ not require an account. The site does not collect birth dates.
   retention policy. Production currently has 78 such maps.
 - R2 cleanup deletes only objects no longer referenced by `maps` or
   `map_revisions`.
-- Account deletion removes the user, sessions, unshared owned maps, and
-  memberships. Shared owned maps must be transferred or deleted first.
-  Backups and D1 Time Travel can retain copies until they expire.
+- Account deletion removes the user, sessions, remaining owned maps, and
+  memberships on maps owned by other accounts. Shared owned maps may be
+  transferred first; transfer is optional. Remaining shared maps are deleted
+  with the account, and other members lose cloud access. Backups and D1 Time
+  Travel can retain copies until they expire.
 - Do not apply production retention changes, production migrations, or
   production deletion without approval and a fresh backup.
 

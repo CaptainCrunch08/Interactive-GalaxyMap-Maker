@@ -107,12 +107,22 @@
       <h2>Access, export, and deletion</h2>
       <p>
         Signed-in users can download account data from the account dialog, export galaxies they
-        can open, sign out of all sessions, and delete the account while signed in.
-        Deleting the account also deletes galaxies saved to it. You do not have to delete those
-        galaxies first. A downloaded campaign file may not work in a future version, and a file can
-        become corrupted. Campaign bans are kept by a hashed
-        Google identifier so deleting an account does not bypass a removal. Legacy campaigns from before
-        accounts are kept until recovered or until a retention policy is approved.
+        can open, sign out of all sessions, and delete the account. The deletion dialog lists
+        campaigns the account owns and which of those campaigns have other members. Transferring
+        a shared campaign and downloading account data are optional. Deleting the account deletes
+        campaigns it still owns and removes other members’ cloud access to those shared campaigns.
+        Campaigns transferred to someone else, and campaigns owned by other accounts, stay.
+        Deletion requires that this site last accepted a Google identity confirmation for the
+        same account within 15 minutes, a checked acknowledgement, and a final confirmation.
+        That check uses the site’s last successful Google sign-in or confirmation time. It does
+        not check when Google itself last asked for a password, and Google may confirm an
+        already signed-in Google account without another password prompt. If campaign ownership
+        changes during confirmation, the updated list must be reviewed before deletion. A downloaded campaign
+        file may not work in a future version, and a file can become corrupted. Deleting the
+        account ends its sessions. Campaign bans are kept by a hashed Google identifier so
+        deleting an account does not bypass a removal. Stored campaign objects are queued for
+        cleanup. Backups and D1 Time Travel can retain copies until they expire. Legacy campaigns
+        from before accounts are kept until recovered or until a retention policy is approved.
       </p>
 
       <h2>Disclosures and rights</h2>

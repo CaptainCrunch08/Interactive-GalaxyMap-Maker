@@ -4,8 +4,14 @@ import { ApiError, handleError, json, readJson } from "../../_shared/http";
 import { limitRequests } from "../../_shared/limits";
 import { banSubjectKey, leaveMap } from "../../_shared/mapsDb";
 import { deleteMapWithRevisions, sweepGarbage } from "../../_shared/revisions";
+import {
+  hasRecentAuth,
+  listOwnedCampaignsForDeletion,
+  parseReviewedCampaigns,
+  reviewedCampaignsMatch,
+} from "../../_shared/accountDeletion";
 
-type Body = { confirm?: unknown };
+type Body = { confirm?: unknown; reviewedCampaigns?: unknown };
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
@@ -15,17 +21,35 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (body.confirm !== true) {
       throw new ApiError("Check the box to confirm account deletion", 400, { code: "confirm_required" });
     }
+    const reviewed = parseReviewedCampaigns(body.reviewedCampaigns);
+    if (!reviewed) {
+      throw new ApiError("Review the campaigns this account owns before deleting it", 400, {
+        code: "review_required",
+      });
+    }
 
-    const account = await context.env.DB.prepare(`SELECT google_sub FROM users WHERE id = ?`)
+    const account = await context.env.DB.prepare(
+      `SELECT google_sub, last_login_at FROM users WHERE id = ?`,
+    )
       .bind(user.id)
-      .first<{ google_sub: string }>();
+      .first<{ google_sub: string; last_login_at: string | null }>();
     if (!account) return json({ error: "Not found" }, 404);
+    if (!hasRecentAuth(account.last_login_at)) {
+      throw new ApiError("Sign in with Google again before deleting this account", 403, {
+        code: "reauth_required",
+      });
+    }
 
-    const owned = await context.env.DB.prepare(`SELECT id FROM maps WHERE owner_user_id = ?`)
-      .bind(user.id)
-      .all<{ id: string }>();
+    const campaigns = await listOwnedCampaignsForDeletion(context.env, user.id);
+    if (!reviewedCampaignsMatch(campaigns, reviewed)) {
+      throw new ApiError("Campaign ownership changed. Review the updated list before deleting.", 409, {
+        code: "ownership_changed",
+        campaigns,
+      });
+    }
+
     const now = new Date();
-    for (const map of owned.results ?? []) {
+    for (const map of campaigns) {
       await deleteMapWithRevisions(context.env, user.id, map.id, now);
     }
 

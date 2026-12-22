@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Env } from "../functions/types";
+import { CURRENT_TERMS_VERSION } from "../functions/_shared/terms";
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "..", "migrations");
 
@@ -132,8 +133,8 @@ export function addUser(db: FakeD1, id: string, email = `${id}@example.test`): s
   db.sqlite
     .prepare(
       `INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
-       VALUES (?, ?, ?, '2026-12-01T00:00:00.000Z', ?, '2026-12-21', '2026-12-01T00:00:00.000Z')`,
+       VALUES (?, ?, ?, '2026-12-01T00:00:00.000Z', ?, ?, '2026-12-01T00:00:00.000Z')`,
     )
-    .run(id, `sub-${id}`, email, new Date().toISOString());
+    .run(id, `sub-${id}`, email, new Date().toISOString(), CURRENT_TERMS_VERSION);
   return id;
 }
