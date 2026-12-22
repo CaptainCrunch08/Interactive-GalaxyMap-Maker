@@ -35,7 +35,7 @@ export function CollapsibleHudPanel({
   return (
     <section
       className={`hud-panel pointer-events-auto flex flex-col ${
-        fill
+        fill && open
           ? "min-h-0 max-h-full flex-1"
           : grow && open
             ? "min-h-0 flex-1"

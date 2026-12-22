@@ -51,6 +51,9 @@ export function StationMazeNavigator({
     [planet.id, planet.stationMazeId],
   );
   const play = normalizeCampaignPlay(campaign.play);
+  const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
+  const galaxyEditorTab = useCampaignStore((s) => s.galaxyEditorTab);
+  const revealAll = galaxyEditorOpen && galaxyEditorTab === "contents";
   const visible = useMemo(
     () =>
       stationVisibleWalkableTiles({
@@ -59,8 +62,9 @@ export function StationMazeNavigator({
         playActive: play.active,
         viewerFactionId: play.activeFactionId,
         armies: planet.armies,
+        revealAll,
       }),
-    [maze, planet, play.active, play.activeFactionId],
+    [maze, planet, play.active, play.activeFactionId, revealAll],
   );
 
   const armies = planet.armies ?? [];
@@ -161,9 +165,9 @@ export function StationMazeNavigator({
   const body = (
     <>
       <p className="text-[11px] text-muted">
-        Review visible rooms, connections, occupants, and actions. Hidden
-        corridors stay off this list until a detachment reveals them. Sealed
-        bulkheads are not listed.
+        {visible == null
+          ? "Every open corridor is listed. Sealed bulkheads stay off this list."
+          : "Review visible rooms, connections, occupants, and actions. Hidden corridors stay off this list until a detachment reveals them. Sealed bulkheads are not listed."}
       </p>
       <label className="block">
         <span className="sr-only">Search station squares</span>
@@ -277,7 +281,8 @@ export function StationMazeNavigator({
   return (
     <CollapsibleHudPanel
       title="Station corridors"
-      className="max-h-[42vh] lg:max-h-full overflow-hidden flex flex-col"
+      fill
+      className="max-w-[18rem] overflow-hidden flex flex-col"
       bodyClassName="px-3 pb-3 space-y-2 overflow-y-auto min-h-0 flex-1"
     >
       {body}

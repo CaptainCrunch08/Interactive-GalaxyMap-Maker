@@ -51,6 +51,9 @@ export function StationMapView() {
   const boardWarpGate = useCampaignStore((s) => s.boardWarpGate);
   const openBattleResolve = useCampaignStore((s) => s.openBattleResolve);
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
+  const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
+  const galaxyEditorTab = useCampaignStore((s) => s.galaxyEditorTab);
+  const editGalaxy = galaxyEditorOpen && galaxyEditorTab === "contents";
 
   const planetId = focusedPlanetId ?? selectedPlanetId;
   const planet = planetId
@@ -94,8 +97,9 @@ export function StationMapView() {
       playActive: play.active,
       viewerFactionId: play.activeFactionId,
       armies: planet.armies,
+      revealAll: editGalaxy,
     });
-  }, [planet, maze, play.active, play.activeFactionId]);
+  }, [planet, maze, play.active, play.activeFactionId, editGalaxy]);
 
   if (!planet || planet.type !== "warp_gate" || !maze) {
     return (
@@ -237,6 +241,8 @@ export function StationMapView() {
             ? viewingFaction
               ? `${viewingFaction.name}: entrance squares stay visible; other corridors reveal next to your detachments until you seize the Relay Crown.`
               : "Campaign play — entrances stay visible; explore other corridors with your detachments."
+            : editGalaxy
+              ? "Edit Galaxy shows the full station. Green squares are boarding locks where escorts land detachments."
             : engageArmyId
               ? "Red tiles are valid fights — click a highlighted rival to open the battle report · Move up to 3 tiles per turn"
               : "Green entrance squares are where escorts land detachments. Outside campaign play the full station is visible."}
@@ -247,13 +253,13 @@ export function StationMapView() {
       </div>
 
       <div className="relative z-[1] flex-1 min-h-0 flex flex-col lg:flex-row gap-2 p-3">
-        <div className="w-full lg:w-72 shrink-0 overflow-hidden max-h-[36vh] lg:max-h-none">
-          <StationMazeNavigator planet={planet} />
+        <div className="w-max max-w-[min(18rem,100%)] shrink-0 overflow-hidden flex flex-col min-h-0 max-h-[36vh] lg:max-h-full">
+          <StationMazeNavigator planet={planet} collapsible />
         </div>
-        <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
+        <div className="flex-1 min-w-0 min-h-[16rem] flex items-center justify-center">
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          className="max-w-full max-h-full w-auto h-auto drop-shadow-lg"
+          className="max-h-full max-w-full h-full w-auto drop-shadow-lg"
           role="img"
           aria-label="Warp gate station corridor map"
         >
