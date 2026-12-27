@@ -263,7 +263,8 @@ included allowances. Run it after changing the schema or the backup scripts.
   until it is gone, including a database export left in the temporary folder by an interrupted run.
 - The script turns off Wrangler's debug log for its own commands. Wrangler commands run by hand
   still write queries and results to `%APPDATA%\xdg.config\.wrangler\logs`. Set
-  `WRANGLER_WRITE_LOGS=false` before a manual restore step, and clear old logs from that folder.
+  `WRANGLER_WRITE_LOGS=false` before a manual restore step. Clear old logs from that folder only if
+  no record of the work is needed. Wrangler deletes them after 30 days, so copy any that must be kept.
 - Clear `GMM_BACKUP_PASSPHRASE` if it was set, and close the terminal.
 
 ### Operator responsibilities
@@ -275,8 +276,17 @@ included allowances. Run it after changing the schema or the backup scripts.
 - Keep a second encrypted copy somewhere else if losing this computer would matter, and expire
   it on the same date.
 - Turn on full-disk encryption on any computer that prepares a restore or holds an unencrypted copy.
-- Encrypt the older backups, then decide separately when to remove the originals. Private notes in
-  the backup folder are not backups and have no expiry date here; review them by hand.
+- Private notes in the backup folder are not backups and have no expiry date here; review them by hand.
+- Older backups:
+  - [x] Encrypt all three, and run `verify` on each encrypted copy in a new terminal (27 December
+        2026). The staging copy reports one missing campaign file. That is expected: the placeholder
+        row `staging-marker` has the storage key `none` and never had a file.
+  - [ ] Make a second encrypted copy of each in another place, and run `verify` on it there.
+  - [ ] Review whether any backup, log, or note must be kept longer, before anything is deleted.
+  - [ ] Remove the unencrypted originals, only after the owner confirms both steps above. Keep the
+        private notes and the four staging verification files (`time-travel.txt`, `state-*.json`).
+  - [ ] Delete the encrypted copies when they expire, if the review allows it: production 19 January
+        2027, staging 26 January 2027.
 - On public launch day, record the date with `launch`. 90 days later, review the unclaimed legacy
   campaigns; deleting any of them needs a separate approval.
 - 90 days after the pre-launch backup, review whether it is still needed. If it is kept beyond 120
@@ -710,15 +720,14 @@ Production Protection ruleset. Do not add bypass actors.
 
 Every deployment keeps its own URL, `https://<first 8 characters of the id>.galaxy-map-maker.pages.dev`,
 with the code, variables, and database it was made with. A later release or `MAINTENANCE` does not
-change it. On 27 December 2026, 29 older staging deployments were deleted, 27 of which still accepted
-sign-ins and saves while staging was closed. These remain:
+change it. On 27 December 2026, all 31 older staging deployments were deleted, 27 of which still
+accepted sign-ins and saves while staging was closed. The `test-hardening` alias went with `5e0921b6`.
+These remain:
 
 | Deployments | Database | While the service is closed |
 |---|---|---|
 | Production `bf822489` (live), `34014b62` | Production | No `MAINTENANCE` support. Signed-in routes already answer 503 because this code has no sign-in, but `/api/share/<token>` still reads the database |
 | Staging `407ec849` (live) | Staging | Follows `MAINTENANCE` only through a new deployment, after which its own URL stays open |
-| Staging `5e0921b6` (also `test-hardening.galaxy-map-maker.pages.dev`) | Staging | Signed-in routes answer 503; `/api/share/<token>` still reads the database. Cloudflare refuses to delete it without `--force` because of the alias |
-| Staging `a9dabc4c` | Staging | Closed (made with `MAINTENANCE = "on"` for a test) |
 | Queued previews, one for each push, and the failed `bed26eb8` | Staging | Not built; every URL answers 404 |
 
 All of these URLs, including the two production ones, are behind Cloudflare Access. That keeps the
@@ -762,8 +771,7 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    deletion needs approval. See "Historical deployments" for the ids.
    - [ ] Delete production `34014b62` and `bf822489`, and any other production deployment except the
          new one. They ignore `MAINTENANCE` and may not be used for a rollback.
-   - [x] Delete the 29 older staging deployments without an alias (27 December 2026).
-   - [ ] Delete staging `5e0921b6` and its `test-hardening` alias. This needs approval for `--force`.
+   - [x] Delete the 31 older staging deployments and the `test-hardening` alias (27 December 2026).
    - [ ] Until they are deleted, keep Access on their URLs, and do not restore in place.
    - [ ] Check in the dashboard that only the live deployment of each environment can reach its
          database, and check each deleted URL as in "Deploying", step 5.
