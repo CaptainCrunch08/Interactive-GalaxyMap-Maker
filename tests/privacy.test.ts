@@ -530,9 +530,9 @@ describe("privacy and account lifecycle", () => {
     const { env } = setup();
     const res = await call(env, envMarker.onRequestGet, "/api/env");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ environment: "staging" });
+    expect(await res.json()).toEqual({ environment: "staging", maintenance: false });
     const prod = await call({ ...env, GMM_DEPLOYMENT: "production" }, envMarker.onRequestGet, "/api/env");
-    expect(await prod.json()).toEqual({ environment: "production" });
+    expect(await prod.json()).toEqual({ environment: "production", maintenance: false });
   });
 });
 

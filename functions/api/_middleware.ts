@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { resolveSession } from "../_shared/auth";
 import { handleError, json } from "../_shared/http";
+import { isClosed } from "../_shared/maintenance";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -30,6 +31,13 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   let setCookie: string | undefined;
   if (!isSameOriginRequest(context.request)) {
     res = json({ error: "Cross-site request rejected", code: "cross_site" }, 403);
+  } else if (isClosed(context.env) && new URL(context.request.url).pathname !== "/api/env") {
+    // Before any database access: a restored database may not be reconciled yet.
+    res = json(
+      { error: "Cloud saving is closed for maintenance. Your changes stay in this browser.", code: "maintenance" },
+      503,
+      { "Retry-After": "300" },
+    );
   } else {
     try {
       const session = await resolveSession(context.request, context.env);

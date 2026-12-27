@@ -400,6 +400,9 @@ async function main() {
   const gone = d1(`SELECT COUNT(*) AS n FROM users WHERE id = '${users.b}'`);
   check("unconfirmed account can be deleted, ending its session", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);
 
+  const logged = d1(`SELECT kind FROM deletion_log WHERE id IN ('${mapId}', '${users.b}') ORDER BY kind`).map((r) => r.kind);
+  check("deleted account and campaign are recorded for restores", logged.join() === "account,campaign", logged.join());
+
   const out = await api("/api/auth/logout", { method: "POST", as: "a", body: { everywhere: true } });
   const afterOut = await api("/api/me", { as: "a" });
   check("sign out everywhere ends the session", out.status === 204 && afterOut.status === 401, `${out.status}/${afterOut.status}`);
@@ -466,6 +469,7 @@ async function cleanup() {
       await api(`/api/maps/${mapId}`, { method: "DELETE", as: "a" });
     }
     d1(`DELETE FROM users WHERE id IN ('${users.a}', '${users.b}')`);
+    d1(`DELETE FROM deletion_log WHERE id IN ('${mapId}', '${users.b}')`);
     const remaining = d1(`SELECT (SELECT COUNT(*) FROM users WHERE id LIKE 'smoke-%-${run}') AS users,
                                  (SELECT COUNT(*) FROM sessions WHERE user_id LIKE 'smoke-%-${run}') AS sessions`);
     check("fixtures removed", remaining[0].users === 0 && remaining[0].sessions === 0, JSON.stringify(remaining));

@@ -11,8 +11,8 @@
       <p><a href="/">← Galaxy Map Maker</a></p>
       <h1>Privacy</h1>
       <p class="draft">
-        Draft dated 26 December 2026. Operator identity, contact address, and some retention
-        periods still need the operator’s confirmation before public launch. This page describes
+        Draft dated 26 December 2026. Operator identity and contact address still need
+        the operator’s confirmation before public launch. This page describes
         the current closed-test implementation. It is not a claim of legal compliance.
       </p>
 
@@ -112,15 +112,42 @@
 
       <h2>Retention and backups</h2>
       <p>
+        Cloud galaxies are kept until their owner deletes them or deletes the account. Accounts are
+        not deleted automatically for inactivity.
+      </p>
+      <p>
         Sessions expire after 14 days idle or 30 days total. Gameplay action ids are kept for 7
         days. Invite links expire after 1, 7, or 30 days. Campaign revisions keep the newest 5
         saves plus the last save of each UTC day for 7 days. Rate-limit counters are purged after
         about a day. The eligibility record is kept until the account is deleted. An unused
         eligibility token expires after 30 minutes and its hash is purged at a later sign-in.
-        Cloudflare D1 Time Travel can restore the database for 30 days. Application
-        backups, if taken, are stored outside the repository. Exact backup retention for operator
-        copies still needs the operator’s decision. Deleted data may remain in those backups until
-        they expire.
+      </p>
+      <p>
+        Backups are used only to recover from data loss or damage. Deleted data may remain in them
+        until their scheduled expiration:
+      </p>
+      <ul>
+        <li>Cloudflare’s built-in database recovery (D1 Time Travel) covers the last 30 days.</li>
+        <li>Routine backups made by the operator are scheduled for deletion after 30 days.</li>
+        <li>
+          One backup made before the public launch is kept for 90 days. The operator then reviews
+          whether it is still needed.
+        </li>
+      </ul>
+      <p>
+        New operator backups are encrypted and stored apart from the site’s source code. They are
+        deleted by hand, so deletion can happen shortly after the scheduled date.
+      </p>
+      <p>
+        When an account or a cloud galaxy is deleted, the site keeps its random internal id and the
+        time of deletion for about 120 days. This record holds no name, email address, Google identifier, or
+        galaxy content. It is used so that restoring a backup does not bring deleted accounts or
+        galaxies back. The operator keeps an encrypted copy of it with the backups, together with the
+        permissions, bans, and approved tester addresses of that time, scheduled for deletion after 30 days.
+      </p>
+      <p>
+        Galaxies saved before accounts existed, and not yet claimed, are kept for 90 days after
+        public launch. The operator then reviews them. They are not deleted automatically.
       </p>
 
       <h2>Access, export, and deletion</h2>
@@ -141,8 +168,8 @@
         file may not work in a future version, and a file can become corrupted. Deleting the
         account ends its sessions. Campaign bans are kept by a hashed Google identifier so
         deleting an account does not bypass a removal. Stored campaign objects are queued for
-        cleanup. Backups and D1 Time Travel can retain copies until they expire. Legacy campaigns
-        from before accounts are kept until recovered or until a retention policy is approved.
+        cleanup. Copies can remain in backups until they expire, as described under
+        “Retention and backups”.
       </p>
 
       <h2>Disclosures and rights</h2>

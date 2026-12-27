@@ -226,6 +226,11 @@ export async function createMapWithRevision(
         `INSERT INTO map_revisions (map_id, revision, r2_key, created_at)
          SELECT id, 1, r2_key, ? FROM maps WHERE id = ? AND r2_key = ?`,
       ).bind(at, args.id, key),
+      // The id is in use again, so a restore must not treat it as deleted.
+      env.DB.prepare(
+        `DELETE FROM deletion_log WHERE kind = 'campaign' AND id = ? AND EXISTS (
+           SELECT 1 FROM maps WHERE id = ? AND r2_key = ?)`,
+      ).bind(args.id, args.id, key),
     ]);
     changes = insert?.meta.changes ?? 0;
   } catch (err) {
@@ -282,7 +287,7 @@ export async function readActiveRevision(
   return row ? { row, body: null } : null;
 }
 
-/** Delete a map's rows and queue every revision object for cleanup. */
+/** Delete a map's rows, record the deletion, and queue every revision object for cleanup. */
 export async function deleteMapWithRevisions(
   env: Env,
   ownerId: string,
@@ -306,6 +311,9 @@ export async function deleteMapWithRevisions(
         ownerId,
       ),
     ),
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO deletion_log (kind, id, deleted_at) SELECT 'campaign', ?1, ?3 WHERE ${owned}`,
+    ).bind(mapId, ownerId, at),
     env.DB.prepare(`DELETE FROM maps WHERE id = ?1 AND owner_user_id = ?2`).bind(
       mapId,
       ownerId,

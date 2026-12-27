@@ -9,6 +9,7 @@ import {
   readCookie,
   verifyGoogleIdToken,
 } from "../../_shared/auth";
+import { purgeDeletionLog } from "../../_shared/deletionLog";
 import {
   ELIGIBILITY_COOKIE,
   authorizeRegistration,
@@ -51,6 +52,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         purgeRateLimits(env),
         purgeExpiredShareLinks(env, now),
         purgeExpiredProofs(env, now),
+        purgeDeletionLog(env, now),
       ]).catch((err) =>
         console.warn("[auth] cleanup failed", err),
       ),

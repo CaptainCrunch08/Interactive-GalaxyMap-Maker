@@ -45,21 +45,225 @@ npm run db:migrate:production   # remote production D1 (approval + backup requir
 npm test                        # Vitest
 ```
 
-## Backups (before any production data change)
+## Data retention and backups
+
+Approved policy, 26 December 2026. The code enforces the automated rows. The operator carries
+out the rest: nothing deletes a backup or a legacy campaign automatically.
+
+| Data | Kept for | Then |
+|---|---|---|
+| Active campaigns | Until the owner deletes them | Deleted by the owner, or with the owner's account |
+| Accounts | Until the user deletes them | No automatic deletion of inactive accounts |
+| Campaign revisions, sessions, invite links, request counters | Existing automated limits (see "Data inventory") | Automatic |
+| Deletion log | 120 days | Automatic, at a later Google sign-in |
+| Routine manual backups and records files | 30 days | The operator deletes them |
+| Pre-launch migration backup | 90 days | Operator review |
+| Unclaimed legacy campaigns | 90 days after public launch | Operator review |
+| D1 Time Travel | 30 days | Cloudflare discards it |
+
+Deleted data may remain in backups and Time Travel until their scheduled expiration.
+
+**D1 Time Travel: 30 days, checked 26 December 2026.** For both the production and staging
+databases, `wrangler d1 time-travel info <database> --timestamp <31 days ago>` is rejected as
+outside the plan's window, and production accepts a time 15 days back, which is past the 7-day
+limit of the free plan. Time Travel is always on and has no separate charge. The window depends on
+the Workers plan: moving to Workers Free would cut it to 7 days, and the privacy page would
+need to change. It covers D1 only, not the campaign files in R2.
+
+### Making and checking backups
+
+`scripts/backup.mjs` needs only Node and Wrangler. It reads Cloudflare and never writes to it.
 
 ```bash
-npx wrangler d1 export galaxy-map-saves --remote --env production --output <private dir>/d1.sql
+node scripts/backup.mjs create production routine      # or pre-launch; or staging
+node scripts/backup.mjs records production             # deletions, permissions, and bans
+node scripts/backup.mjs verify <backup or records name>
+node scripts/backup.mjs status                         # expiry dates, reviews due, leftover files
+node scripts/backup.mjs launch <YYYY-MM-DD>            # record the public launch date
 ```
 
-R2 objects: list `r2_key` from the D1 export, then for each key
-`npx wrangler r2 object get "galaxy-map-saves/<key with % escaped as %25>" --remote --file <private dir>/r2/<id>.json`.
-Store backups outside any repository; they contain user content. D1 Time Travel (30 days) is a secondary fallback.
+- **Contents.** The full D1 export and every campaign file that `maps` or `map_revisions`
+  references, in one `.gmmbak` file. Avoid running it during heavy use: files are read after the
+  database, so one replaced in between is reported as missing.
+- **Encryption.** AES-256-GCM, with a key derived from a passphrase by scrypt. The passphrase
+  needs at least 16 characters and is asked for each time, or read from `GMM_BACKUP_PASSPHRASE`.
+  Prefer the prompt: a variable can end up in shell history. The environment, class, dates, and row
+  counts stay readable without it. Keep the passphrase in a password manager, apart from the
+  backups. **A lost passphrase makes the backup unrecoverable.**
+- **Location.** `~/galaxy-backups`, or `GMM_BACKUP_DIR`. The script refuses any folder inside a
+  Git repository, and `.gitignore` excludes the file types as a second guard. If the folder is
+  synced to a cloud drive, that provider also holds copies that must expire.
+- **Expiration tracking.** `register.json` in that folder records each backup's class, date,
+  expiry, SHA-256, and last verification. `status` lists what is expired or due for review. After
+  deleting an expired backup, also empty the recycle bin and remove any other copies.
+- **Integrity.** `create` reads the written file back. `verify` compares the SHA-256, decrypts
+  (which detects any change), loads the database, runs SQLite's integrity and foreign-key checks,
+  and compares row counts and campaign files. For an unencrypted older copy it checks only the
+  SHA-256.
 
-Restore a D1 backup only with approval. D1 dumps create `maps` before `users`, so prepend
-`PRAGMA foreign_keys=OFF;` to the export, then
-`npx wrangler d1 execute galaxy-map-saves --remote --env production --file <private dir>/d1.sql`
-after confirming the export. Restore R2 by putting each saved object back under its original key.
-Never delete an object that `maps.r2_key` or `map_revisions` still references.
+### Encrypting older backups
+
+Backups made before this script are not encrypted. `adopt` tracks one without changing it, and
+`encrypt` makes an encrypted copy with the same date, class, and expiry:
+
+```bash
+node scripts/backup.mjs adopt <path> production routine <date taken>   # once, if not registered
+node scripts/backup.mjs encrypt <registered name>
+node scripts/backup.mjs verify <new name>.gmmbak
+```
+
+`encrypt` checks the original against its registered SHA-256, reads the encrypted file back, compares
+the database and every campaign file with the original, and lists the files it left out. It never
+changes or deletes the original. Remove an original only when all of these are true: `verify`
+passes in a new terminal with the passphrase taken from the password manager, the listed left-out
+files are not needed, and the deletion is approved. Then empty the recycle bin.
+
+### Before any restore: do not bring back deleted data
+
+A backup still holds accounts and campaigns that people deleted after it was taken, and the
+permissions of that day. Restoring it as it is would undo those deletions and removals.
+
+`deletion_log` (migration `0013`) records the internal id and time of each deleted account and
+campaign, with no name, email, Google identifier, or content. It is kept for 120 days, longer than
+any backup's scheduled life. **A restore replaces this table**, so `records` saves it first, outside
+the database, in an encrypted `.gmmrec` file with the current permissions, bans, account status, and
+tester list. The file is read back and verified, and its SHA-256 is registered.
+
+- Save it with each routine backup, in case the live database is ever lost completely, and again
+  right before a restore. Records expire after 30 days, like a routine backup.
+- The restore commands refuse records older than one hour, records from another environment, and a
+  changed file. `--accept-old-records` is only for a live database that cannot be read.
+- `records` compares the live log with the previous file. If it finds recorded deletions that are
+  live again, it stops, because a restore has probably replaced the log. It never overwrites a file.
+
+Using the records, the restore commands:
+
+- leave out every account and campaign recorded as deleted;
+- set roles, memberships, owners, bans, disabled accounts, and the tester list to their current
+  state, not the state in the backup;
+- clear sessions, invite links, eligibility tokens, and request counters, so everyone signs in again
+  and owners create new links;
+- hide a campaign whose current owner is not in the backup, until it is reassigned with
+  `scripts/recover-legacy-map.mjs`;
+- raise the revision of each campaign that goes back in time, so that a browser holding newer data
+  keeps its edits as a copy instead of saving over the restored campaign;
+- list anything in the backup that is not live and was not recorded as deleted. They stop if the
+  log does not reach back to the backup. Continue with `--accept-gap` only after reviewing the list.
+
+Accounts created after the backup are lost, with their memberships. If the current permissions are
+themselves what was damaged, use an earlier records file and review the difference by hand.
+
+### Restoring (the service stays closed until the data is reconciled)
+
+Every restore needs approval. The rule is: **close, save records, restore, reconcile, check, and only
+then reopen.** If any step fails or is unclear, leave the service closed. The local editor keeps
+working while it is closed, and edits stay in each browser.
+
+**1. Close**
+
+1. In `wrangler.toml`, set `MAINTENANCE = "on"` under `[env.production.vars]` (`[vars]` for staging),
+   commit, and deploy. Every API route except `/api/env` then answers 503 without reading the
+   database. Any value other than `off`, `false`, `0`, or empty closes it, so a typo does not open it.
+2. On every hostname, check that `/api/env` reports `"maintenance":true` and `/api/me` answers 503.
+3. **Check other deployments.** Each older deployment has its own URL, may use the same database,
+   and does not follow this setting. List them with
+   `npx wrangler pages deployment list --project-name galaxy-map-maker`. Delete those that can reach
+   this database, or put them behind Cloudflare Access for the operator only. If that is not done, do
+   not restore in place: use a new database.
+4. Wait two minutes for requests in progress.
+
+Production has this switch only after the accounts release. Until then, close production by putting
+its hostnames behind Cloudflare Access.
+
+**2. Save the current state**
+
+1. `node scripts/backup.mjs records production`, then `verify` the file. Do not continue without it.
+2. `node scripts/backup.mjs create production routine`, if the database can still be read.
+
+**3a. Restore into a new database (preferred)**
+
+The damaged database stays as it is, and nothing uses the new one until step 4.
+
+1. `node scripts/backup.mjs prepare-restore <backup> <records> <new folder>`. It verifies the backup,
+   brings it to the current schema, reconciles it, and writes `restore.sql` and the campaign files.
+2. `npx wrangler d1 create <new name>`, then
+   `npx wrangler d1 execute <new name> --remote --file <new folder>/restore.sql`.
+   Do not import a raw D1 export: it creates `maps` before `users`, which failed in local tests.
+3. `node scripts/backup.mjs check-restored production <new folder> <new name>`. If it lists missing
+   campaign files, put each one back under its key from `objects.json` and check again:
+   `npx wrangler r2 object put "galaxy-map-saves/<key with % as %25>" --remote --file <new folder>/<file>`.
+   `--accept-missing-files` is for files that were already missing when the backup was made.
+
+**3b. Restore in place with Time Travel (up to 30 days)**
+
+1. `npx wrangler d1 time-travel restore galaxy-map-saves --env production --timestamp <time>`, or
+   `--bookmark <bookmark>` if one was noted. This overwrites the live database, including
+   `deletion_log`. Keep the bookmark it prints; it can undo the restore. Deleted accounts and
+   campaigns are now in the live database, which is why the service must be closed.
+2. `npx wrangler d1 migrations list galaxy-map-saves --remote --env production`; apply any listed.
+3. `node scripts/backup.mjs reapply-deletions production <records> <new folder> <time restored to>`,
+   read `reapply.sql`, then run
+   `npx wrangler d1 execute galaxy-map-saves --remote --env production --file <new folder>/reapply.sql`.
+4. `node scripts/backup.mjs check-restored production <new folder>`. Time Travel does not cover R2:
+   take any campaign file it reports as missing from a backup.
+
+**4. Check, then reopen**
+
+1. `check-restored` compares every table and campaign file with the prepared copy and fails on any
+   difference. Its last result before reopening must be a pass.
+2. After 3a, set the new `database_id` in `wrangler.toml`, with `MAINTENANCE` still `"on"`, and
+   deploy. Repeat the checks from "Close".
+3. Review what the commands listed: hidden campaigns, memberships left out, and unexplained items.
+4. After approval, set `MAINTENANCE = "off"`, commit, and deploy. Check that an old browser session is
+   signed out, that sign-in works, and that a few campaigns open with the right roles.
+5. Run `cleanup` on the prepared folder, and make a new routine backup. Retire a damaged database only
+   after a separate approval. Until then its deleted-data copies still exist.
+
+Never delete an R2 object that `maps.r2_key` or `map_revisions` still references.
+
+`node scripts/restore-drill.mjs` runs both procedures on disposable databases and a disposable bucket
+with made-up data, and deletes them afterwards. It uses a few hundred operations, within the
+included allowances. Run it after changing the schema or the backup scripts.
+
+### Unencrypted restore files
+
+`restore.sql`, `reapply.sql`, `expected.json`, and the `objects` folder are readable user data.
+
+- Prepare a restore only on a computer with full-disk encryption. On an SSD, a deleted file can be
+  recoverable, and overwriting it is not reliable; disk encryption is the actual protection.
+- Use a new folder on the internal disk. The script refuses repositories and OneDrive folders. Also
+  avoid other synced folders, network drives, USB sticks, and folders covered by File History or
+  another backup program. Do not open the files in an online editor, or send them to anyone.
+- Finish the restore in one session, then run `node scripts/backup.mjs cleanup <folder>`. It deletes
+  only working folders this script made, without the recycle bin. `status` keeps listing a folder
+  until it is gone, including a database export left in the temporary folder by an interrupted run.
+- The script turns off Wrangler's debug log for its own commands. Wrangler commands run by hand
+  still write queries and results to `%APPDATA%\xdg.config\.wrangler\logs`. Set
+  `WRANGLER_WRITE_LOGS=false` before a manual restore step, and clear old logs from that folder.
+- Clear `GMM_BACKUP_PASSPHRASE` if it was set, and close the terminal.
+
+### Operator responsibilities
+
+- Run `status` at least monthly. Delete expired backups and records by hand, with every other copy.
+- Save `records` with each routine backup.
+- Keep the passphrase in a password manager, and test it by running `verify` in a new terminal.
+- Run `verify` after moving a backup and before relying on it.
+- Keep a second encrypted copy somewhere else if losing this computer would matter, and expire
+  it on the same date.
+- Turn on full-disk encryption on any computer that prepares a restore or holds an unencrypted copy.
+- Encrypt the older backups, then decide separately when to remove the originals. Private notes in
+  the backup folder are not backups and have no expiry date here; review them by hand.
+- On public launch day, record the date with `launch`. 90 days later, review the unclaimed legacy
+  campaigns; deleting any of them needs a separate approval.
+- 90 days after the pre-launch backup, review whether it is still needed. If it is kept beyond 120
+  days, the deletion log no longer reaches back to it, and a restore needs manual review.
+- Before each migration, note a bookmark from
+  `npx wrangler d1 time-travel info <database> --json`. It is more exact than a time.
+- Check the Time Travel window again after any change of Cloudflare plan.
+- Delete or restrict older production deployments, so that closing the service closes all of it.
+- After a restore, tell campaign owners what point it went back to and that invite links must be
+  made again. Campaigns and accounts newer than that point are lost.
+- Act on deletion requests that arrive while the service is closed, before reopening.
 
 ## Campaign revision storage
 
@@ -159,6 +363,7 @@ Variables (all public, set in `wrangler.toml`):
 | `PUBLIC_REGISTRATION` | unset | Only `"true"` opens registration. Otherwise new accounts need a `beta_testers` row. |
 | `ELIGIBILITY_MIN_AGE` | `18` | Minimum self-reported age for a cloud account. Accepts 13 to 120. |
 | `ELIGIBLE_COUNTRIES` | `US` | Comma-separated ISO 3166-1 alpha-2 codes, for example `US,CA`. |
+| `MAINTENANCE` | `off` | Anything else closes the API; see "Restoring". |
 | `GMM_DEPLOYMENT` | `staging` or `production` | Returned by `GET /api/env`. Does not name databases or buckets. Hostname or a static bundle alone is not enough to treat a target as staging. |
 
 Approve a tester (staging shown; production needs `--env production` and approval):
@@ -228,7 +433,8 @@ node scripts/recover-legacy-map.mjs staging <map id> <user id> --apply
 
 Recovery sets `owner_user_id` and a campaign-specific `owner_player_id`. Legacy faction seats
 that still hold emails or guest ids are left as they are; the owner reseats them with current
-player ids. Unrecovered maps are kept until a retention policy is approved.
+player ids. Unclaimed maps are kept for 90 days after public launch, then reviewed by the
+operator. Nothing deletes them automatically.
 
 The user id is shown in the account dialog. Local campaigns in a browser are never uploaded
 automatically; signed-in users choose which ones to upload.
@@ -362,7 +568,7 @@ Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
 Services remains the only third-party script. Migration `0010_privacy.sql` adds
 `account_bans`. Migration `0011_ban_lifecycle.sql` lets `map_blocks` survive account
 deletion. Migration `0012_eligibility.sql` adds the eligibility columns and
-`registration_eligibility`. Apply pending migrations to staging before deploying code that depends on
+`registration_eligibility`. Migration `0013_deletion_log.sql` adds `deletion_log`. Apply pending migrations to staging before deploying code that depends on
 them. Production application still needs approval.
 
 ### Built-in assets
@@ -398,7 +604,10 @@ are unchanged so legacy exports still load.
 | Rate-limit counters | Abuse prevention | D1 `rate_limits` | Server | About one day | Automatic purge on later sign-in |
 | Browser caches | Local editor and offline copy | `localStorage` keys per workspace | This browser only | Until the user clears site data or chooses to remove the cache | Sign-out cache removal; account deletion |
 | Cloudflare request logs | Hosting and security | Cloudflare | Cloudflare account | Cloudflare account settings; not configured in this repo | Cloudflare dashboard |
-| Operator backups | Disaster recovery | Outside the repository | Operator | Needs operator decision | Needs operator decision |
+| Deletion log: internal id and time of deleted accounts and campaigns | Keep a restore from bringing them back | D1 `deletion_log` | Server; operator | 120 days | Purge on later Google sign-in |
+| Records files: the deletion log, permissions, bans, account status, and tester emails | Reconcile a restore | Encrypted, outside the repository | Operator | 30 days | Operator deletes them by hand |
+| D1 Time Travel | Disaster recovery | Cloudflare | Operator | 30 days | Automatic |
+| Operator backups | Disaster recovery | Encrypted, outside the repository | Operator | Routine 30 days; pre-launch 90 days, then review | Operator deletes them by hand |
 
 Create and save validate campaign JSON, then store the original body. Gameplay
 actions still parse the stored campaign so the server can replay the move.
@@ -436,10 +645,11 @@ account and deleting it on request.
 
 ### Operator procedures (need approval before production use)
 
-- Expired sessions, stale rate-limit rows, expired invite rows, and expired eligibility tokens are purged on later Google sign-in.
+- Expired sessions, stale rate-limit rows, expired invite rows, expired eligibility tokens, and
+  deletion-log rows older than 120 days are purged on later Google sign-in.
 - Unused expired invite rows are purged by that same sign-in cleanup.
-- Legacy maps with no `owner_user_id` stay hidden until recovery or an approved
-  retention policy. Production currently has 78 such maps.
+- Legacy maps with no `owner_user_id` stay hidden until recovery. They are reviewed 90 days
+  after public launch and never deleted automatically. Production currently has 78 such maps.
 - R2 cleanup deletes only objects no longer referenced by `maps` or
   `map_revisions`.
 - Account deletion removes the user, sessions, remaining owned maps, and
@@ -455,7 +665,6 @@ account and deleting it on request.
 These items are recorded, not decided:
 
 - Operator identity and contact information.
-- Backup retention policy.
 - Legal review of the eligibility policy, including states where the age of majority is above 18.
 - Google sign-in cookie disclosures.
 - Final privacy policy and terms.
@@ -481,16 +690,16 @@ approved release. During that release, disable or delete historical production
 deployments that still serve an older authentication implementation or that still
 reach production data. Keep a record of each deployment id and commit first.
 
-## Production release (accounts, gameplay actions, migrations 0004–0012)
+## Production release (accounts, gameplay actions, migrations 0004–0013)
 
 Every step that touches production requires the owner's explicit approval.
 Public registration stays disabled. The 78 legacy production campaigns stay in place.
 
 1. **Confirm protections.** GitHub `main` ruleset is active. Production auto-deploy is
    disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on.
-2. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
-   Note the time for D1 Time Travel. Record backup retention separately.
-3. **Migrate** in order through `0012_eligibility.sql`:
+2. **Freeze and back up.** Run `node scripts/backup.mjs create production pre-launch`, then
+   `verify` it. It is kept for 90 days and then reviewed. Note a D1 Time Travel bookmark.
+3. **Migrate** in order through `0013_deletion_log.sql`:
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged, currently 78), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
@@ -515,9 +724,10 @@ Rollback:
   identity headers, or that lacks fail-closed session checks.
 - If no such production deployment exists, redeploy the last verified candidate commit instead
   of an older unique URL.
-- Data: only if data was damaged, restore D1 with
-  `npx wrangler d1 time-travel restore galaxy-map-saves --env production --timestamp <step 1 time>`
-  or re-import the export. R2 revision objects are immutable and never overwritten.
+- Data: only if data was damaged, follow "Restoring" under "Data retention and backups", using the
+  bookmark noted in step 2. Close the service and save the records first. R2 revision objects are immutable and never
+  overwritten.
 - The migrated schema must stay compatible with the rollback target. Do not roll back across
   `0011` without confirming ban rows still load. Code from before `0012` runs on the new schema
-  but does not enforce eligibility, so keep registration invite-only after such a rollback.
+  but does not enforce eligibility, so keep registration invite-only after such a rollback. Code from before `0013` does not
+  record deletions, so note the dates: a later restore cannot rule out deletions made in that period.

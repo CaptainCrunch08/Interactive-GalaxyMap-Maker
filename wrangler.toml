@@ -16,6 +16,8 @@ GMM_DEPLOYMENT = "staging"
 # Self-reported eligibility for cloud accounts; see "Registration eligibility" in DEPLOYMENT.md.
 ELIGIBILITY_MIN_AGE = "18"
 ELIGIBLE_COUNTRIES = "US"
+# Set to "on" and deploy to close the cloud service during a restore; see "Restoring" in DEPLOYMENT.md.
+MAINTENANCE = "off"
 
 [[d1_databases]]
 binding = "DB"
@@ -35,6 +37,7 @@ GOOGLE_CLIENT_ID = "191166285287-icdgvekp4rq205l255ee7bks62loikeg.apps.googleuse
 GMM_DEPLOYMENT = "production"
 ELIGIBILITY_MIN_AGE = "18"
 ELIGIBLE_COUNTRIES = "US"
+MAINTENANCE = "off"
 
 [[env.production.d1_databases]]
 binding = "DB"

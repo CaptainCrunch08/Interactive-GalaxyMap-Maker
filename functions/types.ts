@@ -11,6 +11,8 @@ export interface Env {
   ELIGIBLE_COUNTRIES?: string;
   /** "production" on the production Pages slot; previews and local dev report staging. */
   GMM_DEPLOYMENT?: string;
+  /** Anything but unset or "off" closes every API route except /api/env. */
+  MAINTENANCE?: string;
 }
 
 /**

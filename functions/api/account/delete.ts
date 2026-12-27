@@ -73,6 +73,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       context.env.DB.prepare(`DELETE FROM account_bans WHERE google_sub = ?`).bind(account.google_sub),
       context.env.DB.prepare(`UPDATE map_blocks SET user_id = ? WHERE user_id = ?`).bind(banKey, user.id),
       context.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(user.id),
+      context.env.DB.prepare(
+        `INSERT OR REPLACE INTO deletion_log (kind, id, deleted_at) VALUES ('account', ?, ?)`,
+      ).bind(user.id, now.toISOString()),
       context.env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(user.id),
     ]);
     context.waitUntil(sweepGarbage(context.env, now).catch(() => undefined));
