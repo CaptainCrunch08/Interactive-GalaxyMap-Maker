@@ -47,10 +47,10 @@ const listed = spawnSync(
   { encoding: "utf8", shell: true },
 );
 try {
-  const built = JSON.parse(listed.stdout).filter((d) => d.Branch === pagesBranch && d.Status !== "Idle");
+  const built = JSON.parse(listed.stdout).filter((d) => d.Branch === pagesBranch && !["Idle", "Failure"].includes(d.Status));
   const [live, ...older] = built;
   console.log(`\nLive ${target} deployment: ${live.Id}`);
-  console.log(older.length ? "Still reachable. Retire these after the new one is verified (see DEPLOYMENT.md):" : "No older deployment is listed.");
+  console.log(older.length ? "Still reachable. Retire these after the new one is verified, and answer y (see DEPLOYMENT.md):" : "No older deployment is listed.");
   for (const d of older) console.log(`  npx wrangler pages deployment delete ${d.Id} --project-name galaxy-map-maker`);
 } catch {
   console.log("\nCould not list older deployments. Check the Pages dashboard and retire them (see DEPLOYMENT.md).");

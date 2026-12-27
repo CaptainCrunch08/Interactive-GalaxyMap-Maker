@@ -56,9 +56,13 @@ more; see "Production release".
    Record both ids and their commits.
 3. Verify the new deployment: the smoke test for staging, the release checks for production.
 4. **Retire the deployment it replaced.** Its URL keeps serving the old API on the current database.
-   Run the printed `wrangler pages deployment delete` command for each older id. For production, ask
-   for approval first; to roll back later, redeploy the commit.
-5. Open each retired URL's `/api/env` and check that the API no longer answers.
+   Check that no alias points to it, then run the printed `wrangler pages deployment delete` command
+   for each older id in a normal terminal and answer the question with `y`. From a script, Wrangler
+   answers "no" by itself, deletes nothing, and still reports success. For production, ask for
+   approval first; to roll back later, redeploy the commit.
+5. Confirm the result: the id is gone from the deployment list, and, signed in through Access,
+   `/api/me` and `/api/share/nothing` on the retired URL give a 404 page. A JSON reply means that the
+   API still runs.
 6. Once a month, look through the complete list in the Pages dashboard. The command line shows only
    the newest 25 of each environment.
 
@@ -706,16 +710,16 @@ Production Protection ruleset. Do not add bypass actors.
 
 Every deployment keeps its own URL, `https://<first 8 characters of the id>.galaxy-map-maker.pages.dev`,
 with the code, variables, and database it was made with. A later release or `MAINTENANCE` does not
-change it. Checked 27 December 2026 with staging closed:
+change it. On 27 December 2026, 29 older staging deployments were deleted, 27 of which still accepted
+sign-ins and saves while staging was closed. These remain:
 
 | Deployments | Database | While the service is closed |
 |---|---|---|
 | Production `bf822489` (live), `34014b62` | Production | No `MAINTENANCE` support. Signed-in routes already answer 503 because this code has no sign-in, but `/api/share/<token>` still reads the database |
-| Staging `2d8e5852` `724e492b` `f9f7f499` `3e109208` `6ad71b2a` `1abe6128` `0a69a5c9` `b21519ec` `0f3d1041` `e7529c4e` `a9c650ee` `dfe1ccf2` `bd5f7d28` `17d42e53` `1bd058e2` `00c5a2d6` `deb6d6ed` `b5de7c5e` `fe94ca0a` `2283b454` `40af9808` `519befeb` `b1ac9544` `7705bd21` `62c8623c` `b09f220b` `ab4c7774` | Staging | **Fully open**: sign-in sessions and campaigns work |
-| Staging `5e0921b6` (also `test-hardening.galaxy-map-maker.pages.dev`), `c9a0f5e8`, `5dd50d35` | Staging | Signed-in routes answer 503; `/api/share/<token>` still reads the database |
 | Staging `407ec849` (live) | Staging | Follows `MAINTENANCE` only through a new deployment, after which its own URL stays open |
-| Staging `a9dabc4c` | Staging | Closed (made with `MAINTENANCE = "on"` for this test) |
-| 28 queued and 1 failed preview | Staging | Not built; every URL answers 404 |
+| Staging `5e0921b6` (also `test-hardening.galaxy-map-maker.pages.dev`) | Staging | Signed-in routes answer 503; `/api/share/<token>` still reads the database. Cloudflare refuses to delete it without `--force` because of the alias |
+| Staging `a9dabc4c` | Staging | Closed (made with `MAINTENANCE = "on"` for a test) |
+| Queued previews, one for each push, and the failed `bed26eb8` | Staging | Not built; every URL answers 404 |
 
 All of these URLs, including the two production ones, are behind Cloudflare Access. That keeps the
 public out, but not approved testers. `galaxymapmaker.com` and `galaxy-map-maker.pages.dev` are public
@@ -725,7 +729,8 @@ and always follow the live production deployment.
 page of the Pages project in the Cloudflare dashboard for the complete list. To retire one, record
 its id and commit, then run
 `npx wrangler pages deployment delete <full id> --project-name galaxy-map-maker` after approval.
-`--force` is needed if it still has an alias. Deleting a deployment does not change any data.
+`--force` is needed if it still has an alias; it also skips the question. Deleting a deployment does
+not change any data.
 
 ## Production release (accounts, gameplay actions, migrations 0004–0013)
 
@@ -757,11 +762,11 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    deletion needs approval. See "Historical deployments" for the ids.
    - [ ] Delete production `34014b62` and `bf822489`, and any other production deployment except the
          new one. They ignore `MAINTENANCE` and may not be used for a rollback.
-   - [ ] Delete the older staging deployments that ignore `MAINTENANCE`, including `5e0921b6` and its
-         `test-hardening` alias.
+   - [x] Delete the 29 older staging deployments without an alias (27 December 2026).
+   - [ ] Delete staging `5e0921b6` and its `test-hardening` alias. This needs approval for `--force`.
    - [ ] Until they are deleted, keep Access on their URLs, and do not restore in place.
    - [ ] Check in the dashboard that only the live deployment of each environment can reach its
-         database, and that each deleted URL no longer answers `/api/env`.
+         database, and check each deleted URL as in "Deploying", step 5.
    - [ ] After every later release, retire the deployment it replaced once it is not needed for rollback.
 9. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
 
