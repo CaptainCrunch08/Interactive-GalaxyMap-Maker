@@ -11,7 +11,7 @@
       <p><a href="/">← Galaxy Map Maker</a></p>
       <h1>Privacy</h1>
       <p class="draft">
-        Draft dated 21 December 2026. Operator identity, contact address, and some retention
+        Draft dated 26 December 2026. Operator identity, contact address, and some retention
         periods still need the operator’s confirmation before public launch. This page describes
         the current closed-test implementation. It is not a claim of legal compliance.
       </p>
@@ -33,8 +33,23 @@
         </li>
         <li>
           <strong>Account records.</strong> The service stores an internal account id, Google
-          identifier, email, display name, account status, sign-in times, and the accepted terms
-          version and time.
+          identifier, email, display name, account status, sign-in times, the accepted terms
+          version and time, and the eligibility requirements the account met and when.
+        </li>
+        <li>
+          <strong>Eligibility answers.</strong> Before a new account is created, and once for
+          each existing account, the site asks for an age in years and a country or territory of residence.
+          The server checks the answers and discards them. It does not store the age, a birth
+          date, or an address. If the answers meet the current requirements, it stores which
+          requirements were met (for example, minimum age 18 and United States) and the time.
+          While only one country is eligible, that record implies the country that was given. If
+          the answers do not meet the requirements, nothing is added to the database except the
+          short-lived request counter described below.
+        </li>
+        <li>
+          <strong>Approximate location for new accounts.</strong> Cloudflare estimates a country
+          from the network address of each request. The site compares that estimate with the
+          eligible countries when a new account is requested. The application does not store it.
         </li>
         <li>
           <strong>Sessions.</strong> A hashed session token, creation time, refresh time, and
@@ -86,6 +101,8 @@
       <ul>
         <li><code>__Host-gmm_session</code> — essential sign-in session. HttpOnly, Secure, SameSite=Strict.</li>
         <li><code>__Host-gmm_login</code> — short-lived Google sign-in nonce. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_eligibility</code> — random single-use token showing that the eligibility questions were passed. Lasts up to 30 minutes and is cleared at sign-in. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_eligibility_hold</code> — set for 24 hours after answers that do not meet the requirements, so the questions cannot simply be answered again. It holds no answers. HttpOnly, Secure, SameSite=Strict.</li>
         <li>Local storage keys for the signed-out workspace, each account cache, sync state, pending actions, and an optional guest display name.</li>
       </ul>
       <p>
@@ -98,7 +115,9 @@
         Sessions expire after 14 days idle or 30 days total. Gameplay action ids are kept for 7
         days. Invite links expire after 1, 7, or 30 days. Campaign revisions keep the newest 5
         saves plus the last save of each UTC day for 7 days. Rate-limit counters are purged after
-        about a day. Cloudflare D1 Time Travel can restore the database for 30 days. Application
+        about a day. The eligibility record is kept until the account is deleted. An unused
+        eligibility token expires after 30 minutes and its hash is purged at a later sign-in.
+        Cloudflare D1 Time Travel can restore the database for 30 days. Application
         backups, if taken, are stored outside the repository. Exact backup retention for operator
         copies still needs the operator’s decision. Deleted data may remain in those backups until
         they expire.
@@ -107,7 +126,8 @@
       <h2>Access, export, and deletion</h2>
       <p>
         Signed-in users can download account data from the account dialog, export galaxies they
-        can open, sign out of all sessions, and delete the account. The deletion dialog lists
+        can open, sign out of all sessions, and delete the account. These stay available to an
+        account that has not confirmed eligibility or does not meet the requirements. The deletion dialog lists
         campaigns the account owns and which of those campaigns have other members. Transferring
         a shared campaign and downloading account data are optional. Deleting the account deletes
         campaigns it still owns and removes other members’ cloud access to those shared campaigns.
@@ -134,14 +154,24 @@
         confirm which laws apply to this site’s audience.
       </p>
 
-      <h2>Children</h2>
+      <h2>Age, country, and children</h2>
       <p>
-        A minimum age for cloud accounts has not been finally decided. The local editor can be
-        used without an account. The site does not collect birth dates.
+        Cloud accounts are for people aged 18 or over who live in one of the 50 United States or
+        Washington, D.C. For the initial release, residents of Puerto Rico, Guam, the U.S. Virgin
+        Islands, American Samoa, the Northern Mariana Islands, and other U.S. territories are not
+        eligible. Cloud accounts are not intended for children. The local editor can be used without an account and does not ask
+        for an age or country.
+      </p>
+      <p>
+        Eligibility is self-reported. The site asks for a country or territory, not a state or
+        address, and does not verify age, identity, or residence.
+        Someone can give untrue answers. The location estimate can be wrong, and a VPN can change
+        it. If you believe someone who is not eligible has a cloud account, use the
+        <a href="/contact">contact page</a>.
       </p>
 
       <h2>Changes</h2>
-      <p>This draft is effective for the closed test on 21 December 2026. Later versions will update this date.</p>
+      <p>This draft is effective for the closed test on 26 December 2026. Later versions will update this date.</p>
       <p>
         See the <a href="/terms">terms of use</a>, <a href="/contact">contact page</a>, and
         <a href="/accessibility">accessibility statement</a>.

@@ -22,7 +22,7 @@ import {
   unblockMember,
   type AccessibleMap,
 } from "../../../_shared/mapsDb";
-import { requireAcceptedTerms } from "../../../_shared/terms";
+import { requireCloudWriteAccess } from "../../../_shared/cloudAccess";
 import { limitCampaignReads } from "../../../_shared/readLimit";
 
 /**
@@ -63,7 +63,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId, access } = await loadAccess(context);
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     const body = await readJson<{ displayName?: string }>(context.request);
     const name = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 48) : "";
     if (!name) return json({ error: "displayName required" }, 400);
@@ -79,7 +79,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId, access } = await loadAccess(context);
     requirePermission(access, "manageMembers");
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await limitRequests(context.env, "membership", user.id);
     const player = new URL(context.request.url).searchParams.get("player")?.trim() ?? "";
     const body = await readJson<{ role?: unknown }>(context.request);
@@ -106,7 +106,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     const unblock = params.get("unblock")?.trim() ?? "";
     if (unblock) {
       requirePermission(access, "manageMembers");
-      await requireAcceptedTerms(context.env, user.id);
+      await requireCloudWriteAccess(context.env, user.id);
       await unblockMember(context.env, mapId, unblock);
       return noContent();
     }
@@ -123,7 +123,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       return noContent();
     }
     requirePermission(access, "manageMembers");
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await limitRequests(context.env, "membership", user.id);
     if (!(await removeAndBlockMember(context.env, mapId, player, new Date().toISOString()))) {
       return json({ error: "Player not found" }, 404);

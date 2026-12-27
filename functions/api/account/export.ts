@@ -10,7 +10,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const user = requireUser(context);
     await limitRequests(context.env, "membership", user.id);
     const row = await context.env.DB.prepare(
-      `SELECT id, email, display_name, created_at, last_login_at, terms_version, terms_accepted_at
+      `SELECT id, email, display_name, created_at, last_login_at, terms_version, terms_accepted_at,
+              eligibility_policy, eligibility_confirmed_at
        FROM users WHERE id = ?`,
     )
       .bind(user.id)
@@ -22,6 +23,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         last_login_at: string;
         terms_version: string | null;
         terms_accepted_at: string | null;
+        eligibility_policy: string | null;
+        eligibility_confirmed_at: string | null;
       }>();
     if (!row) return json({ error: "Not found" }, 404);
     const maps = await listMapsForUser(context.env, user.id);
@@ -40,6 +43,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         lastLoginAt: row.last_login_at,
         termsVersion: row.terms_version,
         termsAcceptedAt: row.terms_accepted_at,
+        eligibilityPolicy: row.eligibility_policy,
+        eligibilityConfirmedAt: row.eligibility_confirmed_at,
       },
       maps,
       sessions: sessions.results ?? [],

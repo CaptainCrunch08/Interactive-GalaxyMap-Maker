@@ -30,7 +30,7 @@ import {
 } from "../../_shared/revisions";
 import { validateCampaign } from "../../../src/lib/io";
 import { assertSafeCampaignImages } from "../../../src/lib/symbolUrl";
-import { requireAcceptedTerms } from "../../_shared/terms";
+import { requireCloudWriteAccess } from "../../_shared/cloudAccess";
 import { limitCampaignReads } from "../../_shared/readLimit";
 
 function assertCampaignJson(campaign: unknown): void {
@@ -123,7 +123,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
         { code: "use_play_actions" },
       );
     }
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await limitRequests(context.env, "mapSave", user.id);
 
     const limit = campaignLimitFor(access.row);

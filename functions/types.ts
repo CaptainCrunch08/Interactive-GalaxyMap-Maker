@@ -5,6 +5,10 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** "true" opens registration to every verified Google account; otherwise beta_testers only. */
   PUBLIC_REGISTRATION?: string;
+  /** Minimum self-reported age for a cloud account (default 18). */
+  ELIGIBILITY_MIN_AGE?: string;
+  /** Comma-separated ISO country codes whose residents may use cloud accounts (default US). */
+  ELIGIBLE_COUNTRIES?: string;
   /** "production" on the production Pages slot; previews and local dev report staging. */
   GMM_DEPLOYMENT?: string;
 }

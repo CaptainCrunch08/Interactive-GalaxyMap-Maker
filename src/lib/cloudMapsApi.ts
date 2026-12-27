@@ -62,6 +62,8 @@ export type CloudAccount = {
   termsVersion?: string | null;
   termsAcceptedAt?: string | null;
   needsTerms?: boolean;
+  /** Cloud writes are paused until age and country are confirmed. */
+  needsEligibility?: boolean;
   currentTermsVersion?: string;
 };
 
@@ -221,6 +223,16 @@ function normalizeMeta(raw: Partial<CloudMapMeta> & { id: string }): CloudMapMet
 
 export async function fetchMe(): Promise<CloudAccount> {
   return api("/api/me");
+}
+
+/** Age and country screen for a new account; the server keeps the result in an HttpOnly cookie. */
+export async function checkRegistrationEligibility(age: number, country: string): Promise<void> {
+  await api("/api/auth/eligibility", { method: "POST", body: JSON.stringify({ age, country }) });
+}
+
+/** The same questions for the signed-in account. */
+export async function confirmAccountEligibility(age: number, country: string): Promise<void> {
+  await api("/api/account/eligibility", { method: "POST", body: JSON.stringify({ age, country }) });
 }
 
 /** Begin Google sign-in: returns the public client id and a one-time nonce. */

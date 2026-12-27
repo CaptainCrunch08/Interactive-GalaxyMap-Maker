@@ -13,7 +13,7 @@ import {
   revokeShareLinks,
   rotateShareLink,
 } from "../../../_shared/mapsDb";
-import { requireAcceptedTerms } from "../../../_shared/terms";
+import { requireCloudWriteAccess } from "../../../_shared/cloudAccess";
 import type { MapShareLink } from "../../../types";
 
 async function ownerAccess(context: Parameters<PagesFunction<Env>>[0]) {
@@ -53,7 +53,7 @@ type Body = {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId } = await ownerAccess(context);
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await limitRequests(context.env, "inviteCreate", user.id);
     const body = await readJson<Body>(context.request).catch(() => ({}) as Body);
     const days = (INVITE_EXPIRY_DAYS as readonly unknown[]).includes(body.expiresInDays)
@@ -77,7 +77,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   try {
     const { user, mapId } = await ownerAccess(context);
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await revokeShareLinks(context.env, mapId);
     return noContent();
   } catch (err) {

@@ -160,8 +160,9 @@ describe("privacy and account lifecycle", () => {
 
     db.sqlite
       .prepare(
-        `INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
-         VALUES ('player-2', 'sub-player', 'player@example.test', '2026-12-21T00:00:00Z', ?, ?, ?)`,
+        `INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at,
+                            eligibility_policy)
+         VALUES ('player-2', 'sub-player', 'player@example.test', '2026-12-21T00:00:00Z', ?, ?, ?, '18:US')`,
       )
       .run(new Date().toISOString(), CURRENT_TERMS_VERSION, new Date().toISOString());
     const { createSession } = await import("../functions/_shared/auth");

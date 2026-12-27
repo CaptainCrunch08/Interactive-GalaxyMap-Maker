@@ -12,7 +12,7 @@ machine used for this pass.
 
 ## Scope
 
-Reviewed: homepage and campaign selection; Google sign-in and terms; galaxy,
+Reviewed: homepage and campaign selection; Google sign-in, eligibility questions, and terms; galaxy,
 system, planet, hex, and warp-gate station views; StrategicView and 3D models;
 outliner and details; fleets and detachments; building and recruiting; turns;
 battle reports; characters and narratives; sharing and roles; import, export,
@@ -82,8 +82,8 @@ server authorization. There is no second game engine.
 | 3.2.3 Consistent Navigation | Verified pass | Maps, Navigate, Details, and overview stay in the same header. |
 | 3.2.4 Consistent Identification | Verified pass | Repeated actions keep the same names. |
 | 3.2.6 Consistent Help | Partial | Contact, privacy, terms, and accessibility pages are linked from the policy set. In-app help is the details and status text. |
-| 3.3.1 Error Identification | Partial | Rejected moves, save failures, conflicts, and session expiry show text. A full form-error pass of every editor field is still manual. |
-| 3.3.2 Labels or Instructions | Partial | Account, share, battle, chronicle, and the main inspector fields have labels. Some dense editor inputs still need a screen-reader pass. |
+| 3.3.1 Error Identification | Partial | Rejected moves, save failures, conflicts, and session expiry show text. The eligibility form names each invalid field, links the message to it, and focuses the first one. A full form-error pass of every editor field is still manual. |
+| 3.3.2 Labels or Instructions | Partial | Account, eligibility, share, battle, chronicle, and the main inspector fields have labels. Some dense editor inputs still need a screen-reader pass. |
 | 3.3.3 Error Suggestion | Partial | Conflict and rejected-action text says the latest version is loaded and that held actions can be retried or discarded. |
 | 3.3.4 Error Prevention (Legal, Financial, Data) | Verified pass | Destructive map delete, restore, and account deletion ask for confirmation. Account deletion lists owned campaigns, requires a checked acknowledgement and a final confirmation, and asks for the same Google account again if the site last accepted a Google identity confirmation more than 15 minutes ago. |
 | 3.3.7 Redundant Entry | Partial | Campaign data is stored and reused. Sign-in is Google's flow. |

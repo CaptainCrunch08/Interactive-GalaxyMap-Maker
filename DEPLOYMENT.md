@@ -132,8 +132,8 @@ Preview hosts are served with `X-Robots-Tag: noindex`.
 
 ## Google sign-in
 
-The browser loads Google Identity Services only when the sign-in dialog opens, shows Google's
-button, and posts the resulting ID token to `/api/auth/google`. The server verifies it with
+The browser loads Google Identity Services only after the visitor chooses to sign in to an
+existing account or passes the eligibility questions for a new one. It then shows Google's button, and posts the resulting ID token to `/api/auth/google`. The server verifies it with
 `jose` (Google's keys, issuer, audience, expiry, nonce, verified email), maps the Google `sub`
 to `users.id`, and issues an opaque session cookie (`__Host-gmm_session`; only its SHA-256 is
 stored in `sessions`). Sessions expire after 14 idle days or 30 days, rotate daily, and are
@@ -151,12 +151,14 @@ Google Cloud Console > APIs & Services > Credentials > OAuth 2.0 Client ID (Web 
   "Testing", add each tester as a test user.
 - The client secret is not used; do not store it anywhere.
 
-Variables (both public, set in `wrangler.toml`):
+Variables (all public, set in `wrangler.toml`):
 
 | Variable | Value | Notes |
 |---|---|---|
 | `GOOGLE_CLIENT_ID` | the OAuth client id | Same client for all environments. Missing → sign-in shows "unavailable"; the app stays usable locally. |
 | `PUBLIC_REGISTRATION` | unset | Only `"true"` opens registration. Otherwise new accounts need a `beta_testers` row. |
+| `ELIGIBILITY_MIN_AGE` | `18` | Minimum self-reported age for a cloud account. Accepts 13 to 120. |
+| `ELIGIBLE_COUNTRIES` | `US` | Comma-separated ISO 3166-1 alpha-2 codes, for example `US,CA`. |
 | `GMM_DEPLOYMENT` | `staging` or `production` | Returned by `GET /api/env`. Does not name databases or buckets. Hostname or a static bundle alone is not enough to treat a target as staging. |
 
 Approve a tester (staging shown; production needs `--env production` and approval):
@@ -169,6 +171,49 @@ npx wrangler d1 execute galaxy-map-saves-staging --remote --command \
 Removing a `beta_testers` row prevents new sign-ups only. To lock out an existing account:
 `UPDATE users SET status = 'disabled' WHERE id = '<user id>'` (its sessions stop working
 immediately) and optionally `DELETE FROM sessions WHERE user_id = '<user id>'`.
+
+### Registration eligibility
+
+Initial policy: cloud accounts are for people aged 18 or over who live in one of the 50 United
+States or Washington, D.C. US territories are not eligible in the initial release.
+The local editor needs no account and asks nothing. Eligibility is separate from the tester
+list: a new account needs both, and `PUBLIC_REGISTRATION` stays unset until release is approved.
+
+This is self-reported. It does not verify age, identity, or residence, and it is not a claim
+that the site complies with any particular law.
+
+How it is enforced:
+
+- **New accounts.** `POST /api/auth/eligibility` takes `{ age, country }` and evaluates them on
+  the server. A pass creates a random single-use token, valid for 30 minutes, in the HttpOnly
+  cookie `__Host-gmm_eligibility`; D1 `registration_eligibility` holds only its hash.
+  `/api/auth/google` will not insert a new `users` row without an unexpired token that meets the
+  current policy (`eligibility_required`). The insert reads the token row and the same transaction
+  deletes it, so calling the API directly or reusing a token does not create an account.
+- **Refusals.** The reply does not say which answer failed. Nothing is stored in D1 except the
+  usual rate-limit counter. The cookie `__Host-gmm_eligibility_hold` blocks another attempt from
+  that browser for 24 hours. Someone who mistyped must wait or clear the site's cookies.
+- **Existing accounts.** `POST /api/account/eligibility` asks the same questions once. Until it
+  passes, cloud writes return `eligibility_required`. Sign-in, reading, galaxy and account
+  export, ownership transfer, leaving, deleting an owned campaign, and account deletion stay open.
+- **Stored on the account.** `users.eligibility_policy` (for example `18:US`) and
+  `users.eligibility_confirmed_at`. The age is never stored. With one eligible country, the policy
+  implies the country given.
+
+Cloudflare country check: Pages Functions already receive `request.cf.country` on every plan, so
+this adds no service or cost. A new registration is refused (`location_unavailable`) when that
+country is known and not eligible, including Tor (`T1`). An unknown country (missing or `XX`)
+falls back to the self-reported answer. It is not applied to existing accounts and is not stored.
+Cloudflare describes IP location as an estimate and advises against using it as the only signal.
+A VPN defeats it, and an eligible resident who is abroad cannot register until they return.
+
+Changing the policy: edit both variables under `[vars]` and `[env.production.vars]`, update the
+privacy and terms pages, bump `CURRENT_TERMS_VERSION`, and redeploy. A missing or malformed value
+falls back to 18 and US. Lowering the age or adding countries keeps earlier confirmations;
+raising the age or removing a country asks affected accounts again. US territories have their own
+codes (`PR`, `GU`, `VI`, `AS`, `MP`, `UM`) in both the country list and Cloudflare's data, and are
+not covered by `US`. The form notes that territories are listed separately. A territory resident
+who picks "United States" anyway is stopped only when Cloudflare reports the territory's code.
 
 ### Campaigns saved before accounts
 
@@ -279,9 +324,11 @@ fixtures. Real Google sign-in must still be tried in a browser.
 
 ### Privacy, terms, and account deletion
 
-Cloud writes require the current draft terms version (`CURRENT_TERMS_VERSION` in
+Cloud writes require a current eligibility confirmation (see "Registration
+eligibility") and the current draft terms version (`CURRENT_TERMS_VERSION` in
 `functions/_shared/terms.ts`). That includes create, save, gameplay actions, join,
-restore, invites, membership changes, and ownership transfer. Acceptance is stored
+restore, invites, and membership changes. Ownership transfer is exempt so an
+account that is leaving can hand over a shared campaign. Acceptance is stored
 on `users.terms_version` and `users.terms_accepted_at`. Users who have not accepted
 the current draft can still open the legal pages, sign out, export account data,
 read campaigns they can already access, leave a campaign, delete a campaign they
@@ -314,7 +361,8 @@ campaign player id. Deleting a campaign removes both `map_blocks` and
 Fonts are served from `/fonts` under the SIL Open Font License. Google Identity
 Services remains the only third-party script. Migration `0010_privacy.sql` adds
 `account_bans`. Migration `0011_ban_lifecycle.sql` lets `map_blocks` survive account
-deletion. Apply pending migrations to staging before deploying code that depends on
+deletion. Migration `0012_eligibility.sql` adds the eligibility columns and
+`registration_eligibility`. Apply pending migrations to staging before deploying code that depends on
 them. Production application still needs approval.
 
 ### Built-in assets
@@ -336,6 +384,9 @@ are unchanged so legacy exports still load.
 | Data | Purpose | Location | Access | Retention | Deletion |
 |---|---|---|---|---|---|
 | Google `sub`, email, display name | Sign-in and tester approval | D1 `users` | Server; email shown to the signed-in user | Until account deletion | Account deletion |
+| Eligibility policy met and time | Account eligibility | D1 `users` | Server; included in the account export | Until account deletion | Account deletion |
+| Eligibility token hash | Single-use proof for a new account | D1 `registration_eligibility`; browser cookie | HttpOnly cookie; hash in D1 | 30 minutes | Account creation, a later ineligible answer, or purge on later sign-in |
+| Eligibility hold cookie | Stop repeated answers | Browser cookie | HttpOnly; holds no answers | 24 hours | Expiry |
 | Internal account id | Ownership and support | D1; shown in the account dialog | Signed-in user; never sent to other members | Until account deletion | Account deletion |
 | Session cookie / hashed token | Stay signed in | Browser cookie; D1 `sessions` | HttpOnly cookie; hash in D1 | 14 idle days or 30 days | Sign-out, expiry purge on later sign-in, account deletion |
 | Login nonce cookie | Google sign-in CSRF check | Browser cookie | HttpOnly, 10 minutes | 10 minutes | Cleared after sign-in |
@@ -354,11 +405,11 @@ actions still parse the stored campaign so the server can replay the move.
 
 ### Cookies and third parties
 
-Essential cookies: `__Host-gmm_session` and `__Host-gmm_login`. Both are
-HttpOnly, Secure, SameSite=Strict. Local storage holds the signed-out
+Essential cookies: `__Host-gmm_session`, `__Host-gmm_login`,
+`__Host-gmm_eligibility`, and `__Host-gmm_eligibility_hold`. All are HttpOnly, Secure, SameSite=Strict. Local storage holds the signed-out
 workspace, each account cache, sync records, pending actions, an optional
 guest display name, and an optional local performance flag. Google Identity
-Services loads only when the sign-in dialog opens and may set Google cookies
+Services loads only when a Google sign-in button is shown and may set Google cookies
 under Google's control. The application does not load advertising, analytics,
 or Google Fonts. A consent banner is not used for the essential cookies above.
 Whether Google sign-in cookies need a separate notice is an operator decision
@@ -376,12 +427,16 @@ Copyright, abuse, and account complaints go through `/contact`. There is no
 contact form and no automated moderation. DMCA designated-agent registration
 has not been verified.
 
-A minimum age for cloud accounts is still undecided. The local editor does
-not require an account. The site does not collect birth dates.
+Cloud accounts are limited to people who report being 18 or over and living in
+the 50 United States or Washington, D.C.; see
+"Registration eligibility". The local editor does not require an account. The
+site does not collect birth dates or addresses. There is no process yet for
+handling a report that an account holder is ineligible beyond disabling the
+account and deleting it on request.
 
 ### Operator procedures (need approval before production use)
 
-- Expired sessions, stale rate-limit rows, and expired invite rows are purged on later Google sign-in.
+- Expired sessions, stale rate-limit rows, expired invite rows, and expired eligibility tokens are purged on later Google sign-in.
 - Unused expired invite rows are purged by that same sign-in cleanup.
 - Legacy maps with no `owner_user_id` stay hidden until recovery or an approved
   retention policy. Production currently has 78 such maps.
@@ -401,7 +456,7 @@ These items are recorded, not decided:
 
 - Operator identity and contact information.
 - Backup retention policy.
-- Minimum-age eligibility.
+- Legal review of the eligibility policy, including states where the age of majority is above 18.
 - Google sign-in cookie disclosures.
 - Final privacy policy and terms.
 - Copyright complaint procedures and potential DMCA registration.
@@ -426,7 +481,7 @@ approved release. During that release, disable or delete historical production
 deployments that still serve an older authentication implementation or that still
 reach production data. Keep a record of each deployment id and commit first.
 
-## Production release (accounts, gameplay actions, migrations 0004–0011)
+## Production release (accounts, gameplay actions, migrations 0004–0012)
 
 Every step that touches production requires the owner's explicit approval.
 Public registration stays disabled. The 78 legacy production campaigns stay in place.
@@ -435,7 +490,7 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on.
 2. **Freeze and back up.** Export D1 and the R2 objects (see Backups) to a private folder.
    Note the time for D1 Time Travel. Record backup retention separately.
-3. **Migrate** in order through `0011_ban_lifecycle.sql`:
+3. **Migrate** in order through `0012_eligibility.sql`:
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged, currently 78), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
    `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
@@ -446,7 +501,7 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
 6. **Deploy production manually** from the approved `main` commit. Record the commit and
    Pages deployment id.
 7. **Verify** on galaxymapmaker.com **and** galaxy-map-maker.pages.dev: `/api/me` signed out → 401;
-   `/api/env` reports `production`; a tester signs in; a non-tester gets "limited to approved testers";
+   `/api/env` reports `production`; a tester answers the eligibility questions and signs in; a non-tester gets "limited to approved testers";
    create, reload, share, remove and block a player with two tester accounts; seat the player,
    move a unit and end the turn as that player, and confirm Edit Galaxy is hidden for them;
    static pages and `/api` responses include CSP, HSTS, frame protections, and `no-store` on `/api`.
@@ -464,4 +519,5 @@ Rollback:
   `npx wrangler d1 time-travel restore galaxy-map-saves --env production --timestamp <step 1 time>`
   or re-import the export. R2 revision objects are immutable and never overwritten.
 - The migrated schema must stay compatible with the rollback target. Do not roll back across
-  `0011` without confirming ban rows still load.
+  `0011` without confirming ban rows still load. Code from before `0012` runs on the new schema
+  but does not enforce eligibility, so keep registration invite-only after such a rollback.

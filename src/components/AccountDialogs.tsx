@@ -2,7 +2,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { trapTabKey } from "../lib/focusTrap";
 import {
   CloudApiError,
+  acceptTerms,
+  checkRegistrationEligibility,
   completeGoogleSignIn,
+  confirmAccountEligibility,
+  fetchMe,
   reauthenticateAccount,
   startSignIn,
   type CloudAccount,
@@ -10,6 +14,7 @@ import {
   type DeletionPreview,
 } from "../lib/cloudMapsApi";
 import type { LocalCampaignSummary } from "../lib/accountWorkspace";
+import { EligibilityForm } from "./EligibilityForm";
 
 type GoogleAccountsId = {
   initialize(config: {
@@ -84,17 +89,22 @@ function signInErrorMessage(err: unknown): string {
 export function GoogleSignInButton({
   onSignedIn,
   onReauthenticated,
+  onEligibilityRequired,
   purpose = "sign-in",
 }: {
   onSignedIn?: (account: CloudAccount) => void;
   onReauthenticated?: () => void;
-  purpose?: "sign-in" | "reauth";
+  /** No account exists for this Google identity and eligibility is not confirmed. */
+  onEligibilityRequired?: () => void;
+  purpose?: "sign-in" | "register" | "reauth";
 }) {
   const container = useRef<HTMLDivElement>(null);
   const signedIn = useRef(onSignedIn);
   signedIn.current = onSignedIn;
   const reauthenticated = useRef(onReauthenticated);
   reauthenticated.current = onReauthenticated;
+  const eligibilityRequired = useRef(onEligibilityRequired);
+  eligibilityRequired.current = onEligibilityRequired;
   const reauth = purpose === "reauth";
   const [status, setStatus] = useState<"loading" | "ready" | "verifying">("loading");
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +132,14 @@ export function GoogleSignInButton({
               ? reauthenticateAccount(credential).then(() => reauthenticated.current?.())
               : completeGoogleSignIn(credential).then((account) => signedIn.current?.(account));
             void finish.catch((err) => {
+              if (
+                err instanceof CloudApiError &&
+                err.code === "eligibility_required" &&
+                eligibilityRequired.current
+              ) {
+                eligibilityRequired.current();
+                return;
+              }
               setError(signInErrorMessage(err));
               setAttempt((n) => n + 1);
             });
@@ -132,7 +150,7 @@ export function GoogleSignInButton({
           type: "standard",
           theme: "filled_black",
           size: "large",
-          text: "signin_with",
+          text: purpose === "register" ? "signup_with" : "signin_with",
           shape: "rectangular",
           logo_alignment: "left",
           width: 260,
@@ -147,7 +165,7 @@ export function GoogleSignInButton({
     return () => {
       cancelled = true;
     };
-  }, [attempt, reauth]);
+  }, [attempt, purpose, reauth]);
 
   return (
     <div className="space-y-2">
@@ -212,11 +230,14 @@ export function Dialog({
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
+  // Kept in a ref so a parent re-render does not move focus back to the panel.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     panel.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && onClose) onClose();
+      if (e.key === "Escape") close.current?.();
       if (panel.current) trapTabKey(e, panel.current);
     };
     window.addEventListener("keydown", onKey);
@@ -224,7 +245,7 @@ export function Dialog({
       window.removeEventListener("keydown", onKey);
       previous?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-void/90 p-3 sm:p-6">
       <div
@@ -244,25 +265,115 @@ export function Dialog({
   );
 }
 
+type SignInStep = "choose" | "sign-in" | "questions" | "ineligible" | "register";
+
+const SIGN_IN_TITLES: Record<SignInStep, string> = {
+  choose: "Sign in",
+  "sign-in": "Sign in",
+  questions: "Create an account",
+  ineligible: "Account not available",
+  register: "Create an account",
+};
+
+/**
+ * Sign-in and registration. Google is not contacted until the visitor says they
+ * have an account or has answered the eligibility questions for a new one.
+ */
 export function SignInDialog({
   intro,
+  returning = false,
   onSignedIn,
   onClose,
   closeLabel = "Continue without signing in",
 }: {
   intro?: ReactNode;
+  /** An account was signed in on this page, so go straight to Google. */
+  returning?: boolean;
   onSignedIn: (account: CloudAccount) => void;
   onClose?: () => void;
   closeLabel?: string;
 }) {
+  const [step, setStep] = useState<SignInStep>(returning ? "sign-in" : "choose");
+  const [noAccount, setNoAccount] = useState(false);
+  const askQuestions = () => {
+    setNoAccount(true);
+    setStep("questions");
+  };
+  const existingAccount = (
+    <button type="button" className="hud-btn w-full" onClick={() => setStep("sign-in")}>
+      Sign in to an existing account
+    </button>
+  );
   return (
-    <Dialog title="Sign in" onClose={onClose}>
-      {intro ?? (
-        <p className="text-xs text-muted leading-relaxed">
-          Sign in with Google to save galaxies to the cloud and play galaxies you are invited to.
-        </p>
+    // Remounting per step moves focus to the new panel and announces its title.
+    <Dialog key={step} title={SIGN_IN_TITLES[step]} onClose={onClose}>
+      {(step === "choose" || step === "sign-in") &&
+        (intro ?? (
+          <p className="text-xs text-muted leading-relaxed">
+            Sign in with Google to save galaxies to the cloud and play galaxies you are invited to.
+          </p>
+        ))}
+      {step === "choose" && (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            className="hud-btn hud-btn-active w-full"
+            onClick={() => setStep("sign-in")}
+          >
+            Sign in to an existing account
+          </button>
+          <button
+            type="button"
+            className="hud-btn w-full"
+            onClick={() => {
+              setNoAccount(false);
+              setStep("questions");
+            }}
+          >
+            Create an account
+          </button>
+        </div>
       )}
-      <GoogleSignInButton onSignedIn={onSignedIn} />
+      {step === "sign-in" && (
+        <GoogleSignInButton onSignedIn={onSignedIn} onEligibilityRequired={askQuestions} />
+      )}
+      {step === "questions" && (
+        <>
+          <p className="text-xs text-muted leading-relaxed">
+            {noAccount
+              ? "To create an account with that Google account, answer these two questions first, then continue with Google."
+              : "Answer these two questions first, then continue with Google."}
+          </p>
+          <EligibilityForm
+            onSubmit={checkRegistrationEligibility}
+            onEligible={() => setStep("register")}
+            onIneligible={() => setStep("ineligible")}
+          />
+          {existingAccount}
+        </>
+      )}
+      {step === "ineligible" && (
+        <>
+          <p className="text-xs text-muted leading-relaxed">
+            A cloud account isn&apos;t available based on the answers given. You can still use the
+            editor without an account. Galaxies you make stay in this browser, and you can export
+            them to a file.
+          </p>
+          {existingAccount}
+        </>
+      )}
+      {step === "register" && (
+        <>
+          <p className="text-xs text-muted leading-relaxed">
+            Continue with Google within 30 minutes to finish creating the account.
+          </p>
+          <GoogleSignInButton
+            purpose="register"
+            onSignedIn={onSignedIn}
+            onEligibilityRequired={askQuestions}
+          />
+        </>
+      )}
       <p className="text-[10px] text-muted leading-relaxed">
         Galaxy Map Maker receives your Google account ID, email address and name. It does not
         access Gmail, Drive, contacts or other Google services. Accounts are limited to approved
@@ -278,11 +389,121 @@ export function SignInDialog({
   );
 }
 
+/** Eligibility questions for an account that already exists. */
+export function AccountEligibilityDialog({
+  onConfirmed,
+  onAccountOptions,
+  onClose,
+  closeLabel = "Not now",
+}: {
+  onConfirmed: (account: CloudAccount) => void;
+  onAccountOptions?: () => void;
+  onClose: () => void;
+  closeLabel?: string;
+}) {
+  const [ineligible, setIneligible] = useState(false);
+  return (
+    <Dialog
+      key={ineligible ? "ineligible" : "questions"}
+      title={ineligible ? "Cloud saving not available" : "Confirm eligibility"}
+      onClose={onClose}
+    >
+      {ineligible ? (
+        <p className="text-xs text-muted leading-relaxed">
+          Cloud saving isn&apos;t available based on the answers given. You can still open your
+          galaxies, export them, download your account data, hand over shared campaigns, or delete
+          the account. The editor keeps working in this browser.
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-muted leading-relaxed">
+            Cloud accounts now need an age and country confirmation. Cloud saving is paused until
+            you answer. Opening, exporting, and deleting your data still work.
+          </p>
+          <EligibilityForm
+            onSubmit={confirmAccountEligibility}
+            onEligible={async () => onConfirmed(await fetchMe())}
+            onIneligible={() => setIneligible(true)}
+          />
+        </>
+      )}
+      <div className="flex flex-col gap-2">
+        {onAccountOptions && (
+          <button type="button" className="hud-btn w-full" onClick={onAccountOptions}>
+            Download or delete account…
+          </button>
+        )}
+        <button type="button" className="hud-btn w-full" onClick={onClose}>
+          {ineligible ? "Close" : closeLabel}
+        </button>
+      </div>
+      <PolicyLinks />
+    </Dialog>
+  );
+}
+
+export function TermsDialog({
+  account,
+  onAccepted,
+  onClose,
+  closeLabel = "Not now",
+}: {
+  account: CloudAccount;
+  onAccepted: (account: CloudAccount) => void;
+  onClose: () => void;
+  closeLabel?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog title="Accept terms" onClose={busy ? undefined : onClose}>
+      <p className="text-xs text-muted leading-relaxed">
+        Cloud accounts use the current{" "}
+        <a className="underline" href="/terms" target="_blank" rel="noreferrer">
+          terms of use
+        </a>
+        . Accepting the terms is not consent to unrelated data processing. The{" "}
+        <a className="underline" href="/privacy" target="_blank" rel="noreferrer">
+          privacy policy
+        </a>{" "}
+        describes what the site stores.
+      </p>
+      {error && (
+        <p className="text-[11px] text-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        className="hud-btn w-full hud-btn-active"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void acceptTerms(account.currentTermsVersion ?? "")
+            .then(() => fetchMe())
+            .then(onAccepted)
+            .catch((err) => {
+              setBusy(false);
+              setError(err instanceof Error ? err.message : "Could not save acceptance");
+            });
+        }}
+      >
+        Accept current terms
+      </button>
+      <button type="button" className="hud-btn w-full" disabled={busy} onClick={onClose}>
+        {closeLabel}
+      </button>
+    </Dialog>
+  );
+}
+
 export function AccountDialog({
   account,
   localCount,
   busy,
   error,
+  onFinishSetup,
   onUploadLocal,
   onSignOut,
   onExport,
@@ -293,6 +514,7 @@ export function AccountDialog({
   localCount: number;
   busy: boolean;
   error: string | null;
+  onFinishSetup: () => void;
   onUploadLocal: () => void;
   onSignOut: (opts: { everywhere: boolean; removeCache: boolean }) => void;
   onExport: () => void;
@@ -300,17 +522,25 @@ export function AccountDialog({
   onClose: () => void;
 }) {
   const [removeCache, setRemoveCache] = useState(false);
+  const setupPending = Boolean(account.needsEligibility || account.needsTerms);
   return (
     <Dialog title="Account" onClose={busy ? undefined : onClose}>
       <p className="text-xs text-muted leading-relaxed">
         Signed in as <span className="text-star">{account.displayName ?? account.email}</span>
-        {account.displayName ? <> ({account.email})</> : null}. Galaxies save to the cloud
-        automatically.
+        {account.displayName ? <> ({account.email})</> : null}.{" "}
+        {setupPending
+          ? "Cloud saving is paused until account setup is finished."
+          : "Galaxies save to the cloud automatically."}
       </p>
+      {setupPending && (
+        <button type="button" className="hud-btn w-full" disabled={busy} onClick={onFinishSetup}>
+          Finish account setup…
+        </button>
+      )}
       <p className="text-[10px] text-muted">
         Account ID (for support): <span className="select-all font-mono">{account.id}</span>
       </p>
-      {localCount > 0 && (
+      {localCount > 0 && !setupPending && (
         <button type="button" className="hud-btn w-full" disabled={busy} onClick={onUploadLocal}>
           Upload galaxies saved in this browser ({localCount})…
         </button>

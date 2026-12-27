@@ -3,7 +3,6 @@ import {
   AUTH_LOST_EVENT,
   CloudApiError,
   abortCloudRequests,
-  acceptTerms,
   deleteAccount,
   exportAccountData,
   fetchDeletionPreview,
@@ -37,10 +36,12 @@ import { AccountContext } from "../lib/accountContext";
 import { useCampaignStore } from "../store/useCampaignStore";
 import {
   AccountDialog,
+  AccountEligibilityDialog,
   DeleteAccountDialog,
   Dialog,
   PolicyLinks,
   SignInDialog,
+  TermsDialog,
   UploadLocalDialog,
   disableGoogleAutoSelect,
 } from "./AccountDialogs";
@@ -52,7 +53,13 @@ type Phase =
   | { kind: "join"; invite: Invite; account: CloudAccount | null }
   | { kind: "ready"; account: CloudAccount | null };
 
-type Overlay = "signin" | "account" | "upload" | "terms" | "delete" | null;
+type Overlay = "signin" | "account" | "upload" | "eligibility" | "terms" | "delete" | null;
+
+/** What a signed-in account still has to do before cloud writes are allowed. */
+function setupStep(account: CloudAccount): "eligibility" | "terms" | null {
+  if (account.needsEligibility) return "eligibility";
+  return account.needsTerms ? "terms" : null;
+}
 
 function readJoinParams(): { token: string; mapId: string | null } | null {
   try {
@@ -152,7 +159,8 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           `Changes to ${conflicts.map((n) => `"${n}"`).join(", ")} were made here while another device saved newer versions. Your changes were kept as "(unsynced copy)" galaxies.`,
         );
       }
-      if (account.needsTerms) setOverlay("terms");
+      const setup = setupStep(account);
+      if (setup) setOverlay(setup);
       else if (empty && readLocalWorkspaceCampaigns().length > 0) setOverlay("upload");
     } catch (err) {
       if (err instanceof CloudApiError && err.code === "signed_out") throw err;
@@ -230,7 +238,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
   }, []);
 
   const account = phase.kind === "ready" ? phase.account : null;
-  const syncReady = account != null && authLost == null && cloudLoaded && !account.needsTerms;
+  const syncReady = account != null && authLost == null && cloudLoaded && setupStep(account) == null;
   useEffect(() => {
     if (!syncReady) return;
     return enableCloudSync();
@@ -352,6 +360,24 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
         </div>
       );
     }
+    const setup = setupStep(phase.account);
+    if (setup) {
+      const resume = (next: CloudAccount) => setPhase({ kind: "join", invite, account: next });
+      return (
+        <div className="fixed inset-0 bg-void">
+          {setup === "eligibility" ? (
+            <AccountEligibilityDialog onConfirmed={resume} onClose={cancelJoin} closeLabel="Cancel" />
+          ) : (
+            <TermsDialog
+              account={phase.account}
+              onAccepted={resume}
+              onClose={cancelJoin}
+              closeLabel="Cancel"
+            />
+          )}
+        </div>
+      );
+    }
     return (
       <div className="fixed inset-0 bg-void">
         <Dialog title="Join galaxy">
@@ -453,6 +479,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
       )}
       {overlay === "signin" && (
         <SignInDialog
+          returning={authLost != null}
           onSignedIn={onSignedIn}
           onClose={() => setOverlay(null)}
           closeLabel={authLost ? "Not now" : "Continue without signing in"}
@@ -464,6 +491,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           localCount={localCampaigns.length}
           busy={busy}
           error={dialogError}
+          onFinishSetup={() => setOverlay(setupStep(account))}
           onUploadLocal={() => setOverlay("upload")}
           onSignOut={(opts) => void signOut(opts)}
           onExport={() => {
@@ -490,47 +518,25 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           onClose={() => setOverlay(null)}
         />
       )}
+      {overlay === "eligibility" && account && (
+        <AccountEligibilityDialog
+          onConfirmed={(next) => {
+            setPhase({ kind: "ready", account: next });
+            setOverlay(setupStep(next));
+          }}
+          onAccountOptions={accountControls.openAccount}
+          onClose={() => setOverlay(null)}
+        />
+      )}
       {overlay === "terms" && account && (
-        <Dialog title="Accept terms">
-          <p className="text-xs text-muted leading-relaxed">
-            Cloud accounts use the current{" "}
-            <a className="underline" href="/terms" target="_blank" rel="noreferrer">
-              terms of use
-            </a>
-            . Accepting the terms is not consent to unrelated data processing. The{" "}
-            <a className="underline" href="/privacy" target="_blank" rel="noreferrer">
-              privacy policy
-            </a>{" "}
-            describes what the site stores.
-          </p>
-          {dialogError && (
-            <p className="text-[11px] text-danger" role="alert">
-              {dialogError}
-            </p>
-          )}
-          <button
-            type="button"
-            className="hud-btn w-full hud-btn-active"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              setDialogError(null);
-              void acceptTerms(account.currentTermsVersion ?? "2026-12-21.1")
-                .then(() => fetchMe())
-                .then((next) => {
-                  setPhase({ kind: "ready", account: next });
-                  setOverlay(null);
-                })
-                .catch((err) => setDialogError(err instanceof Error ? err.message : "Could not save acceptance"))
-                .finally(() => setBusy(false));
-            }}
-          >
-            Accept current terms
-          </button>
-          <button type="button" className="hud-btn w-full" onClick={() => setOverlay(null)}>
-            Not now
-          </button>
-        </Dialog>
+        <TermsDialog
+          account={account}
+          onAccepted={(next) => {
+            setPhase({ kind: "ready", account: next });
+            setOverlay(null);
+          }}
+          onClose={() => setOverlay(null)}
+        />
       )}
       {overlay === "delete" && account && (
         <DeleteAccountDialog

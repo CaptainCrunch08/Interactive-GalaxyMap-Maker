@@ -223,6 +223,29 @@ async function main() {
   });
   check("forged Google token → 401", forged.status === 401, forged.status);
 
+  const malformed = await api("/api/auth/eligibility", { method: "POST", body: { eligible: true } });
+  check("malformed eligibility answers → 400", malformed.status === 400, malformed.status);
+  const ineligible = await api("/api/auth/eligibility", { method: "POST", body: { age: 12, country: "US" } });
+  const ineligibleCookies = (ineligible.headers.getSetCookie?.() ?? []).join("\n");
+  check(
+    "ineligible answers → 403 with no registration token",
+    ineligible.status === 403 && ineligible.data?.code === "ineligible" && !/__Host-gmm_eligibility=[^;]/.test(ineligibleCookies),
+    JSON.stringify(ineligible.data),
+  );
+
+  const territory = await api("/api/auth/eligibility", { method: "POST", body: { age: 30, country: "PR" } });
+  check("US territory resident → 403 ineligible", territory.status === 403 && territory.data?.code === "ineligible", territory.status);
+  const eligible = await api("/api/auth/eligibility", { method: "POST", body: { age: 30, country: "US" } });
+  const proof = (eligible.headers.getSetCookie?.() ?? []).find((c) => /^__Host-gmm_eligibility=[^;]/.test(c)) ?? "";
+  check("eligible answers issue an HttpOnly registration token", eligible.status === 200 && /HttpOnly; Secure; SameSite=Strict/.test(proof), `${eligible.status} ${eligible.data?.code ?? ""}`);
+  if (proof) {
+    const hash = createHash("sha256").update(proof.split(";")[0].split("=")[1]).digest("hex");
+    const count = () => d1(`SELECT COUNT(*) AS n FROM registration_eligibility WHERE token_hash = '${hash}'`)[0].n;
+    const stored = count();
+    await api("/api/auth/eligibility", { method: "POST", body: { age: 12, country: "US" }, headers: { Cookie: proof.split(";")[0] } });
+    check("registration token is stored hashed and revoked by an ineligible answer", stored === 1 && count() === 0);
+  }
+
   for (const header of ["X-Guest-Id", "X-Dev-Email", "Cf-Access-Authenticated-User-Email"]) {
     const r = await api("/api/maps", { headers: { [header]: "someone@example.com" } });
     check(`${header} header grants nothing`, r.status === 401, r.status);
@@ -231,23 +254,33 @@ async function main() {
   // ---------------------------------------------------------- fixtures
   const now = new Date().toISOString();
   for (const who of ["a", "b"]) {
-    d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at)
-        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-21.1', '${now}')`);
+    d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at, eligibility_policy, eligibility_confirmed_at)
+        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-26', '${now}', '18:US', '${now}')`);
     newSession(who);
   }
 
   // ---------------------------------------------------------- signed in
   const meA = await api("/api/me", { as: "a" });
   check("/api/me with session", meA.status === 200 && meA.data?.id === users.a, meA.status);
-  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-21.1", JSON.stringify(meA.data));
+  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-26", JSON.stringify(meA.data));
   d1(`UPDATE users SET terms_version = '2026-12-21' WHERE id = '${users.a}'`);
   const oldTerms = await api("/api/me", { as: "a" });
   check(
     "older terms require acceptance of the current version",
-    oldTerms.data?.needsTerms === true && oldTerms.data?.currentTermsVersion === "2026-12-21.1",
+    oldTerms.data?.needsTerms === true && oldTerms.data?.currentTermsVersion === "2026-12-26",
     JSON.stringify(oldTerms.data),
   );
-  d1(`UPDATE users SET terms_version = '2026-12-21.1' WHERE id = '${users.a}'`);
+  d1(`UPDATE users SET terms_version = '2026-12-26' WHERE id = '${users.a}'`);
+  {
+    d1(`UPDATE users SET eligibility_policy = NULL WHERE id = '${users.a}'`);
+    const noEligibility = await api("/api/maps", { method: "POST", as: "a", body: { id: mapId, name: "Smoke", campaign: stub() } });
+    check("cloud write without eligibility → 403", noEligibility.status === 403 && noEligibility.data?.code === "eligibility_required", JSON.stringify(noEligibility.data));
+    const unconfirmedExport = await api("/api/account/export", { as: "a" });
+    check("account export works without eligibility", unconfirmedExport.status === 200, unconfirmedExport.status);
+    const confirmed = await api("/api/account/eligibility", { method: "POST", as: "a", body: { age: 30, country: "US" } });
+    const meConfirmed = await api("/api/me", { as: "a" });
+    check("existing account can confirm eligibility", confirmed.status === 200 && meConfirmed.data?.needsEligibility === false, confirmed.status);
+  }
   const exported = await api("/api/account/export", { as: "a" });
   check(
     "account export returns only this account",
@@ -315,10 +348,12 @@ async function main() {
   const rejoinAllowed = await api("/api/share/join", { method: "POST", as: "b", body: { token, mapId } });
   check("owner can allow a removed member back", unblock.status < 300 && rejoinAllowed.status === 200, `${unblock.status}/${rejoinAllowed.status}`);
   const bAgain = rejoinAllowed.data?.playerId;
+  d1(`UPDATE users SET eligibility_policy = NULL WHERE id = '${users.a}'`);
   const transfer = await api(`/api/maps/${mapId}/transfer`, { method: "POST", as: "a", body: { playerId: bAgain } });
   const aAfter = await api(`/api/maps/${mapId}`, { as: "a" });
   const giveBack = await api(`/api/maps/${mapId}/transfer`, { method: "POST", as: "b", body: { playerId: aAfter.data?.playerId } });
-  check("ownership transfers both ways", transfer.status === 200 && aAfter.data?.role === "gm" && giveBack.status === 200, `${transfer.status}/${aAfter.data?.role}/${giveBack.status}`);
+  d1(`UPDATE users SET eligibility_policy = '18:US' WHERE id = '${users.a}'`);
+  check("ownership transfers both ways, first by an unconfirmed owner", transfer.status === 200 && aAfter.data?.role === "gm" && giveBack.status === 200, `${transfer.status}/${aAfter.data?.role}/${giveBack.status}`);
   const revoke = await api(`/api/maps/${mapId}/share-link`, { method: "DELETE", as: "a" });
   const peekRevoked = await api(`/api/share/${token}`, {});
   check("revoked invite stops working", revoke.status === 204 && peekRevoked.status === 404, `${revoke.status}/${peekRevoked.status}`);
@@ -355,7 +390,7 @@ async function main() {
     body: { confirm: true, reviewedCampaigns },
   });
   check("stale sign-in cannot delete the account", staleDelete.status === 403 && staleDelete.data?.code === "reauth_required", `${staleDelete.status}/${staleDelete.data?.code}`);
-  d1(`UPDATE users SET last_login_at = '${new Date().toISOString()}' WHERE id = '${users.b}'`);
+  d1(`UPDATE users SET last_login_at = '${new Date().toISOString()}', eligibility_policy = NULL WHERE id = '${users.b}'`);
   const deleted = await api("/api/account/delete", {
     method: "POST",
     as: "b",
@@ -363,7 +398,7 @@ async function main() {
   });
   const afterDelete = await api("/api/me", { as: "b" });
   const gone = d1(`SELECT COUNT(*) AS n FROM users WHERE id = '${users.b}'`);
-  check("account deletion ends the session and removes the account", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);
+  check("unconfirmed account can be deleted, ending its session", deleted.status === 200 && afterDelete.status === 401 && gone[0]?.n === 0, `${deleted.status}/${afterDelete.status}`);
 
   const out = await api("/api/auth/logout", { method: "POST", as: "a", body: { everywhere: true } });
   const afterOut = await api("/api/me", { as: "a" });

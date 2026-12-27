@@ -128,12 +128,15 @@ export async function verifyGoogleIdToken(
 
 /**
  * Find the account linked to this Google `sub`, or create one if registration
- * allows. Accounts are never linked by email.
+ * allows. Accounts are never linked by email. `authorize` runs only for a new
+ * account and returns the hash of its eligibility proof, which is consumed in
+ * the same transaction that inserts the row.
  */
 export async function findOrCreateUser(
   env: Env,
   identity: GoogleIdentity,
   now: Date,
+  authorize: () => Promise<string>,
 ): Promise<string> {
   const at = now.toISOString();
   const existing = await env.DB.prepare(`SELECT id, status FROM users WHERE google_sub = ?`)
@@ -164,17 +167,24 @@ export async function findOrCreateUser(
     }
   }
 
-  await env.DB.prepare(
-    `INSERT INTO users (id, google_sub, email, display_name, created_at, last_login_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(google_sub) DO NOTHING`,
-  )
-    .bind(crypto.randomUUID(), identity.sub, identity.email, identity.name, at, at)
-    .run();
+  const proofHash = await authorize();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO users (id, google_sub, email, display_name, created_at, last_login_at,
+                          eligibility_policy, eligibility_confirmed_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?5, policy, confirmed_at
+       FROM registration_eligibility WHERE token_hash = ?6 AND expires_at > ?5
+       ON CONFLICT(google_sub) DO NOTHING`,
+    ).bind(crypto.randomUUID(), identity.sub, identity.email, identity.name, at, proofHash),
+    env.DB.prepare(`DELETE FROM registration_eligibility WHERE token_hash = ?`).bind(proofHash),
+  ]);
   const created = await env.DB.prepare(`SELECT id FROM users WHERE google_sub = ?`)
     .bind(identity.sub)
     .first<{ id: string }>();
-  if (!created) throw new Error("account creation failed");
+  if (!created) {
+    // Another sign-in used the proof first.
+    throw new AuthError("Answer the eligibility questions to create an account.", 403, "eligibility_required");
+  }
   return created.id;
 }
 

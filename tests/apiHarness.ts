@@ -16,6 +16,8 @@ export type CallOpts = {
   cookie?: string;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Country Cloudflare would report in `request.cf`. */
+  country?: string;
 };
 
 /** Run a handler behind the real API middleware (session, origin check, headers). */
@@ -30,6 +32,7 @@ export async function call(env: Env, handler: Handler, path: string, opts: CallO
     headers,
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   });
+  if (opts.country) Object.defineProperty(request, "cf", { value: { country: opts.country } });
   const pending: Promise<unknown>[] = [];
   const context = {
     request,

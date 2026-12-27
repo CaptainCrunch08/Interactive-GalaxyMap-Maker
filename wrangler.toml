@@ -13,6 +13,9 @@ compatibility_date = "2025-11-01"
 [vars]
 GOOGLE_CLIENT_ID = "191166285287-icdgvekp4rq205l255ee7bks62loikeg.apps.googleusercontent.com"
 GMM_DEPLOYMENT = "staging"
+# Self-reported eligibility for cloud accounts; see "Registration eligibility" in DEPLOYMENT.md.
+ELIGIBILITY_MIN_AGE = "18"
+ELIGIBLE_COUNTRIES = "US"
 
 [[d1_databases]]
 binding = "DB"
@@ -30,6 +33,8 @@ compatibility_date = "2025-11-01"
 [env.production.vars]
 GOOGLE_CLIENT_ID = "191166285287-icdgvekp4rq205l255ee7bks62loikeg.apps.googleusercontent.com"
 GMM_DEPLOYMENT = "production"
+ELIGIBILITY_MIN_AGE = "18"
+ELIGIBLE_COUNTRIES = "US"
 
 [[env.production.d1_databases]]
 binding = "DB"

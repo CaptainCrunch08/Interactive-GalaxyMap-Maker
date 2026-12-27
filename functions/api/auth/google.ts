@@ -9,6 +9,11 @@ import {
   readCookie,
   verifyGoogleIdToken,
 } from "../../_shared/auth";
+import {
+  ELIGIBILITY_COOKIE,
+  authorizeRegistration,
+  purgeExpiredProofs,
+} from "../../_shared/eligibility";
 import { handleError, json, readJson } from "../../_shared/http";
 import { clientKey, purgeRateLimits, rateLimit } from "../../_shared/limits";
 import { purgeExpiredShareLinks } from "../../_shared/mapsDb";
@@ -36,13 +41,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       clientId: env.GOOGLE_CLIENT_ID,
       nonce,
     });
-    const userId = await findOrCreateUser(env, identity, now);
+    const userId = await findOrCreateUser(env, identity, now, () =>
+      authorizeRegistration(request, env, now),
+    );
     const sessionCookie = await createSession(env, userId, now);
     context.waitUntil(
       Promise.all([
         purgeExpiredSessions(env, now),
         purgeRateLimits(env),
         purgeExpiredShareLinks(env, now),
+        purgeExpiredProofs(env, now),
       ]).catch((err) =>
         console.warn("[auth] cleanup failed", err),
       ),
@@ -50,6 +58,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const headers = new Headers();
     headers.append("Set-Cookie", sessionCookie);
     headers.append("Set-Cookie", clearCookie(LOGIN_COOKIE));
+    headers.append("Set-Cookie", clearCookie(ELIGIBILITY_COOKIE));
     return json({ id: userId, email: identity.email, displayName: identity.name }, 200, headers);
   } catch (err) {
     const res = handleError(err);

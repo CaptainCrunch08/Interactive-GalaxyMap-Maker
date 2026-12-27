@@ -14,7 +14,7 @@ import {
   readStoredRevision,
 } from "../../../../_shared/revisions";
 import { validateCampaignJson } from "../../../../../src/lib/io";
-import { requireAcceptedTerms } from "../../../../_shared/terms";
+import { requireCloudWriteAccess } from "../../../../_shared/cloudAccess";
 
 function revisionParam(value: string | string[] | undefined): number | null {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
@@ -66,7 +66,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const access = await getAccessibleMap(context.env, user.id, mapId);
     if (!access) return json({ error: "Not found" }, 404);
     requirePermission(access, "ownCampaign");
-    await requireAcceptedTerms(context.env, user.id);
+    await requireCloudWriteAccess(context.env, user.id);
     await limitRequests(context.env, "mapSave", user.id);
 
     const body = await readJson<RestoreBody>(context.request, 4096);

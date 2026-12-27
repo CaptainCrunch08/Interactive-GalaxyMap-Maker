@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSession, LOGIN_COOKIE, SESSION_COOKIE } from "../functions/_shared/auth";
+import { issueRegistrationProof } from "../functions/_shared/eligibility";
 import * as google from "../functions/api/auth/google";
 import * as logout from "../functions/api/auth/logout";
 import * as start from "../functions/api/auth/start";
@@ -104,10 +105,11 @@ describe("Google sign-in endpoints", () => {
     db.sqlite.prepare(`INSERT INTO beta_testers VALUES ('player@example.test', '')`).run();
     serveGoogleKeys();
     const { nonce, loginCookie } = await startLogin(env);
+    const proof = sessionOf(await issueRegistrationProof(env, new Date()));
     const credential = await signer.sign({ nonce });
     const res = await call(env, google.onRequestPost, "/api/auth/google", {
       method: "POST",
-      cookie: loginCookie,
+      cookie: `${loginCookie}; ${proof}`,
       body: { credential },
     });
     expect(res.status).toBe(200);

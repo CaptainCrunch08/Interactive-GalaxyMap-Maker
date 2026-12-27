@@ -6,7 +6,7 @@ Interactive sector map for narrative wargame campaigns. Pan and zoom a galaxy vi
 
 **Staging:** [staging.galaxy-map-maker.pages.dev](https://staging.galaxy-map-maker.pages.dev) (Cloudflare Access, then Google sign-in)
 
-Public registration is closed. New cloud accounts need an approved tester email. Privacy and terms pages are drafts until the operator approves them.
+Public registration is closed. New cloud accounts need an approved tester email and self-reported eligibility (18 or over, resident of the 50 United States or Washington, D.C.). The local editor needs no account. Privacy and terms pages are drafts until the operator approves them.
 
 ## Features
 

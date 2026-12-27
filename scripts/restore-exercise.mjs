@@ -132,7 +132,7 @@ try {
   wrangler(["r2", "object", "get", `${SRC_R2}/${key1}`, "--remote", "--file", join(work, "bak-rev1.json")]);
   wrangler(["r2", "object", "get", `${SRC_R2}/${key2}`, "--remote", "--file", join(work, "bak-rev2.json")]);
 
-  wrangler(["d1", "execute", DST_DB, "--remote", "--command", `"DROP TABLE IF EXISTS map_actions; DROP TABLE IF EXISTS map_blocks; DROP TABLE IF EXISTS map_share_links; DROP TABLE IF EXISTS map_access; DROP TABLE IF EXISTS map_members; DROP TABLE IF EXISTS map_revisions; DROP TABLE IF EXISTS r2_gc; DROP TABLE IF EXISTS rate_limits; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS maps; DROP TABLE IF EXISTS beta_testers; DROP TABLE IF EXISTS users;"`]);
+  wrangler(["d1", "execute", DST_DB, "--remote", "--command", `"DROP TABLE IF EXISTS map_actions; DROP TABLE IF EXISTS map_blocks; DROP TABLE IF EXISTS account_bans; DROP TABLE IF EXISTS registration_eligibility; DROP TABLE IF EXISTS map_share_links; DROP TABLE IF EXISTS map_access; DROP TABLE IF EXISTS map_members; DROP TABLE IF EXISTS map_revisions; DROP TABLE IF EXISTS r2_gc; DROP TABLE IF EXISTS rate_limits; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS maps; DROP TABLE IF EXISTS beta_testers; DROP TABLE IF EXISTS users;"`]);
   // D1 dumps create maps (which references users) before the users table.
   const importSql = join(work, "dst-import.sql");
   writeFileSync(importSql, `PRAGMA foreign_keys=OFF;\n${readFileSync(dump, "utf8")}`);

@@ -14,6 +14,8 @@ import {
   resolveSession,
   verifyGoogleIdToken,
 } from "../functions/_shared/auth";
+import { authorizeRegistration, issueRegistrationProof } from "../functions/_shared/eligibility";
+import type { Env } from "../functions/types";
 import { addUser, fakeEnv } from "./cloudflareFakes";
 import { CLIENT_ID, signWith, testSigner } from "./testGoogle";
 
@@ -83,10 +85,15 @@ describe("verifyGoogleIdToken", async () => {
 
 describe("findOrCreateUser", () => {
   const identity = { sub: "sub-a", email: "a@example.test", name: "A" };
+  /** Authorize as a browser that has just passed the eligibility screen. */
+  const passed = (env: Env) => async () => {
+    const Cookie = (await issueRegistrationProof(env, T0)).split(";")[0]!;
+    return authorizeRegistration(new Request("https://gmm.test", { headers: { Cookie } }), env, T0);
+  };
 
   it("refuses new accounts unless the email is an approved tester", async () => {
     const { env, db } = fakeEnv();
-    await expect(findOrCreateUser(env, identity, T0)).rejects.toMatchObject({
+    await expect(findOrCreateUser(env, identity, T0, passed(env))).rejects.toMatchObject({
       status: 403,
       code: "registration_closed",
     });
@@ -97,28 +104,28 @@ describe("findOrCreateUser", () => {
     const { env, db } = fakeEnv();
     db.sqlite.prepare(`INSERT INTO beta_testers VALUES ('a@example.test', ?)`).run(T0.toISOString());
     const [first, second] = await Promise.all([
-      findOrCreateUser(env, identity, T0),
-      findOrCreateUser(env, identity, T0),
+      findOrCreateUser(env, identity, T0, passed(env)),
+      findOrCreateUser(env, identity, T0, passed(env)),
     ]);
     expect(first).toBe(second);
-    const renamed = await findOrCreateUser(env, { ...identity, email: "new@example.test" }, at(1));
+    const renamed = await findOrCreateUser(env, { ...identity, email: "new@example.test" }, at(1), passed(env));
     expect(renamed).toBe(first);
     expect(db.rows(`SELECT email FROM users`)).toEqual([{ email: "new@example.test" }]);
   });
 
   it("never links accounts by email: a different sub with the same email is a different account", async () => {
     const { env } = fakeEnv(undefined, undefined, { PUBLIC_REGISTRATION: "true" });
-    const a = await findOrCreateUser(env, identity, T0);
-    const b = await findOrCreateUser(env, { ...identity, sub: "sub-b" }, T0);
+    const a = await findOrCreateUser(env, identity, T0, passed(env));
+    const b = await findOrCreateUser(env, { ...identity, sub: "sub-b" }, T0, passed(env));
     expect(a).not.toBe(b);
   });
 
   it("an existing account keeps working after its tester entry is removed", async () => {
     const { env, db } = fakeEnv();
     db.sqlite.prepare(`INSERT INTO beta_testers VALUES ('a@example.test', ?)`).run(T0.toISOString());
-    const id = await findOrCreateUser(env, identity, T0);
+    const id = await findOrCreateUser(env, identity, T0, passed(env));
     db.sqlite.prepare(`DELETE FROM beta_testers`).run();
-    await expect(findOrCreateUser(env, identity, T0)).resolves.toBe(id);
+    await expect(findOrCreateUser(env, identity, T0, passed(env))).resolves.toBe(id);
   });
 
   it("refuses a disabled account", async () => {
@@ -126,7 +133,7 @@ describe("findOrCreateUser", () => {
     addUser(db, "u1");
     db.sqlite.prepare(`UPDATE users SET status = 'disabled'`).run();
     await expect(
-      findOrCreateUser(env, { sub: "sub-u1", email: "u1@example.test", name: null }, T0),
+      findOrCreateUser(env, { sub: "sub-u1", email: "u1@example.test", name: null }, T0, passed(env)),
     ).rejects.toMatchObject({ status: 403, code: "account_disabled" });
   });
 });
