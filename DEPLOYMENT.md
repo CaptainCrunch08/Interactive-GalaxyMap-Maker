@@ -29,6 +29,7 @@ Dashboard edits to bindings or variables are overridden by this file.
   production before deploying code that depends on it.
 - Manual deploys (`deploy:staging`) refuse a dirty tree and record the full commit hash.
   `deploy:production` is an emergency path only and needs approval.
+- A deployment is finished only when the one it replaced is retired. See "Deploying".
 - Never set development identity variables or bypasses in any environment.
 - Pages "branch" (`--branch main`) selects the Pages production slot; it is unrelated to git branches.
 - Do not disable Cloudflare Access to run tests. Do not add public API path overrides.
@@ -44,6 +45,25 @@ npm run db:migrate:staging      # remote staging D1
 npm run db:migrate:production   # remote production D1 (approval + backup required)
 npm test                        # Vitest
 ```
+
+## Deploying
+
+The same steps apply to staging and production. Production steps need approval, and a release has
+more; see "Production release".
+
+1. Commit, push, and wait for CI. Apply pending migrations to that environment.
+2. Run the deploy command. It prints the new live deployment and the older ones that still answer.
+   Record both ids and their commits.
+3. Verify the new deployment: the smoke test for staging, the release checks for production.
+4. **Retire the deployment it replaced.** Its URL keeps serving the old API on the current database.
+   Run the printed `wrangler pages deployment delete` command for each older id. For production, ask
+   for approval first; to roll back later, redeploy the commit.
+5. Open each retired URL's `/api/env` and check that the API no longer answers.
+6. Once a month, look through the complete list in the Pages dashboard. The command line shows only
+   the newest 25 of each environment.
+
+Do not use `--force` without approval. If Cloudflare refuses to delete a deployment because a branch
+alias points to it, keep it behind Cloudflare Access and record it under "Historical deployments".
 
 ## Data retention and backups
 
@@ -165,11 +185,11 @@ working while it is closed, and edits stay in each browser.
    commit, and deploy. Every API route except `/api/env` then answers 503 without reading the
    database. Any value other than `off`, `false`, `0`, or empty closes it, so a typo does not open it.
 2. On every hostname, check that `/api/env` reports `"maintenance":true` and `/api/me` answers 503.
-3. **Check other deployments.** Each older deployment has its own URL, may use the same database,
-   and does not follow this setting. List them with
-   `npx wrangler pages deployment list --project-name galaxy-map-maker`. Delete those that can reach
-   this database, or put them behind Cloudflare Access for the operator only. If that is not done, do
-   not restore in place: use a new database.
+3. **Close the other deployments.** `MAINTENANCE` is fixed in each deployment when it is made. Every
+   other deployment that reaches this database stays open on its own URL, including the one that was
+   live until step 1. Delete them, or limit Cloudflare Access to the operator while the service is
+   closed; approved testers can otherwise pass Access and use them. See "Historical deployments".
+   If that is not done, do not restore in place: use a new database.
 4. Wait two minutes for requests in progress.
 
 Production has this switch only after the accounts release. Until then, close production by putting
@@ -260,7 +280,8 @@ included allowances. Run it after changing the schema or the backup scripts.
 - Before each migration, note a bookmark from
   `npx wrangler d1 time-travel info <database> --json`. It is more exact than a time.
 - Check the Time Travel window again after any change of Cloudflare plan.
-- Delete or restrict older production deployments, so that closing the service closes all of it.
+- Delete or restrict older deployments, so that closing the service closes all of it. Repeat this
+  each time the service is closed: the deployment that was live until then stays open on its own URL.
 - After a restore, tell campaign owners what point it went back to and that invite links must be
   made again. Campaigns and accounts newer than that point are lost.
 - Act on deletion requests that arrive while the service is closed, before reopening.
@@ -681,14 +702,30 @@ must not be migrated or deleted without approval.
 After the workflow has run once, make the `check` job a required status on the
 Production Protection ruleset. Do not add bypass actors.
 
-## Historical production deployments
+## Historical deployments
 
-Unique production deployment URLs can remain reachable after a later release.
-Some of those historical deployments still lack the candidate CSP and HSTS headers
-and may still bind production D1 and R2. Do not delete or rewrite them until an
-approved release. During that release, disable or delete historical production
-deployments that still serve an older authentication implementation or that still
-reach production data. Keep a record of each deployment id and commit first.
+Every deployment keeps its own URL, `https://<first 8 characters of the id>.galaxy-map-maker.pages.dev`,
+with the code, variables, and database it was made with. A later release or `MAINTENANCE` does not
+change it. Checked 27 December 2026 with staging closed:
+
+| Deployments | Database | While the service is closed |
+|---|---|---|
+| Production `bf822489` (live), `34014b62` | Production | No `MAINTENANCE` support. Signed-in routes already answer 503 because this code has no sign-in, but `/api/share/<token>` still reads the database |
+| Staging `2d8e5852` `724e492b` `f9f7f499` `3e109208` `6ad71b2a` `1abe6128` `0a69a5c9` `b21519ec` `0f3d1041` `e7529c4e` `a9c650ee` `dfe1ccf2` `bd5f7d28` `17d42e53` `1bd058e2` `00c5a2d6` `deb6d6ed` `b5de7c5e` `fe94ca0a` `2283b454` `40af9808` `519befeb` `b1ac9544` `7705bd21` `62c8623c` `b09f220b` `ab4c7774` | Staging | **Fully open**: sign-in sessions and campaigns work |
+| Staging `5e0921b6` (also `test-hardening.galaxy-map-maker.pages.dev`), `c9a0f5e8`, `5dd50d35` | Staging | Signed-in routes answer 503; `/api/share/<token>` still reads the database |
+| Staging `407ec849` (live) | Staging | Follows `MAINTENANCE` only through a new deployment, after which its own URL stays open |
+| Staging `a9dabc4c` | Staging | Closed (made with `MAINTENANCE = "on"` for this test) |
+| 28 queued and 1 failed preview | Staging | Not built; every URL answers 404 |
+
+All of these URLs, including the two production ones, are behind Cloudflare Access. That keeps the
+public out, but not approved testers. `galaxymapmaker.com` and `galaxy-map-maker.pages.dev` are public
+and always follow the live production deployment.
+
+`wrangler pages deployment list` shows only the newest 25 of each environment. Use the Deployments
+page of the Pages project in the Cloudflare dashboard for the complete list. To retire one, record
+its id and commit, then run
+`npx wrangler pages deployment delete <full id> --project-name galaxy-map-maker` after approval.
+`--force` is needed if it still has an alias. Deleting a deployment does not change any data.
 
 ## Production release (accounts, gameplay actions, migrations 0004–0013)
 
@@ -696,7 +733,9 @@ Every step that touches production requires the owner's explicit approval.
 Public registration stays disabled. The 78 legacy production campaigns stay in place.
 
 1. **Confirm protections.** GitHub `main` ruleset is active. Production auto-deploy is
-   disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on.
+   disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on, and
+   the unique production URLs `bf822489` and `34014b62` redirect to the Access sign-in.
+   Record the id and commit of every deployment, from the dashboard.
 2. **Freeze and back up.** Run `node scripts/backup.mjs create production pre-launch`, then
    `verify` it. It is kept for 90 days and then reviewed. Note a D1 Time Travel bookmark.
 3. **Migrate** in order through `0013_deletion_log.sql`:
@@ -714,7 +753,16 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    create, reload, share, remove and block a player with two tester accounts; seat the player,
    move a unit and end the turn as that player, and confirm Edit Galaxy is hidden for them;
    static pages and `/api` responses include CSP, HSTS, frame protections, and `no-store` on `/api`.
-8. **Retire unsafe historical deployments** only after the new production deployment is verified.
+8. **Retire historical deployments**, only after the new production deployment is verified. Each
+   deletion needs approval. See "Historical deployments" for the ids.
+   - [ ] Delete production `34014b62` and `bf822489`, and any other production deployment except the
+         new one. They ignore `MAINTENANCE` and may not be used for a rollback.
+   - [ ] Delete the older staging deployments that ignore `MAINTENANCE`, including `5e0921b6` and its
+         `test-hardening` alias.
+   - [ ] Until they are deleted, keep Access on their URLs, and do not restore in place.
+   - [ ] Check in the dashboard that only the live deployment of each environment can reach its
+         database, and that each deleted URL no longer answers `/api/env`.
+   - [ ] After every later release, retire the deployment it replaced once it is not needed for rollback.
 9. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
 
 Rollback:

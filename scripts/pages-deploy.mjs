@@ -2,6 +2,7 @@
  * Manual Wrangler deployment to the Git-connected Pages project from a clean, committed tree.
  *   node scripts/pages-deploy.mjs staging     -> preview deployment (staging bindings)
  *   node scripts/pages-deploy.mjs production  -> emergency production deployment (Pages branch "main")
+ * Afterwards it lists the older deployments that still answer on their own URLs. It deletes nothing.
  */
 import { spawnSync } from "node:child_process";
 
@@ -38,4 +39,19 @@ const result = spawnSync(
   ],
   { stdio: "inherit", shell: true },
 );
-process.exit(result.status ?? 1);
+if (result.status !== 0) process.exit(result.status ?? 1);
+
+const listed = spawnSync(
+  "npx",
+  ["wrangler", "pages", "deployment", "list", "--project-name", "galaxy-map-maker", "--environment", target === "production" ? "production" : "preview", "--json"],
+  { encoding: "utf8", shell: true },
+);
+try {
+  const built = JSON.parse(listed.stdout).filter((d) => d.Branch === pagesBranch && d.Status !== "Idle");
+  const [live, ...older] = built;
+  console.log(`\nLive ${target} deployment: ${live.Id}`);
+  console.log(older.length ? "Still reachable. Retire these after the new one is verified (see DEPLOYMENT.md):" : "No older deployment is listed.");
+  for (const d of older) console.log(`  npx wrangler pages deployment delete ${d.Id} --project-name galaxy-map-maker`);
+} catch {
+  console.log("\nCould not list older deployments. Check the Pages dashboard and retire them (see DEPLOYMENT.md).");
+}
