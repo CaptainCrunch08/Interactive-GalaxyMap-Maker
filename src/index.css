@@ -37,6 +37,34 @@ body,
   margin: 0;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-body);
+}
+
+#root {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.site-legal {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.4rem 0.75rem;
+  border-top: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  font-size: 0.75rem;
+}
+
+.site-legal a {
+  color: var(--color-cyan);
+  text-decoration: underline;
+}
+
 html {
   scroll-padding-top: 5rem;
 }

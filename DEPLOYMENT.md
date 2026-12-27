@@ -656,8 +656,8 @@ guest display name, and an optional local performance flag. Google Identity
 Services loads only when a Google sign-in button is shown and may set Google cookies
 under Google's control. The application does not load advertising, analytics,
 or Google Fonts. A consent banner is not used for the essential cookies above.
-Whether Google sign-in cookies need a separate notice is an operator decision
-to confirm against the intended audience.
+The draft privacy page describes those Google cookies. Launch is intended to
+have no advertising, marketing email, or analytics scripts.
 
 ### Copyright, complaints, and age
 
@@ -667,9 +667,10 @@ Internal campaign JSON still uses identifiers such as `manufactorum`,
 campaign files; renaming them would be a format change and needs approval.
 User-entered campaign text is not scanned or rewritten.
 
-Copyright, abuse, and account complaints go through `/contact`. There is no
-contact form and no automated moderation. DMCA designated-agent registration
-has not been verified.
+Copyright, abuse, and account complaints go to `scottynix@galaxymapmaker.com`
+and are described on `/contact`. There is no contact form and no automated
+moderation. DMCA designated-agent registration has not been filed. The drafts
+do not claim that safe-harbor protection has been obtained.
 
 Cloud accounts are limited to people who report being 18 or over and living in
 the 50 United States or Washington, D.C.; see
@@ -697,13 +698,27 @@ account and deleting it on request.
 
 ## Outstanding operator decisions
 
-These items are recorded, not decided:
+Approved for the drafts, and not yet published on production:
 
-- Operator identity and contact information.
+- Independent individual operator based in Washington State.
+- Public contact email `scottynix@galaxymapmaker.com`.
+- Proposed Washington governing law, subject to consumer protections that cannot be waived.
+- Ordinary court proceedings. The drafts do not require arbitration.
+- Free, 18+ open beta for residents of the 50 states and Washington, D.C.
+- No advertising, marketing email, or analytics scripts at launch.
+- Essential-cookie and Google sign-in disclosures, a homepage privacy link,
+  a Do Not Track statement, and account-data correction steps.
+- Manual moderation and abuse reports through the contact email.
+- Draft copyright complaint, counter-notice, and repeat-infringer steps.
+
+Still pending:
+
+- The operator’s legal name, to be supplied separately.
+- The mailing address.
+- DMCA registration details. Do not claim that safe-harbor protection has been obtained.
 - Legal review of the eligibility policy, including states where the age of majority is above 18.
-- Google sign-in cookie disclosures.
-- Final privacy policy and terms.
-- Copyright complaint procedures and potential DMCA registration.
+- Which privacy, accessibility, and breach-notice duties apply.
+- Approval of the draft privacy policy, terms, contact page, and accessibility statement.
 
 Privacy and terms pages stay in draft until those decisions are made. Public
 registration stays disabled. Production still holds 78 legacy campaigns and
@@ -762,12 +777,19 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    directly to `main`.
 6. **Deploy production manually** from the approved `main` commit. Record the commit and
    Pages deployment id.
-7. **Verify** on galaxymapmaker.com **and** galaxy-map-maker.pages.dev: `/api/me` signed out → 401;
+7. **Remove Cloudflare Web Analytics** from production. On 27 December 2026,
+   `https://galaxymapmaker.com/` loaded `https://static.cloudflareinsights.com/beacon.min.js`.
+   Staging did not. The launch drafts say the site loads no analytics script.
+   - [ ] In the Cloudflare dashboard, turn off Web Analytics automatic setup for this site.
+   - [ ] Confirm the homepage source on galaxymapmaker.com and galaxy-map-maker.pages.dev
+         no longer contains `cloudflareinsights.com` or `beacon.min.js`.
+   - [ ] Do this before public accounts. Do not change production until the release is approved.
+8. **Verify** on galaxymapmaker.com **and** galaxy-map-maker.pages.dev: `/api/me` signed out → 401;
    `/api/env` reports `production`; a tester answers the eligibility questions and signs in; a non-tester gets "limited to approved testers";
    create, reload, share, remove and block a player with two tester accounts; seat the player,
    move a unit and end the turn as that player, and confirm Edit Galaxy is hidden for them;
    static pages and `/api` responses include CSP, HSTS, frame protections, and `no-store` on `/api`.
-8. **Retire historical deployments**, only after the new production deployment is verified. Each
+9. **Retire historical deployments**, only after the new production deployment is verified. Each
    deletion needs approval. See "Historical deployments" for the ids.
    - [ ] Delete production `34014b62` and `bf822489`, and any other production deployment except the
          new one. They ignore `MAINTENANCE` and may not be used for a rollback.
@@ -776,7 +798,7 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
    - [ ] Check in the dashboard that only the live deployment of each environment can reach its
          database, and check each deleted URL as in "Deploying", step 5.
    - [ ] After every later release, retire the deployment it replaced once it is not needed for rollback.
-9. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
+10. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
 
 Rollback:
 

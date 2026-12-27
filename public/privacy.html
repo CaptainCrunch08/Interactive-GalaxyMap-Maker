@@ -11,16 +11,18 @@
       <p><a href="/">← Galaxy Map Maker</a></p>
       <h1>Privacy</h1>
       <p class="draft">
-        Draft dated 26 December 2026. Operator identity and contact address still need
-        the operator’s confirmation before public launch. This page describes
-        the current closed-test implementation. It is not a claim of legal compliance.
+        Draft dated 27 December 2026. This page is not approved for public launch.
+        The operator’s legal name, mailing address, and DMCA registration details
+        are still pending. This draft is not a claim of legal compliance.
       </p>
 
       <h2>Who operates the site</h2>
       <p>
-        Galaxy Map Maker is an independent website at galaxymapmaker.com. The operator’s legal
-        name and postal contact have not been published yet. Until then, testers can use the
-        <a href="/contact">contact page</a>.
+        Galaxy Map Maker is an independent website at galaxymapmaker.com, operated by
+        an individual based in Washington State. The operator’s legal name will be
+        added before the policies are approved. The public contact email is
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
+        A mailing address has not been published.
       </p>
 
       <h2>Information collected and why</h2>
@@ -66,9 +68,10 @@
           addresses are stored so those people can create an account.
         </li>
         <li>
-          <strong>Abuse prevention.</strong> Short-lived request counters are keyed by account or
+          <strong>Abuse prevention and reports.</strong> Short-lived request counters are keyed by account or
           by a hash of the network address. Raw IP addresses are not stored in the application
-          database.
+          database. Reports sent to the contact email are kept in that mailbox so the operator
+          can review them.
         </li>
         <li>
           <strong>Browser storage.</strong> Signed-out galaxies stay in this browser. Each signed-in
@@ -86,8 +89,9 @@
         campaign files in Cloudflare R2. Cloudflare processes requests, security logs, and
         infrastructure data as the host, including IP address, user agent, and request metadata
         needed to deliver and protect the site. Google processes the sign-in flow when a user
-        chooses Google sign-in. Fonts are served from this site. No advertising or analytics
-        scripts are included in the application.
+        chooses Google sign-in. Fonts are served from this site. The application does not load
+        advertising scripts, marketing scripts, or analytics scripts. The operator does not send
+        marketing email.
       </p>
 
       <h2>Sharing</h2>
@@ -95,9 +99,11 @@
         People invited to a galaxy can see that galaxy’s campaign content and the display names
         of members. They do not receive other members’ account ids or email addresses. Invite
         links grant player or spectator access until they expire or are revoked.
+        The operator may review account and campaign information when responding to a privacy,
+        copyright, abuse, or eligibility report, or when required by law.
       </p>
 
-      <h2>Cookies and local storage</h2>
+      <h2>Cookies, sign-in, and local storage</h2>
       <ul>
         <li><code>__Host-gmm_session</code> — essential sign-in session. HttpOnly, Secure, SameSite=Strict.</li>
         <li><code>__Host-gmm_login</code> — short-lived Google sign-in nonce. HttpOnly, Secure, SameSite=Strict.</li>
@@ -106,8 +112,27 @@
         <li>Local storage keys for the signed-out workspace, each account cache, sync state, pending actions, and an optional guest display name.</li>
       </ul>
       <p>
-        These are used to provide the requested editor, sign-in, and cloud-save functions. The
-        application does not set advertising cookies.
+        These cookies and local storage are used to provide the editor, sign-in, and cloud-save
+        functions the visitor requests. The application does not set advertising cookies and does
+        not use a consent banner for these essential cookies.
+      </p>
+      <p>
+        Google Identity Services loads only when a Google sign-in button is shown. Google may set
+        its own cookies and process the sign-in under Google’s policies. The site does not control
+        those cookies. A visitor who does not open sign-in does not load that Google script.
+      </p>
+
+      <h2>Do Not Track and other parties</h2>
+      <p>
+        This site does not collect personal information about a visitor’s online activities over
+        time and across third-party websites or online services. It does not respond differently
+        when a browser sends a Do Not Track signal, because it does not engage in that collection.
+      </p>
+      <p>
+        Cloudflare, as the host, receives request data needed to deliver and protect the site.
+        If a visitor chooses Google sign-in, Google may collect information under Google’s own
+        policies, including information that can relate to the visitor’s use of Google services.
+        The application does not load other third-party tracking scripts.
       </p>
 
       <h2>Retention and backups</h2>
@@ -149,12 +174,34 @@
         Galaxies saved before accounts existed, and not yet claimed, are kept for 90 days after
         public launch. The operator then reviews them. They are not deleted automatically.
       </p>
+      <p>
+        Contact-email reports are kept only as long as needed to review the report, handle a
+        repeat complaint, or meet a legal requirement. A retention period for that mailbox has
+        not been set in this draft.
+      </p>
 
-      <h2>Access, export, and deletion</h2>
+      <h2>Access, correction, export, and deletion</h2>
       <p>
         Signed-in users can download account data from the account dialog, export galaxies they
         can open, sign out of all sessions, and delete the account. These stay available to an
-        account that has not confirmed eligibility or does not meet the requirements. The deletion dialog lists
+        account that has not confirmed eligibility or does not meet the requirements.
+      </p>
+      <p>
+        To correct account data:
+      </p>
+      <ul>
+        <li>The email address and Google display name are refreshed from Google the next time the account signs in.</li>
+        <li>A display name used in a shared galaxy can be changed in that galaxy’s Multiplayer panel.</li>
+        <li>A name used only in the local editor is stored in this browser and can be changed there.</li>
+        <li>
+          For any other correction, email
+          <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>
+          with the account id shown in the account dialog. The operator will correct the record
+          or explain why it cannot be changed.
+        </li>
+      </ul>
+      <p>
+        The deletion dialog lists
         campaigns the account owns and which of those campaigns have other members. Transferring
         a shared campaign and downloading account data are optional. Deleting the account deletes
         campaigns it still owns and removes other members’ cloud access to those shared campaigns.
@@ -177,8 +224,9 @@
         Personal information is used to operate the site, not sold. Hosting and sign-in providers
         process data as described above. Depending on where a user lives, they may have rights to
         access, correct, delete, or export personal information, or to object to certain
-        processing. Requests can be made through the contact page. The operator still needs to
-        confirm which laws apply to this site’s audience.
+        processing. Requests can be sent to
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
+        Which privacy laws apply to this audience is still under review.
       </p>
 
       <h2>Age, country, and children</h2>
@@ -193,12 +241,16 @@
         Eligibility is self-reported. The site asks for a country or territory, not a state or
         address, and does not verify age, identity, or residence.
         Someone can give untrue answers. The location estimate can be wrong, and a VPN can change
-        it. If you believe someone who is not eligible has a cloud account, use the
-        <a href="/contact">contact page</a>.
+        it. If you believe someone who is not eligible has a cloud account, email
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
       </p>
 
       <h2>Changes</h2>
-      <p>This draft is effective for the closed test on 26 December 2026. Later versions will update this date.</p>
+      <p>
+        This draft is dated 27 December 2026. If it changes in a material way, the new version
+        will be posted on this page with a new date. Cloud users are asked to accept a new terms
+        version when the terms change in a material way.
+      </p>
       <p>
         See the <a href="/terms">terms of use</a>, <a href="/contact">contact page</a>, and
         <a href="/accessibility">accessibility statement</a>.

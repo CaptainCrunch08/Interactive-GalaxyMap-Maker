@@ -135,12 +135,10 @@ colour-vision checks.
 
 These remain operator decisions. They did not block the accessibility work.
 
-- Operator identity and contact information.
-- Backup retention policy.
-- Minimum-age eligibility.
-- Google sign-in cookie disclosures.
-- Final privacy policy and terms.
-- Copyright complaint procedures and potential DMCA registration.
+- The operator’s legal name and mailing address.
+- DMCA registration details.
+- Legal review of the age rule and of which accessibility duties apply.
+- Approval of the draft privacy policy, terms, contact page, and accessibility statement.
 
 Privacy and terms pages remain drafts. Public registration stays disabled.
 

@@ -176,11 +176,26 @@ async function main() {
   check("static CSP allows Google Identity Services", csp.includes("https://accounts.google.com/gsi/client"));
   check("static pages send HSTS and nosniff", !!home.headers.get("strict-transport-security") && home.headers.get("x-content-type-options") === "nosniff");
   const privacy = await fetchPage("/privacy");
-  check("privacy page reachable without sign-in", privacy.status === 200 && (await privacy.text()).includes("<title>Privacy"));
+  const privacyText = await privacy.text();
+  check(
+    "privacy page reachable without sign-in",
+    privacy.status === 200 &&
+      privacyText.includes("<title>Privacy") &&
+      privacyText.includes("scottynix@galaxymapmaker.com") &&
+      privacyText.includes("Do Not Track") &&
+      privacyText.includes("Draft dated"),
+  );
   const terms = await fetchPage("/terms");
   check("terms page reachable without sign-in", terms.status === 200 && (await terms.text()).includes("<title>Terms"));
   const contact = await fetchPage("/contact");
-  check("contact page reachable without sign-in", contact.status === 200 && (await contact.text()).includes("<title>Contact"));
+  const contactText = await contact.text();
+  check(
+    "contact page reachable without sign-in",
+    contact.status === 200 &&
+      contactText.includes("<title>Contact") &&
+      contactText.includes("scottynix@galaxymapmaker.com") &&
+      contactText.includes("does not claim that DMCA safe-harbor protection has been obtained"),
+  );
   const accessibility = await fetchPage("/accessibility");
   const accessibilityText = await accessibility.text();
   check(
@@ -201,6 +216,8 @@ async function main() {
       homeHtml.includes("/fonts/Orbitron-Variable.ttf"),
   );
   check("homepage does not load Google Identity Services until sign-in", !homeHtml.includes("accounts.google.com/gsi/client"));
+  check("homepage links to the privacy policy", homeHtml.includes('href="/privacy"') && homeHtml.includes(">Privacy</a>"));
+  check("homepage does not load an analytics beacon", !homeHtml.includes("cloudflareinsights.com") && !homeHtml.includes("beacon.min.js"));
 
   const me = await api("/api/me");
   check("/api/me signed out → 401", me.status === 401, me.status);
@@ -255,22 +272,22 @@ async function main() {
   const now = new Date().toISOString();
   for (const who of ["a", "b"]) {
     d1(`INSERT INTO users (id, google_sub, email, created_at, last_login_at, terms_version, terms_accepted_at, eligibility_policy, eligibility_confirmed_at)
-        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-26', '${now}', '18:US', '${now}')`);
+        VALUES ('${users[who]}', 'smoke-sub-${users[who]}', '${users[who]}@smoke.invalid', '${now}', '${now}', '2026-12-27', '${now}', '18:US', '${now}')`);
     newSession(who);
   }
 
   // ---------------------------------------------------------- signed in
   const meA = await api("/api/me", { as: "a" });
   check("/api/me with session", meA.status === 200 && meA.data?.id === users.a, meA.status);
-  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-26", JSON.stringify(meA.data));
+  check("accepted terms are recorded", meA.data?.needsTerms === false && meA.data?.termsVersion === "2026-12-27", JSON.stringify(meA.data));
   d1(`UPDATE users SET terms_version = '2026-12-21' WHERE id = '${users.a}'`);
   const oldTerms = await api("/api/me", { as: "a" });
   check(
     "older terms require acceptance of the current version",
-    oldTerms.data?.needsTerms === true && oldTerms.data?.currentTermsVersion === "2026-12-26",
+    oldTerms.data?.needsTerms === true && oldTerms.data?.currentTermsVersion === "2026-12-27",
     JSON.stringify(oldTerms.data),
   );
-  d1(`UPDATE users SET terms_version = '2026-12-26' WHERE id = '${users.a}'`);
+  d1(`UPDATE users SET terms_version = '2026-12-27' WHERE id = '${users.a}'`);
   {
     d1(`UPDATE users SET eligibility_policy = NULL WHERE id = '${users.a}'`);
     const noEligibility = await api("/api/maps", { method: "POST", as: "a", body: { id: mapId, name: "Smoke", campaign: stub() } });
