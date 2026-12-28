@@ -18,6 +18,29 @@ except the staging allowlist and local `:8788`.
 settings apply to previews and local dev; `[env.production]` applies only to production.
 Dashboard edits to bindings or variables are overridden by this file.
 
+## Current status and phased beta
+
+Checked 28 December 2026. Production is unchanged.
+
+| Item | Staging | Production |
+|---|---|---|
+| Live deployment | `f617faa4`, commit `767edac` | `bf822489`, commit `375a2d1` |
+| Schema | `0001` through `0013` | `0001` through `0003` |
+| Cloud accounts | Invite-only Google sessions | Fail-closed; signed-in routes return 503 |
+| Registration | `PUBLIC_REGISTRATION` unset | No account tables yet |
+
+Approved launch strategy:
+
+1. **Public editor, invite-only cloud accounts.** The editor stays usable without an account.
+   New cloud accounts still need a `beta_testers` row. Keep `PUBLIC_REGISTRATION` unset.
+2. **Peer feedback and demand validation.** Use the invite-only beta to judge whether broader
+   accounts are wanted. Do not treat that review as approval to open registration.
+3. **Unrestricted registration** only after a later explicit approval, and only by setting
+   `PUBLIC_REGISTRATION` to `"true"` in a reviewed change.
+
+Until that later approval, a public editor is not public registration. Eligibility checks still
+apply to every new account.
+
 ## Rules
 
 - GitHub `main` is protected by the Production Protection ruleset: pull requests required,
@@ -281,7 +304,8 @@ included allowances. Run it after changing the schema or the backup scripts.
   - [x] Encrypt all three, and run `verify` on each encrypted copy in a new terminal (27 December
         2026). The staging copy reports one missing campaign file. That is expected: the placeholder
         row `staging-marker` has the storage key `none` and never had a file.
-  - [ ] Make a second encrypted copy of each in another place, and run `verify` on it there.
+  - [x] Make a second encrypted copy of each in another place, and run `verify` on it there.
+        The owner independently verified those second encrypted copies on 28 December 2026.
   - [ ] Review whether any backup, log, or note must be kept longer, before anything is deleted.
   - [ ] Remove the unencrypted originals, only after the owner confirms both steps above. Keep the
         private notes and the four staging verification files (`time-travel.txt`, `state-*.json`).
@@ -417,7 +441,8 @@ immediately) and optionally `DELETE FROM sessions WHERE user_id = '<user id>'`.
 Initial policy: cloud accounts are for people aged 18 or over who live in one of the 50 United
 States or Washington, D.C. US territories are not eligible in the initial release.
 The local editor needs no account and asks nothing. Eligibility is separate from the tester
-list: a new account needs both, and `PUBLIC_REGISTRATION` stays unset until release is approved.
+list: a new account needs both. `PUBLIC_REGISTRATION` stays unset through the invite-only beta
+and until unrestricted registration is approved separately.
 
 This is self-reported. It does not verify age, identity, or residence, and it is not a claim
 that the site complies with any particular law.
@@ -466,10 +491,25 @@ node scripts/recover-legacy-map.mjs staging <map id> <user id>          # dry ru
 node scripts/recover-legacy-map.mjs staging <map id> <user id> --apply
 ```
 
-Recovery sets `owner_user_id` and a campaign-specific `owner_player_id`. Legacy faction seats
-that still hold emails or guest ids are left as they are; the owner reseats them with current
-player ids. Unclaimed maps are kept for 90 days after public launch, then reviewed by the
-operator. Nothing deletes them automatically.
+Recovery sets `owner_user_id` and a campaign-specific `owner_player_id`. It does not change
+`owner_email`, membership rows, or `size_limit_bytes`. Legacy faction seats that still hold
+emails or guest ids are left as they are; the owner reseats them with current player ids.
+Unclaimed maps are kept for 90 days after public launch, then reviewed by the operator.
+Nothing deletes them automatically.
+
+The default cloud save limit stays 8 MiB. One recovered production campaign is 23,211,903 bytes
+(about 22.1 MiB). After recovery it can be opened, but a save is refused until that map alone
+receives an operator allowance of at least its current size and at most 32 MiB:
+
+```sql
+UPDATE maps SET size_limit_bytes = 23211903 WHERE id = '<that map id>';
+```
+
+Do not raise `MAX_CAMPAIGN_BYTES` for this. Other maps, including other recovered maps, stay on
+the 8 MiB create and save limit unless they receive their own allowance. A disposable staging
+rehearsal on 28 December 2026 confirmed that path: recovery, a refused save without the
+allowance, a successful save with the allowance, and a continued 8 MiB refusal for an ordinary
+map and for creating a new map from the oversized campaign.
 
 The user id is shown in the account dialog. Local campaigns in a browser are never uploaded
 automatically; signed-in users choose which ones to upload.
@@ -669,8 +709,9 @@ User-entered campaign text is not scanned or rewritten.
 
 Copyright, abuse, and account complaints go to `scottynix@galaxymapmaker.com`
 and are described on `/contact`. There is no contact form and no automated
-moderation. DMCA designated-agent registration has not been filed. The drafts
-do not claim that safe-harbor protection has been obtained.
+moderation. DMCA designated-agent registration has not been filed and is
+deliberately deferred for the controlled invite-only beta. The drafts do not
+claim that safe-harbor protection has been obtained.
 
 Cloud accounts are limited to people who report being 18 or over and living in
 the 50 United States or Washington, D.C.; see
@@ -711,18 +752,28 @@ Approved for the drafts, and not yet published on production:
 - Manual moderation and abuse reports through the contact email.
 - Draft copyright complaint, counter-notice, and repeat-infringer steps.
 
-Still pending:
+Deliberately deferred for the controlled invite-only beta. These are not
+immediate technical release blockers:
 
+- LLC formation.
+- DMCA designated-agent registration. Do not claim that safe-harbor protection
+  has been obtained.
+
+Still outstanding:
+
+- Business licensing determination.
+- Legal review of the draft policies, including the eligibility policy and
+  states where the age of majority is above 18.
+- Review of the December 2026 security incident. Private notes stay outside
+  this repository.
 - The operator’s legal name, to be supplied separately.
 - The mailing address.
-- DMCA registration details. Do not claim that safe-harbor protection has been obtained.
-- Legal review of the eligibility policy, including states where the age of majority is above 18.
 - Which privacy, accessibility, and breach-notice duties apply.
 - Approval of the draft privacy policy, terms, contact page, and accessibility statement.
 
-Privacy and terms pages stay in draft until those decisions are made. Public
-registration stays disabled. Production still holds 78 legacy campaigns and
-must not be migrated or deleted without approval.
+Privacy and terms pages stay in draft until the outstanding legal review is
+complete. Public registration stays disabled. Production still holds 78 legacy
+campaigns and must not be migrated or deleted without approval.
 
 ## GitHub CI
 
@@ -742,8 +793,12 @@ These remain:
 | Deployments | Database | While the service is closed |
 |---|---|---|
 | Production `bf822489` (live), `34014b62` | Production | No `MAINTENANCE` support. Signed-in routes already answer 503 because this code has no sign-in, but `/api/share/<token>` still reads the database |
-| Staging `407ec849` (live) | Staging | Follows `MAINTENANCE` only through a new deployment, after which its own URL stays open |
-| Queued previews, one for each push, and the failed `bed26eb8` | Staging | Not built; every URL answers 404 |
+| Staging `f617faa4` (live), commit `767edac` | Staging | Follows `MAINTENANCE` only through a new deployment, after which its own URL stays open |
+| Queued previews, one for each push, and the failed `bed26eb8` | Staging | Not built; sampled idle and failed URLs answer 404 |
+
+On 28 December 2026, authenticated checks of the previously deleted vulnerable deployments
+`9763a5c4`, `c6c9512c`, `2513734d`, and `de9c4b0e`, and of the retired staging deployment
+`407ec849`, returned 404. Those URLs cannot be used as a rollback target.
 
 All of these URLs, including the two production ones, are behind Cloudflare Access. That keeps the
 public out, but not approved testers. `galaxymapmaker.com` and `galaxy-map-maker.pages.dev` are public
@@ -759,7 +814,15 @@ not change any data.
 ## Production release (accounts, gameplay actions, migrations 0004–0013)
 
 Every step that touches production requires the owner's explicit approval.
-Public registration stays disabled. The 78 legacy production campaigns stay in place.
+This release opens the accounts build to the public editor and keeps cloud
+accounts invite-only. `PUBLIC_REGISTRATION` stays unset. The 78 legacy
+production campaigns stay in place.
+
+A disposable copy of the 19 December 2026 production backup was migrated
+through `0013` on 28 December 2026. All 78 campaign ids, names, revisions,
+storage keys, `owner_email` values, membership rows, and invite-link identity
+fields were unchanged. `owner_user_id` stayed null. That rehearsal does not
+replace the production migration, which still needs approval and a fresh backup.
 
 1. **Confirm protections.** GitHub `main` ruleset is active. Production auto-deploy is
    disabled. Staging is `https://staging.galaxy-map-maker.pages.dev`. Preview Access is on, and
@@ -770,7 +833,8 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
 3. **Migrate** in order through `0013_deletion_log.sql`:
    `npm run db:migrate:production`, then check
    `SELECT COUNT(*) FROM maps` (unchanged, currently 78), `SELECT COUNT(*) FROM map_revisions` (≥ maps),
-   `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0).
+   `SELECT COUNT(*) FROM maps WHERE owner_user_id IS NOT NULL` (0),
+   and that `owner_email` and `map_members` are unchanged.
    Apply each migration before deploying code that depends on it.
 4. **Approve testers**: insert their emails into `beta_testers` (`--env production`).
 5. **Merge by pull request** from `test/hardening` into `main` after approval. Do not push
@@ -780,6 +844,9 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
 7. **Remove Cloudflare Web Analytics** from production. On 27 December 2026,
    `https://galaxymapmaker.com/` loaded `https://static.cloudflareinsights.com/beacon.min.js`.
    Staging did not. The launch drafts say the site loads no analytics script.
+   On 28 December 2026 the homepage HTML on both public hosts no longer contained
+   that snippet. Confirm the dashboard setting as well; HTML alone is not the
+   release check.
    - [ ] In the Cloudflare dashboard, turn off Web Analytics automatic setup for this site.
    - [ ] Confirm the homepage source on galaxymapmaker.com and galaxy-map-maker.pages.dev
          no longer contains `cloudflareinsights.com` or `beacon.min.js`.
@@ -799,18 +866,32 @@ Public registration stays disabled. The 78 legacy production campaigns stay in p
          database, and check each deleted URL as in "Deploying", step 5.
    - [ ] After every later release, retire the deployment it replaced once it is not needed for rollback.
 10. **Recover legacy maps** only on request, with `scripts/recover-legacy-map.mjs production`.
+    If the stored campaign is over 8 MiB, set `size_limit_bytes` on that map only, as described
+    under "Campaigns saved before accounts".
+
+These production actions still need a separate manual approval: merging into
+`main`, creating the pre-launch backup, applying production migrations, adding
+production testers, deploying production, changing production dashboard settings
+such as Web Analytics, retiring `bf822489` and `34014b62`, recovering a production
+map, setting a production size allowance, and any later opening of
+`PUBLIC_REGISTRATION`.
 
 Rollback:
 
-- Code: roll back only to a verified deployment that already uses Google session authentication
-  and the current security headers. Do not restore a deployment that trusted guest or Access
-  identity headers, or that lacks fail-closed session checks.
-- If no such production deployment exists, redeploy the last verified candidate commit instead
-  of an older unique URL.
+- Code: after this release, roll back only by redeploying a verified accounts commit that uses
+  Google session authentication, the current security headers, invite-only registration, and
+  eligibility checks. Do not restore `bf822489` or `34014b62`. Those hotfix deployments have no
+  accounts, ignore later `MAINTENANCE`, and are not an accounts rollback.
+- Do not restore, promote, or redeploy a deployment that trusted guest or Access identity
+  headers. The previously deleted vulnerable deployments currently answer 404 and must stay
+  deleted.
+- If no verified accounts deployment is still live, redeploy the last verified candidate commit
+  instead of an older unique URL.
+- Keep `PUBLIC_REGISTRATION` unset after any rollback. Code from before `0012` does not enforce
+  eligibility, so it is not a permitted rollback target.
 - Data: only if data was damaged, follow "Restoring" under "Data retention and backups", using the
   bookmark noted in step 2. Close the service and save the records first. R2 revision objects are immutable and never
   overwritten.
 - The migrated schema must stay compatible with the rollback target. Do not roll back across
-  `0011` without confirming ban rows still load. Code from before `0012` runs on the new schema
-  but does not enforce eligibility, so keep registration invite-only after such a rollback. Code from before `0013` does not
+  `0011` without confirming ban rows still load. Code from before `0013` does not
   record deletions, so note the dates: a later restore cannot rule out deletions made in that period.

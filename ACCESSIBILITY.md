@@ -136,9 +136,13 @@ colour-vision checks.
 These remain operator decisions. They did not block the accessibility work.
 
 - The operator’s legal name and mailing address.
-- DMCA registration details.
+- DMCA registration details. Registration is deliberately deferred for the
+  controlled invite-only beta and is not an immediate technical release blocker.
+- LLC formation, also deliberately deferred for that beta.
+- Business licensing determination, which remains outstanding.
 - Legal review of the age rule and of which accessibility duties apply.
 - Approval of the draft privacy policy, terms, contact page, and accessibility statement.
+- Review of the December 2026 security incident.
 
 Privacy and terms pages remain drafts. Public registration stays disabled.
 
