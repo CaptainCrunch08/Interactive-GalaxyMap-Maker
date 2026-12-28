@@ -50,10 +50,17 @@ describe("campaign rounds", () => {
     expect(play().activeFactionId).toBe(roots[2]);
   });
 
-  it("does not reseat factions in the middle of a round", () => {
+  it("reseats factions in the middle of a round without changing this round's order", () => {
+    const order = [...play().turnOrder];
+    const active = play().activeFactionId;
     store.getState().setPlayerEmailForFaction(roots[2]!, "p2-id");
+    expect(play().playerEmailsByFactionId?.[roots[2]!]).toBe("p2-id");
+    expect(play().turnOrder).toEqual(order);
+    expect(play().activeFactionId).toBe(active);
+
+    store.getState().setPlayerEmailForFaction(roots[2]!, "owner-id");
     expect(play().playerEmailsByFactionId?.[roots[2]!]).toBe("owner-id");
-    expect(store.getState().playMoveHint).toMatch(/once the current round ends/);
+    expect(play().turnOrder).toEqual(order);
   });
 
   it("pauses after the last faction until the next round is started", () => {
@@ -82,5 +89,22 @@ describe("campaign rounds", () => {
 
     store.getState().startNextRound();
     expect(play()).toMatchObject({ round: 3, activeFactionId: roots[2] });
+  });
+
+  it("rebuilds the next round's circle from seats changed during the round", () => {
+    const order = [...play().turnOrder];
+    const round = play().round;
+    store.getState().setPlayerEmailForFaction(roots[2]!, "p2-id");
+    expect(play().playerEmailsByFactionId?.[roots[2]!]).toBe("p2-id");
+    expect(play().turnOrder).toEqual(order);
+
+    for (let i = 0; i < order.length; i++) store.getState().endTurn();
+    expect(play()).toMatchObject({ round: round + 1, roundBreak: true });
+    // Owner's remaining faction leads, then p2's two factions.
+    expect(play().turnOrder.slice(0, 3)).toEqual([roots[0], roots[2], roots[1]]);
+
+    store.getState().startNextRound();
+    expect(play().activeFactionId).toBe(roots[0]);
+    expect(play().turnOrder.slice(0, 3)).toEqual([roots[0], roots[2], roots[1]]);
   });
 });

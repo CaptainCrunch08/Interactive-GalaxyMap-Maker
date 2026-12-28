@@ -1077,8 +1077,8 @@ export interface CampaignState {
   startNextRound: () => void;
   clearPlayMoveHint: () => void;
   /**
-   * Seat a player account on a federation head. While a campaign is running,
-   * seats change only between rounds (clearing a seat is always allowed).
+   * Seat a player account on a federation head. A change during a round applies
+   * immediately; the turn circle for the next round is rebuilt when the round ends.
    */
   setPlayerEmailForFaction: (factionId: string, playerId: string | null) => void;
   /** Players who share a seated faction with its seated player (same timing rules). */
@@ -6740,11 +6740,6 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         set((s) => {
           const play = normalizeCampaignPlay(s.campaign.play);
           const seat = playerId?.trim().toLowerCase() || null;
-          if (play.active && !play.roundBreak && seat) {
-            return {
-              playMoveHint: "Factions can be reassigned once the current round ends",
-            };
-          }
           const next = { ...(play.playerEmailsByFactionId ?? {}) };
           if (seat) next[factionId] = seat;
           else delete next[factionId];
@@ -6774,12 +6769,6 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
           const ids = [
             ...new Set(playerIds.map((p) => p.trim().toLowerCase())),
           ].filter((p) => p && p !== primary);
-          const prev = play.coPlayersByFactionId?.[factionId] ?? [];
-          if (play.active && !play.roundBreak && ids.some((p) => !prev.includes(p))) {
-            return {
-              playMoveHint: "Factions can be reassigned once the current round ends",
-            };
-          }
           const next = { ...(play.coPlayersByFactionId ?? {}) };
           if (primary && ids.length > 0) next[factionId] = ids;
           else delete next[factionId];
@@ -6878,13 +6867,19 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         const nextFactionId = play.turnOrder[nextIdx] ?? null;
 
         if (wrapped) {
+          const turnOrder = interleavedPlayerTurnOrder(
+            state.campaign.factions,
+            play.playerEmailsByFactionId,
+            play.playerOrder,
+            play.turnOrder,
+          );
           set((s) => ({
             ...withCampaign(
               s,
               withHistoryCapture(
                 withPlay(s.campaign, {
                   round: play.round + 1,
-                  turnOrder: play.turnOrder,
+                  turnOrder,
                   activeFactionId: null,
                   roundBreak: true,
                   fleetMovementUsed: {},
@@ -6936,13 +6931,20 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       },
 
       startNextRound: () => {
-        const play = sanitizePlayFederationTurn(get().campaign);
+        const campaignNow = get().campaign;
+        const play = sanitizePlayFederationTurn(campaignNow);
         if (!play.active || !play.roundBreak) return;
-        const firstFactionId = play.turnOrder[0] ?? null;
+        const turnOrder = interleavedPlayerTurnOrder(
+          campaignNow.factions,
+          play.playerEmailsByFactionId,
+          play.playerOrder,
+          play.turnOrder,
+        );
+        const firstFactionId = turnOrder[0] ?? null;
         if (!firstFactionId) return;
         set((s) => {
           let campaign = withPlay(s.campaign, {
-            turnOrder: play.turnOrder,
+            turnOrder,
             activeFactionId: firstFactionId,
             roundBreak: false,
           });

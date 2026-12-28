@@ -159,7 +159,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
 
   const seatable = roster.filter((p) => p.role !== "viewer");
   const heads = rootFactions(campaign.factions ?? []);
-  const canSeat = runsCampaign && (!play.active || Boolean(play.roundBreak));
+  const canSeat = runsCampaign;
 
   const factionsByPlayer = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -638,7 +638,8 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
             </p>
           ) : play.active ? (
             <p className="text-[10px] text-muted">
-              Factions can be reassigned between rounds. Active:{" "}
+              Seat changes apply now. This round keeps the current turn order;
+              the next round uses the new seats. Active:{" "}
               {play.activeFactionId
                 ? (() => {
                     const fid = play.activeFactionId;
