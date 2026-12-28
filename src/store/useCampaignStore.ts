@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 import { createDemoCampaign, createEmptyCampaign } from "../lib/seed";
 import {
@@ -16,6 +16,7 @@ import {
   createStructureAtTile,
   createStructureOnFreeHex,
   ensurePlanetCities,
+  ensurePlanetSurface,
   featureAtTileIndex,
   generatePlanetSurface,
   planetOwnerFromCities,
@@ -141,6 +142,7 @@ import {
 } from "../lib/fleetPower";
 import {
   applyWarCampHeals,
+  isDetachmentTileBlocked,
   mergeArmiesInto,
   playAfterArmyMoved,
 } from "../lib/armyActions";
@@ -603,7 +605,7 @@ export type PlayBuildMode =
   | { kind: "ore_mine"; planetId: string }
   | { kind: "demolish"; planetId: string };
 
-interface CampaignState {
+export interface CampaignState {
   campaign: Campaign;
   maps: Record<string, Campaign>;
   mapOrder: string[];
@@ -647,7 +649,7 @@ interface CampaignState {
   /** True when the active galaxy has changes since last Save. */
   isDirty: boolean;
   /** Cloud ACL role per map id (owner / editor / viewer). */
-  mapRoles: Record<string, "owner" | "editor" | "viewer">;
+  mapRoles: Record<string, "owner" | "gm" | "player" | "viewer">;
   /** Signed-in Access email (from CloudBootstrap). */
   cloudUserEmail: string | null;
   /** Ephemeral cloud sync / turn-wait message. */
@@ -1030,7 +1032,7 @@ interface CampaignState {
 
   captureTimelineFrame: (label?: string) => string;
   clearTimelineFrames: () => void;
-  addTimelineEvent: () => string;
+  addTimelineEvent: (id?: string) => string;
   updateTimelineEvent: (
     eventId: string,
     patch: Partial<TimelineEvent>,
@@ -1069,10 +1071,20 @@ interface CampaignState {
     playerEmailsByFactionId?: Record<string, string>,
   ) => boolean;
   stopPlayCampaign: () => void;
+  /** Pass the turn; after the last faction the campaign pauses between rounds. */
   endTurn: () => void;
+  /** Owner action: end the break between rounds and start the next one. */
+  startNextRound: () => void;
   clearPlayMoveHint: () => void;
-  /** Assign a human Access email to a federation head for multi-device hotseat. */
-  setPlayerEmailForFaction: (factionId: string, email: string | null) => void;
+  /**
+   * Seat a player account on a federation head. While a campaign is running,
+   * seats change only between rounds (clearing a seat is always allowed).
+   */
+  setPlayerEmailForFaction: (factionId: string, playerId: string | null) => void;
+  /** Players who share a seated faction with its seated player (same timing rules). */
+  setFactionCoPlayers: (factionId: string, playerIds: string[]) => void;
+  /** Who may play a faction with no seat. Owner / Game Master only by default. */
+  setUnassignedFactionControl: (mode: "runners" | "anyPlayer") => void;
   /** Sync roster order + display names from Maps → Multiplayer. */
   syncPlayerRoster: (args: {
     playerOrder: string[];
@@ -1150,10 +1162,13 @@ type PersistedSlice = {
 
 const campaignPersistStorage = createDebouncedPersistStorage<PersistedSlice>();
 
-export const useCampaignStore = create<CampaignState>()(
-  devtools(
-    persist(
-    (set, get) => ({
+type CampaignStateCreator = StateCreator<
+  CampaignState,
+  [["zustand/devtools", never], ["zustand/persist", unknown]]
+>;
+
+/** All state and actions; shared by the app store and the server's headless store. */
+export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       ...createInitialMaps(),
       sideMenuOpen: false,
       inspectorOpen: true,
@@ -1394,13 +1409,7 @@ export const useCampaignStore = create<CampaignState>()(
           return;
         }
         set((s) => {
-          const ensured = ensurePlanetCities(planet, {
-            defaultFactionId: planet.controllingFactionId,
-            rivalFactionId: s.campaign.factions.find(
-              (f) => f.id !== planet.controllingFactionId,
-            )?.id,
-            contestedRate: 0.3,
-          });
+          const ensured = ensurePlanetSurface(s.campaign.factions, planet);
           const planets = s.campaign.planets.map((p) =>
             p.id === planetId ? ensured : p,
           );
@@ -1426,16 +1435,7 @@ export const useCampaignStore = create<CampaignState>()(
         const planet = get().campaign.planets.find((p) => p.id === planetId);
         if (!planet || !supportsStrategicSurface(planet)) return;
         set((s) => {
-          const ensured =
-            planet.type === "warp_gate"
-              ? ensurePlanetCities(planet)
-              : ensurePlanetCities(planet, {
-                  defaultFactionId: planet.controllingFactionId,
-                  rivalFactionId: s.campaign.factions.find(
-                    (f) => f.id !== planet.controllingFactionId,
-                  )?.id,
-                  contestedRate: 0.3,
-                });
+          const ensured = ensurePlanetSurface(s.campaign.factions, planet);
           const planets = s.campaign.planets.map((p) =>
             p.id === planetId ? ensured : p,
           );
@@ -2505,7 +2505,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "manufactorum",
           cost: MANUFACTORUM_BP_COST,
-          label: "Manufactorum",
+          label: "Factory",
           canBuild: canBuildManufactorum,
         }),
 
@@ -2608,7 +2608,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "spire",
           cost: SPIRE_BP_COST,
-          label: "Hive Spire",
+          label: "Arcology",
           canBuild: canBuildSpire,
         }),
 
@@ -2619,7 +2619,7 @@ export const useCampaignStore = create<CampaignState>()(
           tileIndex,
           kind: "underhive",
           cost: UNDERHIVE_BP_COST,
-          label: "Underhive",
+          label: "Undercity",
           canBuild: canBuildUnderhive,
         }),
 
@@ -4052,10 +4052,11 @@ export const useCampaignStore = create<CampaignState>()(
         const play = normalizeCampaignPlay(state.campaign.play);
         const isGate = planet.type === "warp_gate";
         let distance: number;
+        let toTile: number;
         if (isGate) {
           const maze = buildStationMaze(planet.id, planet.stationMazeId);
           const fromTile = nearestStationTile(army.dir, undefined, maze.walkable);
-          const toTile = nearestStationTile(dir, undefined, maze.walkable);
+          toTile = nearestStationTile(dir, undefined, maze.walkable);
           if (!maze.walkable.has(toTile)) {
             set({ playMoveHint: "That bulkhead is sealed — stay in the corridors" });
             return false;
@@ -4069,7 +4070,7 @@ export const useCampaignStore = create<CampaignState>()(
         } else {
           const sphere = buildHexSphere(SETTLEMENT_HEX_FREQUENCY);
           const fromTile = nearestTileIndex(sphere, army.dir);
-          const toTile = nearestTileIndex(sphere, dir);
+          toTile = nearestTileIndex(sphere, dir);
           distance = hexTileDistance(sphere, fromTile, toTile);
         }
 
@@ -4080,6 +4081,14 @@ export const useCampaignStore = create<CampaignState>()(
             return true;
           }
           set({ playMoveHint: "Invalid destination" });
+          return false;
+        }
+
+        if (isDetachmentTileBlocked(planet, toTile, armyId)) {
+          set({
+            playMoveHint:
+              "Detachments cannot stack — that hex already has a detachment",
+          });
           return false;
         }
 
@@ -4166,12 +4175,21 @@ export const useCampaignStore = create<CampaignState>()(
         if (planet.type === "warp_gate") return false;
 
         const aimTile = tileIndexFromDir(aimDir);
-        const { tileIndex, exactPort } = resolveLandingTile(
+        const landing = resolveLandingTile(
           planet,
           aimTile,
           army.factionId,
           state.campaign.factions,
+          armyId,
         );
+        if (!landing) {
+          set({
+            playMoveHint:
+              "No empty landing hex nearby — detachments cannot stack",
+          });
+          return false;
+        }
+        const { tileIndex, exactPort } = landing;
         const dir = dirForTileIndex(tileIndex);
         const play = normalizeCampaignPlay(state.campaign.play);
 
@@ -5612,9 +5630,14 @@ export const useCampaignStore = create<CampaignState>()(
           );
           const tile =
             docks.find((t) => !occupied.has(t)) ??
-            docks[0] ??
-            maze.dockTiles[0] ??
-            1;
+            [...maze.walkable].find((t) => !occupied.has(t));
+          if (tile == null) {
+            set({
+              playMoveHint:
+                "No empty corridor tile to disembark onto — detachments cannot stack",
+            });
+            return false;
+          }
           placed = { ...placed, dir: placeArmyOnStationTile(tile) };
         }
         set((s) => {
@@ -6127,8 +6150,8 @@ export const useCampaignStore = create<CampaignState>()(
           }),
         ),
 
-      addTimelineEvent: () => {
-        const id = crypto.randomUUID();
+      addTimelineEvent: (givenId) => {
+        const id = givenId?.trim() || crypto.randomUUID();
         const events = get().campaign.timeline?.events ?? [];
         const frames = get().campaign.timeline?.frames ?? [];
         const lastEventSec = events.reduce(
@@ -6393,7 +6416,7 @@ export const useCampaignStore = create<CampaignState>()(
         }),
 
       addCharacter: (seed) => {
-        const id = crypto.randomUUID();
+        const id = seed?.id?.trim() || crypto.randomUUID();
         const character: CampaignCharacter = {
           id,
           name: seed?.name?.trim() || "New Character",
@@ -6515,7 +6538,7 @@ export const useCampaignStore = create<CampaignState>()(
         ),
 
       addBattleLogEntry: (theater, seed) => {
-        const id = crypto.randomUUID();
+        const id = seed?.id?.trim() || crypto.randomUUID();
         set((s) => {
           let locationLabel = seed?.locationLabel?.trim() ?? "";
           let planetId = seed?.planetId;
@@ -6649,7 +6672,7 @@ export const useCampaignStore = create<CampaignState>()(
         };
         if (playerEmailsByFactionId) {
           for (const [fid, email] of Object.entries(playerEmailsByFactionId)) {
-            if (email.trim().includes("@")) {
+            if (email.trim()) {
               emails[fid] = email.trim().toLowerCase();
             } else {
               delete emails[fid];
@@ -6713,20 +6736,65 @@ export const useCampaignStore = create<CampaignState>()(
         return true;
       },
 
-      setPlayerEmailForFaction: (factionId, email) =>
+      setPlayerEmailForFaction: (factionId, playerId) =>
         set((s) => {
           const play = normalizeCampaignPlay(s.campaign.play);
-          const next = { ...(play.playerEmailsByFactionId ?? {}) };
-          if (email && email.trim().includes("@")) {
-            next[factionId] = email.trim().toLowerCase();
-          } else {
-            delete next[factionId];
+          const seat = playerId?.trim().toLowerCase() || null;
+          if (play.active && !play.roundBreak && seat) {
+            return {
+              playMoveHint: "Factions can be reassigned once the current round ends",
+            };
           }
+          const next = { ...(play.playerEmailsByFactionId ?? {}) };
+          if (seat) next[factionId] = seat;
+          else delete next[factionId];
+          if (!play.roundBreak) {
+            return withCampaign(
+              s,
+              withPlay(s.campaign, { playerEmailsByFactionId: next }),
+            );
+          }
+          // Between rounds a new seating rebuilds the circle for the next round.
+          const turnOrder = interleavedPlayerTurnOrder(
+            s.campaign.factions,
+            next,
+            play.playerOrder,
+            play.turnOrder,
+          );
           return withCampaign(
             s,
-            withPlay(s.campaign, { playerEmailsByFactionId: next }),
+            withPlay(s.campaign, { playerEmailsByFactionId: next, turnOrder }),
           );
         }),
+
+      setFactionCoPlayers: (factionId, playerIds) =>
+        set((s) => {
+          const play = normalizeCampaignPlay(s.campaign.play);
+          const primary = play.playerEmailsByFactionId?.[factionId];
+          const ids = [
+            ...new Set(playerIds.map((p) => p.trim().toLowerCase())),
+          ].filter((p) => p && p !== primary);
+          const prev = play.coPlayersByFactionId?.[factionId] ?? [];
+          if (play.active && !play.roundBreak && ids.some((p) => !prev.includes(p))) {
+            return {
+              playMoveHint: "Factions can be reassigned once the current round ends",
+            };
+          }
+          const next = { ...(play.coPlayersByFactionId ?? {}) };
+          if (primary && ids.length > 0) next[factionId] = ids;
+          else delete next[factionId];
+          return withCampaign(s, withPlay(s.campaign, { coPlayersByFactionId: next }));
+        }),
+
+      setUnassignedFactionControl: (mode) =>
+        set((s) =>
+          withCampaign(
+            s,
+            withPlay(s.campaign, {
+              unassignedFactionControl: mode === "anyPlayer" ? "anyPlayer" : undefined,
+            }),
+          ),
+        ),
 
       syncPlayerRoster: ({ playerOrder, displayNames }) =>
         set((s) => {
@@ -6777,6 +6845,7 @@ export const useCampaignStore = create<CampaignState>()(
               ...normalizeCampaignPlay(s.campaign.play),
               active: false,
               activeFactionId: null,
+              roundBreak: false,
               fleetMovementUsed: {},
               fleetBattledIds: [],
               fleetLandingsUsed: {},
@@ -6797,7 +6866,7 @@ export const useCampaignStore = create<CampaignState>()(
       endTurn: () => {
         const state = get();
         const play = sanitizePlayFederationTurn(state.campaign);
-        if (!play.active || play.turnOrder.length === 0) return;
+        if (!play.active || play.roundBreak || play.turnOrder.length === 0) return;
 
         const currentId = play.activeFactionId;
         const idx = currentId
@@ -6806,13 +6875,38 @@ export const useCampaignStore = create<CampaignState>()(
         const nextIdx =
           idx < 0 ? 0 : (idx + 1) % play.turnOrder.length;
         const wrapped = idx >= 0 && nextIdx === 0;
-        const nextRound = wrapped ? play.round + 1 : play.round;
         const nextFactionId = play.turnOrder[nextIdx] ?? null;
+
+        if (wrapped) {
+          set((s) => ({
+            ...withCampaign(
+              s,
+              withHistoryCapture(
+                withPlay(s.campaign, {
+                  round: play.round + 1,
+                  turnOrder: play.turnOrder,
+                  activeFactionId: null,
+                  roundBreak: true,
+                  fleetMovementUsed: {},
+                  fleetBattledIds: [],
+                  fleetLandingsUsed: {},
+                  movedArmyIds: [],
+                  armyMovementUsed: {},
+                }),
+              ),
+            ),
+            fleetMoveModeId: null,
+            placingArmyId: null,
+            playBuildMode: null,
+            playMoveHint: `Round ${play.round} complete`,
+          }));
+          return;
+        }
 
         set((s) => {
           let campaign = withPlay(s.campaign, {
             active: true,
-            round: nextRound,
+            round: play.round,
             turnOrder: play.turnOrder,
             activeFactionId: nextFactionId,
             fleetMovementUsed: {},
@@ -6837,6 +6931,29 @@ export const useCampaignStore = create<CampaignState>()(
             placingArmyId: null,
             playBuildMode: null,
             playMoveHint: healHint,
+          };
+        });
+      },
+
+      startNextRound: () => {
+        const play = sanitizePlayFederationTurn(get().campaign);
+        if (!play.active || !play.roundBreak) return;
+        const firstFactionId = play.turnOrder[0] ?? null;
+        if (!firstFactionId) return;
+        set((s) => {
+          let campaign = withPlay(s.campaign, {
+            turnOrder: play.turnOrder,
+            activeFactionId: firstFactionId,
+            roundBreak: false,
+          });
+          const healed = applyWarCampHeals(campaign);
+          campaign = grantFederationTurnIncome(healed.campaign, firstFactionId);
+          return {
+            ...withCampaign(s, withHistoryCapture(campaign)),
+            playMoveHint:
+              healed.healedIds.length > 0
+                ? `${healed.healedIds.length} detachment${healed.healedIds.length === 1 ? "" : "s"} restored at War Camp`
+                : null,
           };
         });
       },
@@ -7065,7 +7182,13 @@ export const useCampaignStore = create<CampaignState>()(
         }));
         return shipId;
       },
-    }),
+    });
+
+function createAppStore() {
+  return create<CampaignState>()(
+  devtools(
+    persist(
+    campaignStateCreator,
     {
       name: "galaxy-campaign-map",
       version: 3,
@@ -7178,6 +7301,14 @@ export const useCampaignStore = create<CampaignState>()(
     },
   ),
 );
+}
+
+/**
+ * The browser's store. Not created on the server: Workers forbid random values
+ * at startup, and the server applies actions with its own headless store.
+ */
+export const useCampaignStore: ReturnType<typeof createAppStore> =
+  typeof window === "undefined" ? (undefined as never) : createAppStore();
 
 export function getDominantFactionForSystem(
   campaign: Campaign,

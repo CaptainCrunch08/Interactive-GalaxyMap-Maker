@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { FactionSwatch } from "../FactionSwatch";
 import { getSymbolCatalog } from "../../lib/symbolCatalog";
 import {
   factionSymbolIds,
@@ -15,7 +16,9 @@ import {
 } from "../../lib/modelCasualties";
 import { sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName } from "../../lib/territory";
+import { safeSymbolSrc } from "../../lib/symbolUrl";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Faction,
   FactionModelCategoryConfig,
@@ -60,6 +63,7 @@ function patchFactionModelCategory(
 }
 
 export function EditGalaxyFactionsPanel() {
+  const { ask, dialog } = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importForFactionId, setImportForFactionId] = useState<string | null>(
     null,
@@ -114,7 +118,7 @@ export function EditGalaxyFactionsPanel() {
           </h3>
           <p className="text-xs text-muted mt-1">
             Create factions, set colors, leaders, and symbols. Nest subfactions
-            under a banner (e.g. Blood Angels under Imperium) — territory and
+            under a banner (e.g. a knightly order under the Solar Concord) — territory and
             cities share the banner color; fleets and detachments keep their own.
           </p>
         </div>
@@ -152,6 +156,11 @@ export function EditGalaxyFactionsPanel() {
                 key={f.id}
                 className="hud-panel p-4 space-y-3 border border-panel-border"
               >
+                <p className="text-[10px] text-muted leading-snug">
+                  Maps also show the faction name. Very dark or pale colours can
+                  be hard to see on territory overlays. The colour itself is not
+                  restricted.
+                </p>
                 <div className="flex gap-3 items-center">
                   <input
                     type="color"
@@ -160,6 +169,7 @@ export function EditGalaxyFactionsPanel() {
                     onChange={(e) =>
                       updateFaction(f.id, { color: e.target.value })
                     }
+                    aria-label={`${f.name} colour`}
                     title={
                       parent
                         ? "Unit color (fleets / detachments)"
@@ -169,21 +179,21 @@ export function EditGalaxyFactionsPanel() {
                   <input
                     className={inputClass + " flex-1"}
                     value={f.name}
+                    aria-label="Faction name"
                     onChange={(e) =>
                       updateFaction(f.id, { name: e.target.value })
                     }
                   />
                   <button
                     type="button"
-                    className="text-xs text-crimson shrink-0 hud-btn"
+                    className="text-xs text-danger shrink-0 hud-btn"
                     onClick={() => {
-                      if (
-                        confirm(
-                          `Delete faction “${f.name}”? Ownership and armies for this faction will be cleared.`,
-                        )
-                      ) {
-                        deleteFaction(f.id);
-                      }
+                      void ask(
+                        `Delete faction “${f.name}”? Ownership and armies for this faction will be cleared.`,
+                        { title: "Delete faction", confirmLabel: "Delete" },
+                      ).then((ok) => {
+                        if (ok) deleteFaction(f.id);
+                      });
                     }}
                   >
                     Delete
@@ -212,10 +222,7 @@ export function EditGalaxyFactionsPanel() {
                   {parent ? (
                     <span className="mt-1 flex items-center gap-1.5 text-[10px] text-muted normal-case tracking-normal">
                       Territory / cities paint as
-                      <span
-                        className="inline-block w-2.5 h-2.5 rounded-full border border-white/20"
-                        style={{ background: parent.color }}
-                      />
+                      <FactionSwatch color={parent.color} />
                       {parent.name}
                     </span>
                   ) : children.length > 0 ? (
@@ -328,7 +335,7 @@ export function EditGalaxyFactionsPanel() {
                             }`}
                           >
                             <img
-                              src={sym.imageDataUrl}
+                              src={safeSymbolSrc(sym.imageDataUrl)}
                               alt=""
                               className="w-9 h-9 object-contain rounded bg-void/60 border border-panel-border"
                             />
@@ -437,7 +444,7 @@ export function EditGalaxyFactionsPanel() {
                           }
                         >
                           <img
-                            src={c.imageDataUrl}
+                            src={safeSymbolSrc(c.imageDataUrl)}
                             alt={c.name}
                             className="w-full h-full object-contain"
                           />
@@ -495,7 +502,7 @@ export function EditGalaxyFactionsPanel() {
                   className="flex items-center gap-2 rounded border border-panel-border/80 p-1.5"
                 >
                   <img
-                    src={sym.imageDataUrl}
+                    src={safeSymbolSrc(sym.imageDataUrl)}
                     alt=""
                     className="w-9 h-9 object-contain rounded bg-void/60 border border-panel-border"
                   />
@@ -512,7 +519,7 @@ export function EditGalaxyFactionsPanel() {
                   </span>
                   <button
                     type="button"
-                    className="text-xs text-crimson shrink-0"
+                    className="text-xs text-danger shrink-0"
                     onClick={() => deleteSymbol(sym.id)}
                   >
                     ×
@@ -562,6 +569,7 @@ export function EditGalaxyFactionsPanel() {
           setImportForFactionId(null);
         }}
       />
+      {dialog}
     </div>
   );
 }

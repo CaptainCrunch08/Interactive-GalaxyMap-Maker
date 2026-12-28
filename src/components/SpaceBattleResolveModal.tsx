@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { fleetPower, fleetPowerCap, hasFlagship } from "../lib/fleetPower";
 import { classifySpaceBattleVictory } from "../lib/spaceBattle";
@@ -33,6 +34,7 @@ export function SpaceBattleResolveModal() {
   const [defenderWiped, setDefenderWiped] = useState(false);
   const [attackerFsGone, setAttackerFsGone] = useState(false);
   const [defenderFsGone, setDefenderFsGone] = useState(false);
+  const panel = useDialogFocus(Boolean(pending && attacker && defender), close);
 
   if (!pending || !attacker || !defender) return null;
 
@@ -49,10 +51,17 @@ export function SpaceBattleResolveModal() {
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-void/80 p-4">
-      <div className="w-full max-w-lg rounded border border-panel-border bg-panel shadow-xl p-5 space-y-4">
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="space-battle-title"
+        tabIndex={-1}
+        className="w-full max-w-lg rounded border border-panel-border bg-panel shadow-xl p-5 space-y-4 outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-display text-lg text-star">Space battle</h3>
+            <h3 id="space-battle-title" className="font-display text-lg text-star">Space battle</h3>
             <p className="text-[11px] text-muted mt-0.5">
               {locationLabel(campaign, attacker.location)}
             </p>

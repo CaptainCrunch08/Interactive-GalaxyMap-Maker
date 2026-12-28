@@ -236,39 +236,27 @@ export const VICTORY_KIND_OPTIONS: readonly VictoryKind[] = [
   "epochal",
 ];
 
-/**
- * Imperial campaign date: day.month.year.M41 (e.g. 05.07.026.M41).
- * Year is three digits (Gregorian year mod 1000). Local calendar components.
- */
+/** Campaign date: DD.MM.YYYY from local calendar components. */
 export function formatBattleDate(d = new Date()): string {
   const dd = String(d.getDate()).padStart(2, "0");
   const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyy = String(d.getFullYear() % 1000).padStart(3, "0");
-  return `${dd}.${mm}.${yyy}.M41`;
+  return `${dd}.${mm}.${d.getFullYear()}`;
 }
 
 /**
- * Sortable key for DD.MM.YYY.M41 (and close variants). Higher = later in time.
- * Undated / unparseable → 0 (sorts as earliest).
+ * Sortable key for DD.MM.YYYY. Higher = later in time. Older saves wrote
+ * DD.MM.YYY.Mnn with YYY = Gregorian year mod 1000 under suffix M41, so that
+ * suffix maps back onto the 2000s. Undated / unparseable → 0 (earliest).
  */
 export function battleDateSortKey(date: string | undefined | null): number {
   const t = date?.trim() ?? "";
-  const m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{1,4})\.(M\d{1,2})$/i);
+  const m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{1,4})(?:\.M(\d{1,2}))?$/i);
   if (!m) return 0;
   const day = Number(m[1]);
   const month = Number(m[2]);
-  const year = Number(m[3]);
-  const mill = Number(m[4]!.slice(1));
-  if (
-    !Number.isFinite(day) ||
-    !Number.isFinite(month) ||
-    !Number.isFinite(year) ||
-    !Number.isFinite(mill)
-  ) {
-    return 0;
-  }
-  // mill · year · month · day — year may be 2–4 digits in hand-edited logs
-  return mill * 1_000_000_000 + year * 10_000 + month * 100 + day;
+  let year = Number(m[3]);
+  if (m[4] != null) year = (Number(m[4]) - 39) * 1000 + (year % 1000);
+  return year * 10_000 + month * 100 + day;
 }
 
 export function buildBattleRecord(args: {

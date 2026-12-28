@@ -107,7 +107,7 @@ export interface Faction {
   name: string;
   color: string;
   /**
-   * Optional banner this faction serves under (e.g. Blood Angels → Imperium).
+   * Optional banner this faction serves under (e.g. a knightly order → its empire).
    * Territory borders and city paints use the banner's color; fleets and
    * detachments keep this faction's own color. Omit / clear for a root banner.
    */
@@ -205,7 +205,7 @@ export interface CampaignCharacter {
   factionId?: string;
   /**
    * Extra org / chapter / regiment shown before the faction
-   * (e.g. "Blood Angels", "Cadian 117th Scout Platoon").
+   * (e.g. "Order of the Lantern", "117th Scout Platoon").
    */
   affiliation?: string;
   status: CharacterStatus;
@@ -394,7 +394,7 @@ export interface CampaignBattleLogEntry extends BattleEntry {
   planetId?: string;
   systemId?: string;
   /**
-   * Optional chronicle title (e.g. "Fall of Cadia").
+   * Optional chronicle title (e.g. "Fall of the Gate").
    * When set, shown as the primary label; location sits beneath.
    */
   name?: string;
@@ -406,6 +406,7 @@ export interface CampaignBattleLogEntry extends BattleEntry {
 
 export type GalaxyOverviewTab =
   | "strategic"
+  | "systems"
   | "factions"
   | "planets"
   | "characters"
@@ -664,6 +665,11 @@ export interface CampaignPlay {
   turnOrder: string[];
   activeFactionId: string | null;
   /**
+   * Between rounds: `round` is the upcoming round, nobody is active, and the
+   * owner may reassign factions before starting it. Absent when false.
+   */
+  roundBreak?: boolean;
+  /**
    * Move points each fleet has already spent this turn
    * (cap = FLEET_MOVE_POINTS).
    */
@@ -698,10 +704,13 @@ export interface CampaignPlay {
    */
   incomePaidThroughRound?: Record<string, number>;
   /**
-   * Banner faction id → player identity (Access email or guest id).
-   * When set, only that identity (or the map owner) may save during that turn.
+   * Banner faction id → campaign player id of the seated player (the key name
+   * predates player ids). Players may only save during their faction's turn;
+   * the owner and game masters may always save.
    */
   playerEmailsByFactionId?: Record<string, string>;
+  /** Banner faction id → additional players sharing that faction's seat. */
+  coPlayersByFactionId?: Record<string, string[]>;
   /**
    * Preferred rotation order of player identities for interleaved turns.
    * Owner first, then join order — used when building turnOrder on Start.
@@ -709,6 +718,11 @@ export interface CampaignPlay {
   playerOrder?: string[];
   /** Player identity → custom display name (synced in the campaign JSON). */
   playerDisplayNamesById?: Record<string, string>;
+  /**
+   * Who may play a faction that has no seat. Absent or `"runners"`: only the
+   * Owner and Game Masters. `"anyPlayer"`: any campaign player.
+   */
+  unassignedFactionControl?: "runners" | "anyPlayer";
 }
 
 export interface Campaign {
@@ -769,11 +783,11 @@ export type TerritoryMode =
   | "voronoi_shaky";
 
 export const PLANET_TYPE_LABELS: Record<PlanetType, string> = {
-  hive: "Hive World",
-  forge: "Forge World",
-  agri: "Agri World",
-  death: "Death World",
-  shrine: "Shrine World",
+  hive: "Megacity World",
+  forge: "Foundry World",
+  agri: "Farm World",
+  death: "Hostile World",
+  shrine: "Temple World",
   feudal: "Feudal World",
   fortress: "Fortress World",
   homeworld: "Homeworld",
@@ -867,12 +881,12 @@ export const STAR_CLASS_ORDER: StarClass[] = [
 ];
 
 export const DISTRICT_KIND_LABELS: Record<DistrictKind, string> = {
-  spire: "Hive Spire",
-  underhive: "Underhive",
+  spire: "Arcology",
+  underhive: "Undercity",
   domed_habitat: "Domed Habitat",
   docks: "Space Port",
   bastion: "Bastion",
-  manufactorum: "Manufactorum",
+  manufactorum: "Factory",
   camp: "War Camp",
   cathedral: "Cathedral",
   reliquary: "Reliquary",
@@ -1038,10 +1052,25 @@ export function normalizeCampaignPlay(
     play.playerEmailsByFactionId &&
     typeof play.playerEmailsByFactionId === "object"
   ) {
-    for (const [id, email] of Object.entries(play.playerEmailsByFactionId)) {
-      if (typeof email === "string" && email.trim().includes("@")) {
-        playerEmailsByFactionId[id] = email.trim().toLowerCase();
+    for (const [id, player] of Object.entries(play.playerEmailsByFactionId)) {
+      if (typeof player === "string" && player.trim()) {
+        playerEmailsByFactionId[id] = player.trim().toLowerCase();
       }
+    }
+  }
+  const coPlayersByFactionId: Record<string, string[]> = {};
+  if (play.coPlayersByFactionId && typeof play.coPlayersByFactionId === "object") {
+    for (const [id, list] of Object.entries(play.coPlayersByFactionId)) {
+      if (!playerEmailsByFactionId[id] || !Array.isArray(list)) continue;
+      const ids = [
+        ...new Set(
+          list
+            .filter((p): p is string => typeof p === "string")
+            .map((p) => p.trim().toLowerCase())
+            .filter((p) => p && p !== playerEmailsByFactionId[id]),
+        ),
+      ];
+      if (ids.length > 0) coPlayersByFactionId[id] = ids;
     }
   }
   const playerOrder: string[] = [];
@@ -1082,6 +1111,7 @@ export function normalizeCampaignPlay(
       : [],
     activeFactionId:
       typeof play.activeFactionId === "string" ? play.activeFactionId : null,
+    ...(play.active && play.roundBreak ? { roundBreak: true } : {}),
     fleetMovementUsed,
     fleetBattledIds: Array.isArray(play.fleetBattledIds)
       ? play.fleetBattledIds.filter((id): id is string => typeof id === "string")
@@ -1094,7 +1124,11 @@ export function normalizeCampaignPlay(
     armyCampEnteredRound,
     incomePaidThroughRound,
     playerEmailsByFactionId,
+    ...(Object.keys(coPlayersByFactionId).length > 0 ? { coPlayersByFactionId } : {}),
     playerOrder,
     playerDisplayNamesById,
+    ...(play.unassignedFactionControl === "anyPlayer"
+      ? { unassignedFactionControl: "anyPlayer" as const }
+      : {}),
   };
 }

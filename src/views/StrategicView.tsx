@@ -35,8 +35,16 @@ import { VICTORY_KIND_LABELS } from "../lib/battleResolve";
 import { StationMapView } from "./StationMapView";
 import { supportsStrategicSurface } from "../lib/planetClass";
 import { settlementTileSet } from "../lib/settlements";
+import { HexTileNavigator } from "../components/strategic/HexTileNavigator";
+import { CollapsibleHudPanel } from "../components/strategic/CollapsibleHudPanel";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
 import { planetControllerContribution } from "../lib/districtBuffs";
+import {
+  STRATEGIC_HINT_ID,
+  dismissHint,
+  isHintDismissed,
+  strategicHintPlayerKey,
+} from "../lib/dismissedHints";
 
 export function StrategicView() {
   const campaign = useCampaignStore((s) => s.campaign);
@@ -56,6 +64,8 @@ export function StrategicView() {
   const surfacePlaceMode = useCampaignStore((s) => s.surfacePlaceMode);
   const playBuildMode = useCampaignStore((s) => s.playBuildMode);
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
+  const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
+  const activeMapId = useCampaignStore((s) => s.activeMapId);
   const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
   const galaxyEditorTab = useCampaignStore((s) => s.galaxyEditorTab);
   const selectSettlement = useCampaignStore((s) => s.selectSettlement);
@@ -96,6 +106,8 @@ export function StrategicView() {
   const [selectedFamousBattleId, setSelectedFamousBattleId] = useState<
     string | null
   >(null);
+  const [hoveredHex, setHoveredHex] = useState<number | null>(null);
+  const [selectedHex, setSelectedHex] = useState<number | null>(null);
   const [regenTilesOpen, setRegenTilesOpen] = useState(false);
   const [selectAllTilesOpen, setSelectAllTilesOpen] = useState(false);
 
@@ -119,9 +131,44 @@ export function StrategicView() {
   const controlLabel = planetOwnership
     ? planetOwnershipLabel(planetOwnership)
     : "Unclaimed";
+  const cities = planet?.cities ?? [];
+  const structures = planet?.structures ?? [];
+  const independentDistricts = planet?.independentDistricts ?? [];
+  const tileTerrain = planet?.tileTerrain ?? {};
+  const settlementReservedTiles = useMemo(
+    () => [...settlementTileSet(cities, structures, independentDistricts)],
+    [cities, structures, independentDistricts],
+  );
+  const cityHubTiles = useMemo(
+    () => cities.map((c) => c.tileIndex),
+    [cities],
+  );
+  const legend = useMemo(
+    () =>
+      planet
+        ? activeTerrainLegend(
+            planet.id,
+            planet.classification,
+            planet.type,
+            tileTerrain,
+          )
+        : [],
+    [planet, tileTerrain],
+  );
+  const currentTerrainPercents = useMemo(
+    () =>
+      regenTilesOpen && planet
+        ? terrainPercentsOnPlanet(planet)
+        : null,
+    // Recompute when the dialog opens so sliders match the live map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional open gate
+    [regenTilesOpen, planet?.id, planet?.classification, planet?.type, tileTerrain],
+  );
 
   useEffect(() => {
     setSelectedFamousBattleId(null);
+    setHoveredHex(null);
+    setSelectedHex(null);
   }, [planet?.id]);
 
   useEffect(() => {
@@ -146,6 +193,19 @@ export function StrategicView() {
       enterPlanet(planet.id);
     }
   }, [planet, enterPlanet]);
+
+  const hintPlay = normalizeCampaignPlay(campaign.play);
+  const hintPlayerKey = strategicHintPlayerKey({
+    cloudPlayerId: cloudUserEmail,
+    mapId: activeMapId,
+    factionId: hintPlay.active ? hintPlay.activeFactionId : null,
+  });
+  const [hintDismissed, setHintDismissed] = useState(() =>
+    isHintDismissed(hintPlayerKey, STRATEGIC_HINT_ID),
+  );
+  useEffect(() => {
+    setHintDismissed(isHintDismissed(hintPlayerKey, STRATEGIC_HINT_ID));
+  }, [hintPlayerKey]);
 
   if (!planet) {
     return (
@@ -177,43 +237,7 @@ export function StrategicView() {
     turnFactionId != null
       ? planetControllerContribution(campaign, planet, turnFactionId)
       : null;
-  const cities = planet.cities ?? [];
-  const structures = planet.structures ?? [];
-  const settlementReservedTiles = useMemo(
-    () => [
-      ...settlementTileSet(
-        cities,
-        structures,
-        planet.independentDistricts ?? [],
-      ),
-    ],
-    [cities, structures, planet.independentDistricts],
-  );
-  const cityHubTiles = useMemo(
-    () => cities.map((c) => c.tileIndex),
-    [cities],
-  );
   const tileClaims = planet.tileClaims ?? {};
-  const tileTerrain = planet.tileTerrain ?? {};
-  const legend = useMemo(
-    () =>
-      activeTerrainLegend(
-        planet.id,
-        planet.classification,
-        planet.type,
-        tileTerrain,
-      ),
-    [planet.id, planet.classification, planet.type, tileTerrain],
-  );
-  const currentTerrainPercents = useMemo(
-    () =>
-      regenTilesOpen
-        ? terrainPercentsOnPlanet(planet)
-        : null,
-    // Recompute when the dialog opens so sliders match the live map.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional open gate
-    [regenTilesOpen, planet.id, planet.classification, planet.type, tileTerrain],
-  );
   const armies = planet.armies ?? [];
   const famousBattleSites = planet.famousBattleSites ?? [];
   const selectedFamousBattle =
@@ -279,23 +303,23 @@ export function StrategicView() {
     hint = selectedDistrictWarnings.join(" · ");
   else if (playBuildMode?.kind === "manufactorum")
     hint =
-      "Click a free wasteland, crater, agri, iron-rich, urban, or chem-spill hex within 2 of the city (any hex on forge worlds)";
+      "Click a free wasteland, crater, agri, iron-rich, urban, or chem-spill hex within 2 of the city (any hex on foundry worlds)";
   else if (playBuildMode?.kind === "bastion")
     hint = "Click a free hex within 2 of the city to build a bastion (+10% STR on hex)";
   else if (playBuildMode?.kind === "outpost")
     hint = "Click a free hex to build an outpost (+1% STR on/adjacent when owned)";
   else if (playBuildMode?.kind === "spire")
     hint =
-      "Click a free hex within 2 of the city to build a Hive Spire (+2 AP; not next to another spire)";
+      "Click a free hex within 2 of the city to build an Arcology (+2 AP; not next to another arcology)";
   else if (playBuildMode?.kind === "underhive")
     hint =
-      "Click a free hex within 2 of the city, adjacent to a Hive Spire, to build an Underhive (+1 AP)";
+      "Click a free hex within 2 of the city, adjacent to an Arcology, to build an Undercity (+1 AP)";
   else if (playBuildMode?.kind === "domed_habitat")
     hint =
       "Click a free hex within 2 of the city to build a Domed Habitat (+1 AP)";
   else if (playBuildMode?.kind === "ore_mine")
     hint =
-      "Click a free crater or iron-rich hex to build an ore mine (+5 BP when linked to a manufactorum)";
+      "Click a free crater or iron-rich hex to build an ore mine (+5 BP when linked to a factory)";
   else if (playBuildMode?.kind === "demolish")
     hint = "Click an owned district/structure to demolish it for half its build cost";
   else if (placingArmyId && orbitLandingArmyId === placingArmyId)
@@ -318,9 +342,9 @@ export function StrategicView() {
     } else {
       const rule =
         surfacePlaceMode.districtKind === "spire"
-          ? " (not adjacent to another Hive Spire)"
+          ? " (not adjacent to another Arcology)"
           : surfacePlaceMode.districtKind === "underhive"
-            ? " (must be adjacent to a Hive Spire)"
+            ? " (must be adjacent to an Arcology)"
             : "";
       hint = districtParent
         ? `Click a free hex within 2 of ${districtParent.name} to place ${kindLabel}${rule}`
@@ -348,7 +372,7 @@ export function StrategicView() {
       : null;
 
   return (
-    <div className="relative h-full w-full galaxy-bg overflow-hidden flex flex-col">
+    <div className="@container/strategic relative h-full w-full galaxy-bg overflow-hidden flex flex-col">
       <div className="galaxy-nebula pointer-events-none absolute inset-0 opacity-50" />
 
       <div className="relative z-[1] shrink-0 px-4 pt-3 pb-1 text-center">
@@ -372,7 +396,17 @@ export function StrategicView() {
         </p>
       </div>
 
-      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2">
+      <div className="relative z-[1] flex-1 min-h-0 px-2 pb-2 flex flex-col @min-[56rem]/strategic:block">
+        <div className="w-full @min-[56rem]/strategic:absolute @min-[56rem]/strategic:top-0 @min-[56rem]/strategic:left-2 @min-[56rem]/strategic:z-[3] @min-[56rem]/strategic:w-64 shrink-0 overflow-hidden flex flex-col min-h-0 max-h-[min(32cqh,14rem)] @min-[56rem]/strategic:max-h-[calc(100%-0.5rem)]">
+          <HexTileNavigator
+            planet={planet}
+            collapsible
+            selectedTileIndex={selectedHex}
+            onHoverTile={setHoveredHex}
+            onSelectedTileChange={setSelectedHex}
+          />
+        </div>
+        <div className="relative flex-1 min-w-0 min-h-[16rem] @min-[56rem]/strategic:min-h-0 @min-[56rem]/strategic:absolute @min-[56rem]/strategic:inset-0">
         <HexPlanet
           planetId={planet.id}
           planetType={planet.type}
@@ -401,6 +435,9 @@ export function StrategicView() {
             surfacePlaceMode != null || playBuildMode != null
           }
           surfaceEraseActive={surfacePlaceMode?.kind === "erase"}
+          hoveredTileIndex={hoveredHex}
+          selectedTileIndex={selectedHex}
+          onSelectTile={setSelectedHex}
           onSelectSettlement={(cityId, districtId) => {
             setSelectedFamousBattleId(null);
             selectSettlement(cityId, districtId);
@@ -522,25 +559,22 @@ export function StrategicView() {
             );
           }}
         />
-      </div>
 
       {play.active && turnContribution && turnFaction && (
-        <div className="absolute top-16 left-4 z-[3] pointer-events-none">
-          <div className="hud-panel pointer-events-auto w-[min(15.5rem,calc(100vw-2rem))] px-3 py-2.5 space-y-2 border border-panel-border/80">
-            <div className="flex items-center gap-2">
+        <div className="absolute top-2 left-2 z-[3] pointer-events-none @min-[56rem]/strategic:left-[17.5rem]">
+          <CollapsibleHudPanel
+            title="Your yield"
+            subtitle={`${turnFaction.name} · ${planet.name}`}
+            className="w-[min(15.5rem,calc(100%-1rem))] border border-panel-border/80"
+            bodyClassName="px-3 pb-2.5 space-y-2"
+            leading={
               <span
                 className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
                 style={{ background: turnFaction.color }}
+                aria-hidden
               />
-              <div className="min-w-0">
-                <p className="font-display text-[10px] uppercase tracking-[0.16em] text-cyan truncate">
-                  Your yield
-                </p>
-                <p className="text-[10px] text-muted truncate">
-                  {turnFaction.name} · {planet.name}
-                </p>
-              </div>
-            </div>
+            }
+          >
             <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[11px]">
               <dt className="text-muted">Activation</dt>
               <dd className="text-star text-right tabular-nums">
@@ -572,8 +606,8 @@ export function StrategicView() {
               )}
               {turnContribution.manufactorums > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan/10 text-cyan">
-                  {turnContribution.manufactorums} manufactorum
-                  {turnContribution.manufactorums === 1 ? "" : "s"}
+                  {turnContribution.manufactorums} factor
+                  {turnContribution.manufactorums === 1 ? "y" : "ies"}
                 </span>
               )}
               {turnContribution.oreBoost > 0 && (
@@ -610,22 +644,19 @@ export function StrategicView() {
                   </span>
                 )}
             </div>
-          </div>
+          </CollapsibleHudPanel>
         </div>
       )}
 
       {selectedFamousBattle && (
-        <div className="absolute left-1/2 top-[4.5rem] z-[3] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 pointer-events-auto">
-          <div className="hud-panel border border-brass/40 bg-void/95 px-4 py-3 shadow-lg shadow-black/40">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-display text-[10px] uppercase tracking-[0.2em] text-brass">
-                  Site of a Famous Battle
-                </p>
-                <h2 className="font-display mt-1 text-sm uppercase tracking-wider text-cyan">
-                  {VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
-                </h2>
-              </div>
+        <div className="absolute left-1/2 top-2 z-[3] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 pointer-events-auto">
+          <CollapsibleHudPanel
+            title="Site of a Famous Battle"
+            subtitle={VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
+            className="border border-brass/40 bg-void/95 shadow-lg shadow-black/40"
+            bodyClassName="px-4 pb-3"
+
+            headerRight={
               <button
                 type="button"
                 className="hud-btn shrink-0 text-[10px]"
@@ -634,8 +665,12 @@ export function StrategicView() {
               >
                 Close
               </button>
-            </div>
-            <dl className="mt-3 space-y-1.5 text-[11px] text-fog/90">
+            }
+          >
+            <h3 className="font-display mb-2 text-sm uppercase tracking-wider text-cyan">
+              {VICTORY_KIND_LABELS[selectedFamousBattle.tier]}
+            </h3>
+            <dl className="space-y-1.5 text-[11px] text-fog/90">
               <div className="flex justify-between gap-3">
                 <dt className="text-brass/80">Date</dt>
                 <dd className="text-right text-fog">
@@ -674,17 +709,19 @@ export function StrategicView() {
               A lasting monument to a battle won against the odds on{" "}
               {planet.name}.
             </p>
-          </div>
+          </CollapsibleHudPanel>
         </div>
       )}
 
       {/* Right rail: place / paint / legend stacked so they never overlap. */}
-      <div className="absolute top-16 bottom-3 right-4 z-[2] flex w-[18rem] flex-col gap-2 pointer-events-none">
+      <div className="absolute top-2 bottom-2 right-2 z-[2] flex w-[min(18rem,calc(100%-1rem))] flex-col gap-2 pointer-events-none">
         {editTerrain && (
-          <div className="hud-panel pointer-events-auto min-h-0 flex-1 overflow-y-auto px-3 py-2 text-[10px] space-y-2">
-            <p className="font-display uppercase tracking-wider text-cyan">
-              Place on surface
-            </p>
+          <CollapsibleHudPanel
+            title="Place on surface"
+            grow
+            className="overflow-hidden flex flex-col text-[10px]"
+            bodyClassName="px-3 pb-2 space-y-2 overflow-y-auto min-h-0 flex-1"
+          >
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -794,14 +831,15 @@ export function StrategicView() {
                 ))}
               </div>
             </div>
-          </div>
+          </CollapsibleHudPanel>
         )}
 
         {editTerrain && (
-          <div className="hud-panel pointer-events-auto shrink-0 px-3 py-2 text-[10px] space-y-2 max-h-[38%] overflow-y-auto">
-            <p className="font-display uppercase tracking-wider text-cyan">
-              Paint tile type
-            </p>
+          <CollapsibleHudPanel
+            title="Paint tile type"
+            className="max-h-[38%] overflow-hidden flex flex-col text-[10px]"
+            bodyClassName="px-3 pb-2 space-y-2 overflow-y-auto min-h-0 flex-1"
+          >
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -847,7 +885,7 @@ export function StrategicView() {
               {Object.keys(tileTerrain).length > 0 && (
                 <button
                   type="button"
-                  className="hud-btn text-crimson"
+                  className="hud-btn text-danger"
                   onClick={() => clearTileTerrain(planet.id)}
                 >
                   Clear all
@@ -878,13 +916,14 @@ export function StrategicView() {
                 </button>
               ))}
             </div>
-          </div>
+          </CollapsibleHudPanel>
         )}
 
-        <div className="hud-panel pointer-events-auto shrink-0 px-3 py-2 text-[10px] space-y-1 min-w-[9rem] self-end">
-          <p className="font-display uppercase tracking-wider text-cyan mb-1">
-            Terrain
-          </p>
+        <CollapsibleHudPanel
+          title="Terrain"
+          className="min-w-[9rem] self-end text-[10px]"
+          bodyClassName="px-3 pb-2 space-y-1"
+        >
           {legend.length === 0 ? (
             <p className="text-muted">No terrain sampled.</p>
           ) : (
@@ -898,12 +937,33 @@ export function StrategicView() {
               </div>
             ))
           )}
-        </div>
+        </CollapsibleHudPanel>
       </div>
 
-      <div className="absolute bottom-3 left-4 z-[2] pointer-events-none">
-        <div className="hud-panel px-3 py-1.5 text-[11px] text-muted max-w-[min(28rem,calc(100vw-20rem))]">
+      {!hintDismissed && (
+      <div className="absolute bottom-2 left-2 right-2 z-[2] pointer-events-none @min-[56rem]/strategic:left-[17.5rem] @min-[56rem]/strategic:right-[min(19.5rem,calc(100%-1rem))]">
+        <CollapsibleHudPanel
+          title="Hint"
+          className="max-w-[min(28rem,100%)]"
+          bodyClassName="px-3 pb-1.5 text-[11px] text-muted"
+          headerRight={
+            <button
+              type="button"
+              className="icon-btn text-muted hover:text-cyan"
+              aria-label="Dismiss hint"
+              onClick={() => {
+                dismissHint(hintPlayerKey, STRATEGIC_HINT_ID);
+                setHintDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          }
+        >
           {hint}
+        </CollapsibleHudPanel>
+      </div>
+      )}
         </div>
       </div>
 

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy · Galaxy Map Maker</title>
+    <link rel="stylesheet" href="/policy.css" />
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← Galaxy Map Maker</a></p>
+      <h1>Privacy</h1>
+      <p class="draft">
+        Draft dated 27 December 2026. This page is not approved for public launch.
+        The operator’s legal name, mailing address, and DMCA registration details
+        are still pending. This draft is not a claim of legal compliance.
+      </p>
+
+      <h2>Who operates the site</h2>
+      <p>
+        Galaxy Map Maker is an independent website at galaxymapmaker.com, operated by
+        an individual based in Washington State. The operator’s legal name will be
+        added before the policies are approved. The public contact email is
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
+        A mailing address has not been published.
+      </p>
+
+      <h2>Information collected and why</h2>
+      <ul>
+        <li>
+          <strong>Google sign-in.</strong> The site receives a Google account identifier, email
+          address, and name from Google Identity Services. It does not request Gmail, Drive,
+          contacts, or other Google data. The Google identifier links the account. Email is used
+          for tester approval and account display. Accounts are never linked by email alone.
+        </li>
+        <li>
+          <strong>Account records.</strong> The service stores an internal account id, Google
+          identifier, email, display name, account status, sign-in times, the accepted terms
+          version and time, and the eligibility requirements the account met and when.
+        </li>
+        <li>
+          <strong>Eligibility answers.</strong> Before a new account is created, and once for
+          each existing account, the site asks for an age in years and a country or territory of residence.
+          The server checks the answers and discards them. It does not store the age, a birth
+          date, or an address. If the answers meet the current requirements, it stores which
+          requirements were met (for example, minimum age 18 and United States) and the time.
+          While only one country is eligible, that record implies the country that was given. If
+          the answers do not meet the requirements, nothing is added to the database except the
+          short-lived request counter described below.
+        </li>
+        <li>
+          <strong>Approximate location for new accounts.</strong> Cloudflare estimates a country
+          from the network address of each request. The site compares that estimate with the
+          eligible countries when a new account is requested. The application does not store it.
+        </li>
+        <li>
+          <strong>Sessions.</strong> A hashed session token, creation time, refresh time, and
+          expiry are stored. The browser holds an HttpOnly session cookie.
+        </li>
+        <li>
+          <strong>Campaigns.</strong> Cloud galaxies, revision history, invite links, membership,
+          campaign-specific player ids, display names chosen for a galaxy, and gameplay action
+          ids are stored so the campaign can be saved and shared. Invite tokens are stored so the
+          owner can copy the current link.
+        </li>
+        <li>
+          <strong>Tester approval.</strong> While registration is closed, approved tester email
+          addresses are stored so those people can create an account.
+        </li>
+        <li>
+          <strong>Abuse prevention and reports.</strong> Short-lived request counters are keyed by account or
+          by a hash of the network address. Raw IP addresses are not stored in the application
+          database. Reports sent to the contact email are kept in that mailbox so the operator
+          can review them.
+        </li>
+        <li>
+          <strong>Browser storage.</strong> Signed-out galaxies stay in this browser. Each signed-in
+          account has its own cache, sync records, and pending gameplay actions.
+        </li>
+        <li>
+          <strong>User-generated content.</strong> Campaign files can contain names, notes, battle
+          records, and other text the user enters.
+        </li>
+      </ul>
+
+      <h2>Hosting and processors</h2>
+      <p>
+        The site is hosted on Cloudflare Pages, with campaign metadata in Cloudflare D1 and
+        campaign files in Cloudflare R2. Cloudflare processes requests, security logs, and
+        infrastructure data as the host, including IP address, user agent, and request metadata
+        needed to deliver and protect the site. Google processes the sign-in flow when a user
+        chooses Google sign-in. Fonts are served from this site. The application does not load
+        advertising scripts, marketing scripts, or analytics scripts. The operator does not send
+        marketing email.
+      </p>
+
+      <h2>Sharing</h2>
+      <p>
+        People invited to a galaxy can see that galaxy’s campaign content and the display names
+        of members. They do not receive other members’ account ids or email addresses. Invite
+        links grant player or spectator access until they expire or are revoked.
+        The operator may review account and campaign information when responding to a privacy,
+        copyright, abuse, or eligibility report, or when required by law.
+      </p>
+
+      <h2>Cookies, sign-in, and local storage</h2>
+      <ul>
+        <li><code>__Host-gmm_session</code> — essential sign-in session. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_login</code> — short-lived Google sign-in nonce. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_eligibility</code> — random single-use token showing that the eligibility questions were passed. Lasts up to 30 minutes and is cleared at sign-in. HttpOnly, Secure, SameSite=Strict.</li>
+        <li><code>__Host-gmm_eligibility_hold</code> — set for 24 hours after answers that do not meet the requirements, so the questions cannot simply be answered again. It holds no answers. HttpOnly, Secure, SameSite=Strict.</li>
+        <li>Local storage keys for the signed-out workspace, each account cache, sync state, pending actions, and an optional guest display name.</li>
+      </ul>
+      <p>
+        These cookies and local storage are used to provide the editor, sign-in, and cloud-save
+        functions the visitor requests. The application does not set advertising cookies and does
+        not use a consent banner for these essential cookies.
+      </p>
+      <p>
+        Google Identity Services loads only when a Google sign-in button is shown. Google may set
+        its own cookies and process the sign-in under Google’s policies. The site does not control
+        those cookies. A visitor who does not open sign-in does not load that Google script.
+      </p>
+
+      <h2>Do Not Track and other parties</h2>
+      <p>
+        This site does not collect personal information about a visitor’s online activities over
+        time and across third-party websites or online services. It does not respond differently
+        when a browser sends a Do Not Track signal, because it does not engage in that collection.
+      </p>
+      <p>
+        Cloudflare, as the host, receives request data needed to deliver and protect the site.
+        If a visitor chooses Google sign-in, Google may collect information under Google’s own
+        policies, including information that can relate to the visitor’s use of Google services.
+        The application does not load other third-party tracking scripts.
+      </p>
+
+      <h2>Retention and backups</h2>
+      <p>
+        Cloud galaxies are kept until their owner deletes them or deletes the account. Accounts are
+        not deleted automatically for inactivity.
+      </p>
+      <p>
+        Sessions expire after 14 days idle or 30 days total. Gameplay action ids are kept for 7
+        days. Invite links expire after 1, 7, or 30 days. Campaign revisions keep the newest 5
+        saves plus the last save of each UTC day for 7 days. Rate-limit counters are purged after
+        about a day. The eligibility record is kept until the account is deleted. An unused
+        eligibility token expires after 30 minutes and its hash is purged at a later sign-in.
+      </p>
+      <p>
+        Backups are used only to recover from data loss or damage. Deleted data may remain in them
+        until their scheduled expiration:
+      </p>
+      <ul>
+        <li>Cloudflare’s built-in database recovery (D1 Time Travel) covers the last 30 days.</li>
+        <li>Routine backups made by the operator are scheduled for deletion after 30 days.</li>
+        <li>
+          One backup made before the public launch is kept for 90 days. The operator then reviews
+          whether it is still needed.
+        </li>
+      </ul>
+      <p>
+        New operator backups are encrypted and stored apart from the site’s source code. They are
+        deleted by hand, so deletion can happen shortly after the scheduled date.
+      </p>
+      <p>
+        When an account or a cloud galaxy is deleted, the site keeps its random internal id and the
+        time of deletion for about 120 days. This record holds no name, email address, Google identifier, or
+        galaxy content. It is used so that restoring a backup does not bring deleted accounts or
+        galaxies back. The operator keeps an encrypted copy of it with the backups, together with the
+        permissions, bans, and approved tester addresses of that time, scheduled for deletion after 30 days.
+      </p>
+      <p>
+        Galaxies saved before accounts existed, and not yet claimed, are kept for 90 days after
+        public launch. The operator then reviews them. They are not deleted automatically.
+      </p>
+      <p>
+        Contact-email reports are kept only as long as needed to review the report, handle a
+        repeat complaint, or meet a legal requirement. A retention period for that mailbox has
+        not been set in this draft.
+      </p>
+
+      <h2>Access, correction, export, and deletion</h2>
+      <p>
+        Signed-in users can download account data from the account dialog, export galaxies they
+        can open, sign out of all sessions, and delete the account. These stay available to an
+        account that has not confirmed eligibility or does not meet the requirements.
+      </p>
+      <p>
+        To correct account data:
+      </p>
+      <ul>
+        <li>The email address and Google display name are refreshed from Google the next time the account signs in.</li>
+        <li>A display name used in a shared galaxy can be changed in that galaxy’s Multiplayer panel.</li>
+        <li>A name used only in the local editor is stored in this browser and can be changed there.</li>
+        <li>
+          For any other correction, email
+          <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>
+          with the account id shown in the account dialog. The operator will correct the record
+          or explain why it cannot be changed.
+        </li>
+      </ul>
+      <p>
+        The deletion dialog lists
+        campaigns the account owns and which of those campaigns have other members. Transferring
+        a shared campaign and downloading account data are optional. Deleting the account deletes
+        campaigns it still owns and removes other members’ cloud access to those shared campaigns.
+        Campaigns transferred to someone else, and campaigns owned by other accounts, stay.
+        Deletion requires that this site last accepted a Google identity confirmation for the
+        same account within 15 minutes, a checked acknowledgement, and a final confirmation.
+        That check uses the site’s last successful Google sign-in or confirmation time. It does
+        not check when Google itself last asked for a password, and Google may confirm an
+        already signed-in Google account without another password prompt. If campaign ownership
+        changes during confirmation, the updated list must be reviewed before deletion. A downloaded campaign
+        file may not work in a future version, and a file can become corrupted. Deleting the
+        account ends its sessions. Campaign bans are kept by a hashed Google identifier so
+        deleting an account does not bypass a removal. Stored campaign objects are queued for
+        cleanup. Copies can remain in backups until they expire, as described under
+        “Retention and backups”.
+      </p>
+
+      <h2>Disclosures and rights</h2>
+      <p>
+        Personal information is used to operate the site, not sold. Hosting and sign-in providers
+        process data as described above. Depending on where a user lives, they may have rights to
+        access, correct, delete, or export personal information, or to object to certain
+        processing. Requests can be sent to
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
+        Which privacy laws apply to this audience is still under review.
+      </p>
+
+      <h2>Age, country, and children</h2>
+      <p>
+        Cloud accounts are for people aged 18 or over who live in one of the 50 United States or
+        Washington, D.C. For the initial release, residents of Puerto Rico, Guam, the U.S. Virgin
+        Islands, American Samoa, the Northern Mariana Islands, and other U.S. territories are not
+        eligible. Cloud accounts are not intended for children. The local editor can be used without an account and does not ask
+        for an age or country.
+      </p>
+      <p>
+        Eligibility is self-reported. The site asks for a country or territory, not a state or
+        address, and does not verify age, identity, or residence.
+        Someone can give untrue answers. The location estimate can be wrong, and a VPN can change
+        it. If you believe someone who is not eligible has a cloud account, email
+        <a href="mailto:scottynix@galaxymapmaker.com">scottynix@galaxymapmaker.com</a>.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        This draft is dated 27 December 2026. If it changes in a material way, the new version
+        will be posted on this page with a new date. Cloud users are asked to accept a new terms
+        version when the terms change in a material way.
+      </p>
+      <p>
+        See the <a href="/terms">terms of use</a>, <a href="/contact">contact page</a>, and
+        <a href="/accessibility">accessibility statement</a>.
+      </p>
+    </main>
+  </body>
+</html>

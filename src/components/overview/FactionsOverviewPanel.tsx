@@ -6,6 +6,7 @@ import {
   type PowerAxisId,
 } from "../../lib/strategicOverview";
 import { factionSymbolIds } from "../../lib/factionSymbols";
+import { safeSymbolSrc } from "../../lib/symbolUrl";
 import { useDebouncedDraft } from "../../lib/useDebouncedDraft";
 import type { Campaign, Faction } from "../../types/campaign";
 
@@ -190,7 +191,7 @@ function primarySymbolUrl(
   const primaryId =
     faction.defaultSymbolId ?? factionSymbolIds(faction)[0];
   if (!primaryId) return undefined;
-  return campaign.symbols?.find((s) => s.id === primaryId)?.imageDataUrl;
+  return safeSymbolSrc(campaign.symbols?.find((s) => s.id === primaryId)?.imageDataUrl);
 }
 
 function homeworldsForFaction(

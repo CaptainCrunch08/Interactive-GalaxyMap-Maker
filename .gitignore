@@ -29,3 +29,8 @@ dist-ssr
 # OS
 .DS_Store
 Thumbs.db
+
+# Backups never belong in the repository
+*.gmmbak
+galaxy-backups/
+*.gmmrec

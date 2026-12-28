@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { useCampaignStore } from "../store/useCampaignStore";
 import {
   NewGalaxyDialog,
@@ -11,6 +12,16 @@ import {
 } from "../types/campaign";
 import { ShareMapPanel } from "./ShareMapPanel";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
+import { useAccountControls } from "../lib/accountContext";
+import {
+  ROLE_LABELS,
+  canRunCampaign,
+  listMapRevisions,
+  restoreMapRevision,
+  type MapRevisionInfo,
+} from "../lib/cloudMapsApi";
+import { getMapRevision, reloadMapFromCloud } from "../lib/cloudSync";
+import { SyncStatusBadge } from "./SyncStatusBadge";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -34,12 +45,20 @@ export function GalaxyMapsSidebar() {
   const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
   const territoryMode = campaignTerritoryMode(campaign);
   const mapRoles = useCampaignStore((s) => s.mapRoles);
+  const runsActiveCampaign = canRunCampaign(mapRoles[activeMapId] ?? "owner");
+  const accountControls = useAccountControls();
   const [newGalaxyOpen, setNewGalaxyOpen] = useState(false);
   const [leaveAction, setLeaveAction] = useState<LeaveAction | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
     name: string;
   } | null>(null);
+  const [revisions, setRevisions] = useState<MapRevisionInfo[] | null>(null);
+  const [restoreRev, setRestoreRev] = useState<number | null>(null);
+  const restorePanel = useDialogFocus(restoreRev != null, () => setRestoreRev(null));
+  const deletePanel = useDialogFocus(pendingDelete != null, () => setPendingDelete(null));
+  const leavePanel = useDialogFocus(leaveAction != null, () => setLeaveAction(null));
+  const isOwner = (mapRoles[activeMapId] ?? "owner") === "owner";
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -89,14 +108,17 @@ export function GalaxyMapsSidebar() {
         aria-label="Close galaxy list"
         onClick={toggleSideMenu}
       />
-      <aside className="absolute left-0 top-0 bottom-0 z-30 w-64 flex flex-col border-r hud-side shadow-lg">
+      <aside
+        className="absolute left-0 top-0 bottom-0 z-30 w-64 flex flex-col border-r hud-side shadow-lg"
+        aria-label="Galaxy maps"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-panel-border">
           <h2 className="font-display text-[10px] text-cyan uppercase tracking-[0.18em]">
             Outliner
           </h2>
           <button
             type="button"
-            className="text-muted hover:text-cyan text-lg leading-none px-1"
+            className="icon-btn text-muted hover:text-cyan text-lg leading-none px-1"
             onClick={toggleSideMenu}
             title="Close menu"
             aria-label="Close menu"
@@ -104,6 +126,46 @@ export function GalaxyMapsSidebar() {
             ×
           </button>
         </div>
+
+        {accountControls && (
+          <div className="px-3 py-2 border-b border-panel-border flex items-center justify-between gap-2">
+            {accountControls.account ? (
+              <>
+                <p className="min-w-0 text-[10px] text-muted">
+                  <span className="block font-display uppercase tracking-wider text-cyan">
+                    Cloud · <SyncStatusBadge />
+                  </span>
+                  <span className="block truncate text-star">
+                    {accountControls.account.displayName ?? accountControls.account.email}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  className="hud-btn shrink-0 text-[10px]"
+                  onClick={accountControls.openAccount}
+                >
+                  Account
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="min-w-0 text-[10px] text-muted">
+                  <span className="block font-display uppercase tracking-wider">
+                    Local only
+                  </span>
+                  <span className="block">Saved in this browser</span>
+                </p>
+                <button
+                  type="button"
+                  className="hud-btn shrink-0 text-[10px]"
+                  onClick={accountControls.openSignIn}
+                >
+                  Sign in
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="px-3 pt-3 pb-1 flex items-center justify-between gap-2">
           <p className="text-[10px] font-display uppercase tracking-wider text-muted">
@@ -139,15 +201,16 @@ export function GalaxyMapsSidebar() {
                   </span>
                   {role !== "owner" && (
                     <span className="block text-[9px] uppercase tracking-wider text-muted truncate">
-                      Shared · {role}
+                      Shared · {ROLE_LABELS[role]}
                     </span>
                   )}
                 </button>
                 {canDelete && (
                   <button
                     type="button"
-                    className="shrink-0 opacity-0 group-hover:opacity-100 text-muted hover:text-crimson text-xs px-1.5"
+                    className="shrink-0 text-muted hover:text-danger text-xs px-1.5"
                     title="Remove map"
+                    aria-label={`Delete ${map.name}`}
                     onClick={() =>
                       setPendingDelete({ id, name: map.name })
                     }
@@ -168,6 +231,12 @@ export function GalaxyMapsSidebar() {
           >
             Galactic Overview
           </button>
+          {!runsActiveCampaign && (
+            <p className="text-[10px] text-muted">
+              Editing this galaxy is reserved to its Owner and Game Masters.
+            </p>
+          )}
+          {runsActiveCampaign && (
           <button
             type="button"
             className="hud-btn w-full"
@@ -175,6 +244,8 @@ export function GalaxyMapsSidebar() {
           >
             Edit Galaxy
           </button>
+          )}
+          {runsActiveCampaign && (
           <button
             type="button"
             className="hud-btn w-full"
@@ -198,6 +269,7 @@ export function GalaxyMapsSidebar() {
                   ? "Territories: soft sectors"
                   : "Territories: shaky sectors"}
           </button>
+          )}
           <button
             type="button"
             className={`hud-btn w-full ${isDirty ? "hud-btn-active" : ""}`}
@@ -221,8 +293,42 @@ export function GalaxyMapsSidebar() {
             className="hud-input"
             value={maps[activeMapId]?.name ?? ""}
             onChange={(e) => setCampaignName(e.target.value)}
-            disabled={(mapRoles[activeMapId] ?? "owner") === "viewer"}
+            disabled={!runsActiveCampaign}
           />
+          {isOwner && activeMapId && accountControls?.account && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                className="hud-btn w-full"
+                onClick={() => {
+                  void listMapRevisions(activeMapId)
+                    .then(setRevisions)
+                    .catch((err) =>
+                      window.alert(err instanceof Error ? err.message : "Could not list revisions"),
+                    );
+                }}
+              >
+                Restore earlier save…
+              </button>
+              {revisions && (
+                <ul className="max-h-32 overflow-y-auto text-[10px] text-muted space-y-0.5">
+                  {revisions.map((r) => (
+                    <li key={r.revision}>
+                      <button
+                        type="button"
+                        className="underline"
+                        disabled={r.current}
+                        onClick={() => setRestoreRev(r.revision)}
+                      >
+                        Revision {r.revision}
+                        {r.current ? " (current)" : ""} · {new Date(r.createdAt).toLocaleString()}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {activeMapId && (
             <ViewErrorBoundary label="Multiplayer panel">
               <ShareMapPanel mapId={activeMapId} />
@@ -240,6 +346,48 @@ export function GalaxyMapsSidebar() {
         }}
       />
 
+      {restoreRev != null && activeMapId && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-void/75">
+          <div
+            ref={restorePanel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="restore-revision-title"
+            tabIndex={-1}
+            className="hud-panel p-4 max-w-sm space-y-3 outline-none"
+          >
+            <h2 id="restore-revision-title" className="font-display text-sm text-cyan uppercase tracking-[0.14em]">
+              Restore revision
+            </h2>
+            <p className="text-sm text-star">
+              Restore revision {restoreRev}? This writes that save as a new revision.
+              Current membership and access stay unchanged.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => {
+                  const rev = restoreRev;
+                  setRestoreRev(null);
+                  void restoreMapRevision(activeMapId, rev, getMapRevision(activeMapId))
+                    .then(() => reloadMapFromCloud(activeMapId))
+                    .then(() => listMapRevisions(activeMapId).then(setRevisions))
+                    .catch((err) =>
+                      window.alert(err instanceof Error ? err.message : "Restore failed"),
+                    );
+                }}
+              >
+                Confirm restore
+              </button>
+              <button type="button" className="hud-btn" onClick={() => setRestoreRev(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pendingDelete && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-void/75"
@@ -247,7 +395,11 @@ export function GalaxyMapsSidebar() {
           aria-modal="true"
           aria-labelledby="delete-galaxy-title"
         >
-          <div className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4">
+          <div
+            ref={deletePanel}
+            tabIndex={-1}
+            className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4 outline-none"
+          >
             <h2
               id="delete-galaxy-title"
               className="font-display text-sm text-cyan uppercase tracking-[0.14em]"
@@ -269,7 +421,7 @@ export function GalaxyMapsSidebar() {
               </button>
               <button
                 type="button"
-                className="hud-btn flex-1 text-crimson border-crimson/40"
+                className="hud-btn flex-1 text-danger border-crimson/40"
                 onClick={() => {
                   const { id, name } = pendingDelete;
                   setPendingDelete(null);
@@ -304,7 +456,11 @@ export function GalaxyMapsSidebar() {
           aria-modal="true"
           aria-labelledby="leave-galaxy-title"
         >
-          <div className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4">
+          <div
+            ref={leavePanel}
+            tabIndex={-1}
+            className="hud-panel w-full max-w-sm p-4 shadow-xl space-y-4 outline-none"
+          >
             <h2
               id="leave-galaxy-title"
               className="font-display text-sm text-cyan uppercase tracking-[0.14em]"

@@ -13,6 +13,7 @@
     "db:migrate:production": "wrangler d1 migrations apply galaxy-map-saves --remote --env production",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -22,7 +23,7 @@
     "react-dom": "^19.2.7",
     "react-zoom-pan-pinch": "^4.0.3",
     "three": "^0.185.1",
-    "zod": "^4.4.3",
+    "zod": "^4.6.7",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
@@ -34,10 +35,13 @@
     "@types/react-dom": "^19.2.3",
     "@types/three": "^0.185.1",
     "@vitejs/plugin-react": "^6.0.3",
+    "axe-core": "^4.14.1",
+    "jsdom": "^29.1.1",
     "oxlint": "^1.71.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
+    "vitest": "^5.1.2",
     "wrangler": "^4.156.2"
   }
 }

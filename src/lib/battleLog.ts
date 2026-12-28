@@ -93,7 +93,7 @@ export function ensureCampaignBattleLog(
   return [...byId.values()].sort(compareBattleLogNewestFirst);
 }
 
-/** Newest Imperial date first (DD.MM.YYY.M41), not lexicographic string order. */
+/** Newest campaign date first (see battleDateSortKey), not lexicographic string order. */
 export function compareBattleLogNewestFirst(
   a: CampaignBattleLogEntry,
   b: CampaignBattleLogEntry,

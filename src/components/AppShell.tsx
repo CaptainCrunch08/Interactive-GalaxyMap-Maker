@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { BattleResolveModal } from "./BattleResolveModal";
 import { SpaceBattleResolveModal } from "./SpaceBattleResolveModal";
 import { EscortCrashNotices } from "./EscortCrashNotices";
@@ -10,11 +11,21 @@ import { PlayTurnHud } from "./PlayTurnHud";
 import { SiteTitle } from "./SiteTitle";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { formatPlayerLabel } from "../lib/guestIdentity";
+import { isUsersPlayTurn } from "../lib/play";
+import {
+  discardHeldPlayActions,
+  heldPlayActions,
+  pendingPlayActionCount,
+  retryHeldPlayActions,
+} from "../lib/cloudSync";
+import { downloadCampaign } from "../lib/io";
 import { GalaxyView } from "../views/GalaxyView";
 import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
 import { SystemView } from "../views/SystemView";
 import { TimelineView } from "../views/TimelineView";
+import { MapNavigator } from "./MapNavigator";
 
 export function AppShell() {
   const viewLevel = useCampaignStore((s) => s.viewLevel);
@@ -30,39 +41,69 @@ export function AppShell() {
   );
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
   const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);
+  const activeMapId = useCampaignStore((s) => s.activeMapId);
+  const held = heldPlayActions(activeMapId);
+  const pending = pendingPlayActionCount(activeMapId);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
-  const play = useCampaignStore((s) => s.campaign.play);
+  const campaign = useCampaignStore((s) => s.campaign);
+  const maps = useCampaignStore((s) => s.maps);
+  const [storageQuotaFailed, setStorageQuotaFailed] = useState(false);
+  const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const play = campaign.play;
   const seatEmail = (() => {
     if (!play?.active || !play.activeFactionId) return null;
     const email = play.playerEmailsByFactionId?.[play.activeFactionId];
     return email?.trim().toLowerCase() || null;
   })();
-  const seatLabel = (() => {
-    if (!seatEmail) return null;
-    const named = play?.playerDisplayNamesById?.[seatEmail]?.trim();
-    return named || seatEmail;
-  })();
+  const seatLabel = seatEmail
+    ? formatPlayerLabel(seatEmail, play?.playerDisplayNamesById?.[seatEmail])
+    : null;
   const waitingForOther =
     playActive &&
     Boolean(seatEmail) &&
     Boolean(cloudUserEmail) &&
-    seatEmail !== cloudUserEmail;
+    !isUsersPlayTurn(campaign, cloudUserEmail);
   // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
+  const turnNotice = playActive
+    ? waitingForOther
+      ? `Waiting for ${seatLabel}`
+      : `Play mode${play?.activeFactionId ? `, ${campaign.factions.find((f) => f.id === play.activeFactionId)?.name ?? "faction"} turn` : ""}`
+    : "";
+
+  useEffect(() => {
+    const onQuota = (event: Event) => {
+      const message =
+        event instanceof CustomEvent && typeof event.detail === "string"
+          ? event.detail
+          : "This browser's storage is full. Unsaved work is kept in memory; download the galaxy to keep a copy.";
+      useCampaignStore.setState({ cloudSyncHint: message });
+      setStorageQuotaFailed(true);
+    };
+    window.addEventListener("gmm-storage-quota", onQuota);
+    return () => window.removeEventListener("gmm-storage-quota", onQuota);
+  }, []);
 
   return (
     <div
       className={`h-full flex flex-col relative transition-[padding] duration-200 ${
-        sideMenuOpen ? "pl-64" : ""
+        sideMenuOpen ? "md:pl-64" : ""
       }`}
     >
+      <a className="skip-link" href="#main-content">
+        Skip to map
+      </a>
+      <p className="sr-only" aria-live="polite">
+        {[turnNotice, playMoveHint, cloudSyncHint].filter(Boolean).join(". ")}
+      </p>
       <GalaxyMapsSidebar />
+      <MapNavigator open={navigatorOpen} onClose={() => setNavigatorOpen(false)} />
       <EditGalaxyOverlay />
       <GalacticOverviewOverlay />
       <BattleResolveModal />
       <SpaceBattleResolveModal />
       <EscortCrashNotices />
-      <header className="shrink-0 hud-topbar flex items-center gap-3 px-3 py-2.5">
+      <header className="shrink-0 hud-topbar flex flex-wrap items-center gap-3 px-3 py-2.5">
         <button
           type="button"
           className={`hud-btn shrink-0 ${sideMenuOpen ? "hud-btn-active" : ""}`}
@@ -90,6 +131,14 @@ export function AppShell() {
         )}
         <button
           type="button"
+          className="hud-btn shrink-0"
+          onClick={() => setNavigatorOpen(true)}
+          aria-haspopup="dialog"
+        >
+          Navigate
+        </button>
+        <button
+          type="button"
           className={`hud-btn shrink-0 ${inspectorOpen ? "hud-btn-active" : ""}`}
           onClick={toggleInspector}
           title="Toggle details panel"
@@ -100,8 +149,11 @@ export function AppShell() {
         </button>
       </header>
 
-      {(playActive || cloudSyncHint) && (
-        <div className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3">
+      {(playActive || cloudSyncHint || storageQuotaFailed) && (
+        <div
+          className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3"
+          role="status"
+        >
           {waitingForOther ? (
             <span className="text-brass">
               Waiting for {seatLabel} — this map will refresh when they end
@@ -118,14 +170,59 @@ export function AppShell() {
           {cloudSyncHint && (
             <span className="text-cyan truncate">{cloudSyncHint}</span>
           )}
+          {storageQuotaFailed && (
+            <span className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => downloadCampaign(campaign)}
+              >
+                Download this galaxy
+              </button>
+              {Object.keys(maps).length > 1 && (
+                <button
+                  type="button"
+                  className="hud-btn"
+                  onClick={() => {
+                    for (const item of Object.values(maps)) downloadCampaign(item);
+                  }}
+                >
+                  Download all galaxies
+                </button>
+              )}
+            </span>
+          )}
+          {held && (
+            <span className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => void retryHeldPlayActions(activeMapId)}
+              >
+                Retry {held.count} held action{held.count === 1 ? "" : "s"}
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => discardHeldPlayActions(activeMapId)}
+              >
+                Discard
+              </button>
+            </span>
+          )}
+          {!held && pending > 0 && (
+            <span className="text-muted whitespace-nowrap">
+              {pending} action{pending === 1 ? "" : "s"} pending
+            </span>
+          )}
           {playMoveHint && (
             <span className="text-brass md:hidden truncate">{playMoveHint}</span>
           )}
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0">
-        <main className="flex-1 min-w-0 relative">
+      <div className="flex-1 flex min-h-0 relative">
+        <main id="main-content" className="flex-1 min-w-0 relative" tabIndex={-1}>
           {!pauseMapView && (
             <ViewErrorBoundary
               key={viewLevel}

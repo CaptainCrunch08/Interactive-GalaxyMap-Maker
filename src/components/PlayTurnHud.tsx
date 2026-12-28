@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { FactionSwatch } from "./FactionSwatch";
 import { formatPlayerLabel } from "../lib/guestIdentity";
+import { canRunCampaign } from "../lib/cloudMapsApi";
 import {
   isUsersPlayTurn,
   playerDisplayName,
@@ -22,6 +24,7 @@ export function PlayTurnHud() {
   const startPlayCampaign = useCampaignStore((s) => s.startPlayCampaign);
   const stopPlayCampaign = useCampaignStore((s) => s.stopPlayCampaign);
   const endTurn = useCampaignStore((s) => s.endTurn);
+  const startNextRound = useCampaignStore((s) => s.startNextRound);
   const clearPlayMoveHint = useCampaignStore((s) => s.clearPlayMoveHint);
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
   const activeMapId = useCampaignStore((s) => s.activeMapId);
@@ -47,6 +50,8 @@ export function PlayTurnHud() {
     !myTurn &&
     role !== "viewer";
   const isViewer = role === "viewer";
+  const runsCampaign = canRunCampaign(role);
+  const roundBreak = play.active && Boolean(play.roundBreak);
   const mySeat = myTurn && Boolean(seatEmail);
 
   const playerCount = useMemo(() => {
@@ -72,10 +77,10 @@ export function PlayTurnHud() {
         <button
           type="button"
           className="hud-btn"
-          disabled={!hasFactions || isViewer}
+          disabled={!hasFactions || !runsCampaign}
           title={
-            isViewer
-              ? "View-only — ask the owner to start the campaign"
+            !runsCampaign
+              ? "Only the owner or a game master can start the campaign"
               : hasFactions
                 ? "Start hotseat — turns rotate across players one faction at a time (assign under Maps → Multiplayer)"
                 : "Add factions in Maps → Edit Galaxy first"
@@ -87,11 +92,7 @@ export function PlayTurnHud() {
       ) : (
         <>
           <div className="hud-panel flex items-center gap-2 px-2.5 py-1 text-[11px]">
-            <span
-              className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-              style={{ background: activeFaction?.color ?? "#6a8296" }}
-              aria-hidden
-            />
+            <FactionSwatch color={activeFaction?.color} />
             <span className="text-muted whitespace-nowrap">
               Round {play.round}
             </span>
@@ -104,7 +105,7 @@ export function PlayTurnHud() {
               </span>
             )}
             <span className="text-cyan font-display uppercase tracking-wider whitespace-nowrap">
-              {activeFaction?.name ?? "—"}
+              {roundBreak ? "Between rounds" : (activeFaction?.name ?? "—")}
             </span>
             {seatName && (
               <span
@@ -121,14 +122,32 @@ export function PlayTurnHud() {
               </span>
             )}
           </div>
-          {(myTurn || (!seatEmail && !isViewer) || role === "owner") &&
+          {roundBreak &&
+            (runsCampaign ? (
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => startNextRound()}
+                title="Faction seats can be changed under Maps → Multiplayer before starting"
+              >
+                Start round {play.round}
+              </button>
+            ) : (
+              <span className="text-[11px] text-brass whitespace-nowrap">
+                Waiting for the host to start round {play.round}
+              </span>
+            ))}
+          {!roundBreak &&
+            (myTurn ||
+              (!seatEmail && !isViewer && (runsCampaign || play.unassignedFactionControl === "anyPlayer")) ||
+              runsCampaign) &&
             !isViewer && (
               <button
                 type="button"
                 className="hud-btn"
                 onClick={() => endTurn()}
                 title={
-                  role === "owner" && waitingForOther
+                  runsCampaign && waitingForOther
                     ? "Host override — end their turn"
                     : "End turn and pass to the next player/faction"
                 }
@@ -138,7 +157,7 @@ export function PlayTurnHud() {
             )}
           {waitingForOther ? (
             <span className="text-[11px] text-brass whitespace-nowrap hidden sm:inline">
-              {role === "owner"
+              {runsCampaign
                 ? "Their turn — you can't move their fleets or detachments"
                 : "Their device will sync here"}
             </span>
@@ -146,7 +165,7 @@ export function PlayTurnHud() {
             <span className="flex items-center gap-1">
               <button
                 type="button"
-                className="hud-btn text-crimson"
+                className="hud-btn text-danger"
                 onClick={() => {
                   stopPlayCampaign();
                   setConfirmEnd(false);
@@ -163,7 +182,7 @@ export function PlayTurnHud() {
               </button>
             </span>
           ) : (
-            !isViewer && (myTurn || role === "owner" || !seatEmail) && (
+            runsCampaign && (
               <button
                 type="button"
                 className="hud-btn"

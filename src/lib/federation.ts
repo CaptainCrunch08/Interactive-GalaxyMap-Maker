@@ -3,7 +3,7 @@ import type { Faction } from "../types/campaign";
 /**
  * Banner / federation helpers.
  *
- * A faction with no `parentFactionId` is a primary banner (e.g. Imperium).
+ * A faction with no `parentFactionId` is a primary banner (e.g. an empire).
  * Subfactions point at that banner and keep their own colors for fleets /
  * detachments; territory borders and city paints use the banner color.
  */
@@ -117,7 +117,7 @@ export function federationTurnOrder(
  * Multiplayer turn order: rotate across players one faction at a time until
  * every player's faction queue is empty. Unassigned roots append after.
  *
- * Example — A:[Imp, Ork] B:[Eldar] → Imp, Eldar, Ork.
+ * Example — A:[F1, F3] B:[F2] → F1, F2, F3.
  */
 export function interleavedPlayerTurnOrder(
   factions: Faction[],
@@ -130,20 +130,17 @@ export function interleavedPlayerTurnOrder(
 
   const rootOrder = federationTurnOrder(factions, preferredFactionOrder);
   const assignment = playerEmailsByFactionId ?? {};
-  const hasAssignment = rootOrder.some((id) => {
-    const email = assignment[id]?.trim();
-    return Boolean(email && email.includes("@"));
-  });
+  const hasAssignment = rootOrder.some((id) => Boolean(assignment[id]?.trim()));
   if (!hasAssignment) return rootOrder;
 
   const queues = new Map<string, string[]>();
   const unassigned: string[] = [];
   for (const id of rootOrder) {
-    const email = assignment[id]?.trim().toLowerCase();
-    if (email && email.includes("@")) {
-      const q = queues.get(email) ?? [];
+    const player = assignment[id]?.trim().toLowerCase();
+    if (player) {
+      const q = queues.get(player) ?? [];
       q.push(id);
-      queues.set(email, q);
+      queues.set(player, q);
     } else {
       unassigned.push(id);
     }

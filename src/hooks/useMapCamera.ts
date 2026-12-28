@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 import { GALAXY_SIZE } from "../types/campaign";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 
 const MAX_SCALE = 2.5;
 const ABSOLUTE_MIN_SCALE = 0.02;
@@ -60,7 +61,7 @@ type ZoomAnchor = {
 };
 
 /**
- * Stellaris-style continuous camera: WASD pan + eased wheel zoom toward cursor.
+ * Strategy-map continuous camera: WASD pan + eased wheel zoom toward cursor.
  *
  * Important: never call setTransform while react-zoom-pan-pinch is panning —
  * that desyncs startCoords and causes the “flung across the map” bug.
@@ -314,7 +315,9 @@ export function useMapCamera(
 
       const target = targetScaleRef.current;
       if (Math.abs(target - scale) > 0.0004) {
-        nextScale = scale + (target - scale) * ZOOM_LERP;
+        nextScale = prefersReducedMotion()
+          ? target
+          : scale + (target - scale) * ZOOM_LERP;
         if (Math.abs(target - nextScale) < 0.0004) nextScale = target;
 
         const anchor = zoomAnchorRef.current;

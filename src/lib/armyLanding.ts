@@ -1,4 +1,5 @@
 import type { Faction, Planet, SphereDir } from "../types/campaign";
+import { isDetachmentTileBlocked } from "./armyActions";
 import { areFederated } from "./federation";
 import {
   buildHexSphere,
@@ -83,16 +84,24 @@ function isLandableTile(planet: Planet, sphere: HexSphere, tileIndex: number): b
 
 /**
  * Resolve where a detachment lands after the player aims at a hex.
- * Controlled Space Port → exact tile. Otherwise → random land tile within
- * LANDING_SCATTER_RANGE hexes of the aim (including the aim tile if landable).
+ * Controlled Space Port → exact tile (if empty). Otherwise → random empty
+ * land tile within LANDING_SCATTER_RANGE hexes of the aim.
+ * Never stacks on another detachment (friend or foe).
  */
 export function resolveLandingTile(
   planet: Planet,
   aimTileIndex: number,
   factionId: string,
   factions: Faction[] = [],
-): { tileIndex: number; exactPort: boolean } {
-  if (isControlledSpacePortTile(planet, aimTileIndex, factionId, factions)) {
+  excludeArmyId?: string | null,
+): { tileIndex: number; exactPort: boolean } | null {
+  const empty = (tile: number) =>
+    !isDetachmentTileBlocked(planet, tile, excludeArmyId);
+
+  if (
+    isControlledSpacePortTile(planet, aimTileIndex, factionId, factions) &&
+    empty(aimTileIndex)
+  ) {
     return { tileIndex: aimTileIndex, exactPort: true };
   }
 
@@ -105,6 +114,7 @@ export function resolveLandingTile(
   let nearestPortDist = Infinity;
   for (let i = 0; i < n; i++) {
     if (!isControlledSpacePortTile(planet, i, factionId, factions)) continue;
+    if (!empty(i)) continue;
     const dist = hexTileDistance(sphere, aim, i);
     if (!Number.isFinite(dist) || dist > 1) continue;
     if (dist < nearestPortDist) {
@@ -121,13 +131,11 @@ export function resolveLandingTile(
     const dist = hexTileDistance(sphere, aim, i);
     if (!Number.isFinite(dist) || dist > LANDING_SCATTER_RANGE) continue;
     if (!isLandableTile(planet, sphere, i)) continue;
+    if (!empty(i)) continue;
     candidates.push(i);
   }
 
-  if (candidates.length === 0) {
-    // Fall back to aim even if ocean/lava — better than failing silently.
-    return { tileIndex: aim, exactPort: false };
-  }
+  if (candidates.length === 0) return null;
   const tileIndex =
     candidates[Math.floor(Math.random() * candidates.length)]!;
   return { tileIndex, exactPort: false };

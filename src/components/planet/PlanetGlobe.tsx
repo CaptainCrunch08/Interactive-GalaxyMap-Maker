@@ -12,6 +12,7 @@ import {
   prefetchPlanetTextures,
 } from "../../lib/planetTexture";
 import { resolvePlanetVisualModelId } from "../../lib/planetModels";
+import { prefersReducedMotion } from "../../lib/reducedMotion";
 
 type PlanetGlobeProps = {
   planetId: string;
@@ -236,33 +237,42 @@ export function PlanetGlobe({
 
     let frame = 0;
     let raf = 0;
-    const spin =
-      cls === "gas_giant" ? 0.0016 : isTidal ? 0 : 0.00095;
+    const reduceMotion = prefersReducedMotion();
+    const spin = reduceMotion
+      ? 0
+      : cls === "gas_giant"
+        ? 0.0016
+        : isTidal
+          ? 0
+          : 0.00095;
     const cloudSpin = isTidal ? 0 : spin * 1.25;
 
     const tick = () => {
       frame += 1;
-      planet.rotation.y += spin;
-      clouds.rotation.y += cloudSpin;
-      cloudMat.opacity =
-        (cls === "barren" || cls === "magma"
-          ? 0.22
-          : isToxic
-            ? 0.72
-            : isTidal
-              ? 0.68
-              : 0.62) + Math.sin(frame * 0.012) * 0.08;
-      if (cls === "magma" || cls === "volcanic") {
-        planetMat.emissiveIntensity =
-          (cls === "magma" ? 0.32 : 0.16) + Math.sin(frame * 0.035) * 0.07;
-      }
-      if (isTidal) {
-        planetMat.emissiveIntensity = 0.08 + Math.sin(frame * 0.02) * 0.025;
+      if (!reduceMotion) {
+        planet.rotation.y += spin;
+        clouds.rotation.y += cloudSpin;
+        cloudMat.opacity =
+          (cls === "barren" || cls === "magma"
+            ? 0.22
+            : isToxic
+              ? 0.72
+              : isTidal
+                ? 0.68
+                : 0.62) + Math.sin(frame * 0.012) * 0.08;
+        if (cls === "magma" || cls === "volcanic") {
+          planetMat.emissiveIntensity =
+            (cls === "magma" ? 0.32 : 0.16) + Math.sin(frame * 0.035) * 0.07;
+        }
+        if (isTidal) {
+          planetMat.emissiveIntensity = 0.08 + Math.sin(frame * 0.02) * 0.025;
+        }
       }
       renderer.render(scene, camera);
-      raf = requestAnimationFrame(tick);
+      if (!reduceMotion) raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    if (reduceMotion) tick();
+    else raf = requestAnimationFrame(tick);
 
     const upgrade = () => {
       if (cancelled) return;
@@ -280,6 +290,7 @@ export function PlanetGlobe({
       cloudMap.dispose();
       albedoMap = nextAlbedo;
       cloudMap = nextClouds;
+      if (reduceMotion) renderer.render(scene, camera);
     };
 
     // Prefer idle time; fall back so upgrade still happens quickly.

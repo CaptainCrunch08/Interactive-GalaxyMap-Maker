@@ -10,10 +10,11 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      // Local Pages Functions via `npm run pages:dev` (port 8788).
+      // Local Pages Functions via `npm run pages:dev` (port 8788). Keep the
+      // browser's Host so the API's same-origin check sees matching origins.
       "/api": {
         target: "http://127.0.0.1:8788",
-        changeOrigin: true,
+        changeOrigin: false,
       },
     },
   },

@@ -1,0 +1,43 @@
+---
+description: Engineering, security and deployment rules for Galaxy Map Maker
+alwaysApply: true
+---
+
+# Galaxy Map Maker
+
+## Change discipline
+- Choose the simplest reliable solution. Reuse existing code, components and dependencies.
+- No rewrites for consistency alone, no speculative features, no unnecessary abstractions.
+- Never duplicate state or logic; extend the existing module that owns it.
+- Keep diffs focused. Preserve the visual identity (HUD panels, `hud-btn`, `hud-input`, cyan/muted palette).
+- Remove code only after confirming it is unused (`rg` every caller).
+- Explain and justify every new dependency or Cloudflare service before adding it.
+
+## Compatibility
+- Saved campaigns and imported JSON (version 1) must keep loading. Preserve unknown fields.
+- Never silently discard or upload a user's local campaigns or unsaved edits.
+
+## Security
+- Identity comes only from the server session (`requireUser`). Never trust client-supplied
+  emails, user ids, roles or identity headers. No development or guest bypasses.
+- Users are identified by `users.id`; Google `sub` links the account. Email is contact data only.
+- Use established libraries (`jose`, Web Crypto). No custom cryptography.
+- Never put secrets, tokens or personal data in source, logs, docs or frontend env vars.
+- New API routes: `requireUser`, explicit authorization, `readJson` with a byte limit,
+  rate limiting for expensive or sensitive endpoints.
+- R2 objects referenced by `maps.r2_key` or `map_revisions` must never be deleted.
+  All deletion goes through the `r2_gc` queue and its reference check.
+
+## Accessibility
+- Target WCAG 2.2 AA: labels on inputs, keyboard access, visible focus, sufficient contrast.
+
+## Deployment (see DEPLOYMENT.md)
+- Pages project `galaxy-map-maker`; git `main` deploys production automatically.
+- Work on `test/*` branches. Never push to `main`, deploy production, or run production
+  migrations without the owner's explicit approval.
+- Apply a migration to production before merging code that depends on it.
+- Preview deployments use staging D1/R2 only.
+- Keep incident and user-data material out of the repository.
+
+## Verification
+- Run `npm run build`, `npm run lint`, `npx tsc -p functions/tsconfig.json --noEmit` and `npm test`.

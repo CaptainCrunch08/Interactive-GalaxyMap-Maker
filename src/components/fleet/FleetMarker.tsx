@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Fleet, ShipRole } from "../../types/campaign";
 import { shipCount } from "../../lib/fleets";
+import { prefersReducedMotion } from "../../lib/reducedMotion";
 import { fleetPower } from "../../lib/fleetPower";
 import {
   CHASSIS_VISUAL_SCALE,
@@ -136,9 +137,11 @@ export function FleetMarker({
     ) {
       return;
     }
-    const ms = moveDurationMs(from.x, from.y, targetX, targetY);
+    const ms = prefersReducedMotion()
+      ? 0
+      : moveDurationMs(from.x, from.y, targetX, targetY);
     setDurationMs(ms);
-    setAnimating(true);
+    setAnimating(ms > 0);
     // Next frame so the browser applies the transition from the current left/top.
     const id = requestAnimationFrame(() => {
       setDisplay({ x: targetX, y: targetY });
@@ -206,6 +209,7 @@ export function FleetMarker({
     >
       <button
         type="button"
+        tabIndex={-1}
         className="pointer-events-auto relative bg-transparent border-0 p-0 cursor-pointer transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
         style={{
           width: isShip ? formationSpan.w : BADGE_ICON,

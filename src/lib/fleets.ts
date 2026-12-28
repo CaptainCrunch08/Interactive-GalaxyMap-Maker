@@ -206,7 +206,9 @@ export function normalizeShip(raw: Ship | Record<string, unknown>): Ship {
         ? r.chassis
         : "line",
   );
+  const { chassis: _chassis, ...rest } = r;
   const base: Ship = {
+    ...rest,
     id: typeof r.id === "string" ? r.id : crypto.randomUUID(),
     name: typeof r.name === "string" && r.name.trim() ? r.name : defaultShipName(role, 1),
     role,

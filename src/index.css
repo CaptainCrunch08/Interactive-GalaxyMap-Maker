@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Orbitron";
+  src: url("/fonts/Orbitron-Variable.ttf") format("truetype");
+  font-weight: 500 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Exo 2";
+  src: url("/fonts/Exo2-Variable.ttf") format("truetype");
+  font-weight: 400 600;
+  font-display: swap;
+}
+
 @theme {
   --font-display: "Orbitron", "Cinzel", sans-serif;
   --font-body: "Exo 2", "IBM Plex Sans", system-ui, sans-serif;
@@ -7,8 +20,9 @@
   --color-panel: #0c1620;
   --color-panel-border: #1e3a4c;
   --color-brass: #d4a84b;
-  --color-brass-dim: #8a6b28;
+  --color-brass-dim: #c4a15a;
   --color-crimson: #8b1538;
+  --color-danger: #ff8b9a;
   --color-star: #e8f0f8;
   --color-text: #c8d4de;
   --color-muted: #6a8296;
@@ -24,10 +38,88 @@ body,
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-body);
+}
+
+#root {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.site-legal {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.4rem 0.75rem;
+  border-top: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  font-size: 0.75rem;
+}
+
+.site-legal a {
+  color: var(--color-cyan);
+  text-decoration: underline;
+}
+
+html {
+  scroll-padding-top: 5rem;
+}
+
+body {
   font-family: var(--font-body);
   background: var(--color-void);
   color: var(--color-text);
   overflow: hidden;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -3rem;
+  z-index: 200;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-panel);
+  color: var(--color-cyan);
+  border: 1px solid var(--color-cyan);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 0.75rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+}
+
+.hud-disclosure-toggle {
+  min-height: 1.75rem;
+  min-width: 1.5rem;
+}
+
+.hud-panel .hud-disclosure-toggle:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: -2px;
+}
+
+.text-danger {
+  color: var(--color-danger);
 }
 
 .galaxy-bg {
@@ -58,7 +150,7 @@ body {
     radial-gradient(ellipse 35% 28% at 65% 55%, rgba(120, 50, 140, 0.1), transparent);
 }
 
-/* Stellaris-like HUD chrome */
+/* Strategy-game HUD chrome */
 .hud-panel {
   background: linear-gradient(
     180deg,
@@ -101,11 +193,21 @@ body {
   border-color: rgba(79, 210, 255, 0.2);
 }
 
+.icon-btn {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .hud-btn {
   font-family: var(--font-display);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  min-height: 1.75rem;
+  min-width: 1.5rem;
   padding: 0.4rem 0.75rem;
   color: var(--color-text);
   background: rgba(20, 40, 55, 0.7);
@@ -156,10 +258,10 @@ body {
   color: var(--color-text);
 }
 
-.hud-input:focus {
-  outline: none;
+.hud-input:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
   border-color: rgba(79, 210, 255, 0.55);
-  box-shadow: 0 0 0 1px rgba(79, 210, 255, 0.15);
 }
 
 .hud-range {
@@ -700,5 +802,16 @@ body {
   }
   50% {
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

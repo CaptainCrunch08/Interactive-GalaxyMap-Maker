@@ -12,6 +12,8 @@ import { StarNode } from "../galaxy/StarNode";
 import { useMapCamera } from "../../hooks/useMapCamera";
 import { useThrottledMapScale } from "../../hooks/useThrottledMapScale";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useDialogFocus } from "../../lib/useDialogFocus";
+import { useConfirm } from "../../lib/useConfirm";
 import { getSystemOwnership } from "../../lib/territory";
 import { campaignMapSize } from "../../types/campaign";
 import { EditGalaxyContentsInspector } from "./EditGalaxyContentsInspector";
@@ -69,14 +71,22 @@ function ContentsChrome({
   onBack,
   canUndo,
   onUndo,
+  placement = "overlay",
 }: {
   title: string;
   onBack: () => void;
   canUndo: boolean;
   onUndo: () => void;
+  placement?: "overlay" | "bar";
 }) {
   return (
-    <div className="absolute top-3 left-3 z-20 hud-panel flex flex-wrap items-center gap-2 px-2 py-2">
+    <div
+      className={
+        placement === "bar"
+          ? "relative z-20 shrink-0 mx-2 mt-2 hud-panel flex flex-wrap items-center gap-2 px-2 py-2"
+          : "absolute top-3 left-3 z-20 hud-panel flex flex-wrap items-center gap-2 px-2 py-2"
+      }
+    >
       <button type="button" className="hud-btn" onClick={onBack}>
         ← Back
       </button>
@@ -97,6 +107,7 @@ function ContentsChrome({
 }
 
 export function EditGalaxyContentsPanel() {
+  const { ask, dialog } = useConfirm();
   const transformRef = useRef<ReactZoomPanPinchRef>(null);
   const [mapScale, setMapScale] = useThrottledMapScale(0.4);
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
@@ -113,6 +124,13 @@ export function EditGalaxyContentsPanel() {
   } | null>(null);
   const [generateDensity, setGenerateDensity] =
     useState<StarDensityPreset>("dense");
+  const generatePanel = useDialogFocus(pendingGenerate != null, () =>
+    setPendingGenerate(null),
+  );
+  const deletePanel = useDialogFocus(
+    Boolean(pendingDeleteIds && pendingDeleteIds.length > 0),
+    () => setPendingDeleteIds(null),
+  );
   const drawingRef = useRef(false);
   const marqueeRef = useRef<MarqueeRect | null>(null);
 
@@ -291,14 +309,17 @@ export function EditGalaxyContentsPanel() {
 
   if (viewLevel === "strategic") {
     return (
-      <div className="flex-1 min-h-0 relative h-full overflow-hidden">
+      <div className="flex-1 min-h-0 relative h-full overflow-hidden flex flex-col">
         <ContentsChrome
           title={focusedPlanet?.name ?? "Strategic"}
           onBack={goBack}
           canUndo={canUndo}
           onUndo={() => undoContentsEdit()}
+          placement="bar"
         />
-        <StrategicView />
+        <div className="flex-1 min-h-0 relative">
+          <StrategicView />
+        </div>
       </div>
     );
   }
@@ -332,7 +353,7 @@ export function EditGalaxyContentsPanel() {
   }
 
   return (
-    <div className="flex-1 min-h-0 flex">
+    <div className="flex-1 min-h-0 flex relative">
       <div className="flex-1 min-w-0 relative galaxy-bg overflow-hidden">
         <TransformWrapper
           ref={transformRef}
@@ -635,16 +656,16 @@ export function EditGalaxyContentsPanel() {
             type="button"
             className="hud-btn"
             onClick={() => {
-              if (
-                confirm(
-                  laneEdits
-                    ? "Rebuild hyperlanes from current star positions? Manual lane edits will be cleared."
-                    : "Hyperlanes are already fully automatic.",
-                )
-              ) {
+              void ask(
+                laneEdits
+                  ? "Rebuild hyperlanes from current star positions? Manual lane edits will be cleared."
+                  : "Hyperlanes are already fully automatic.",
+                { title: "Rebuild hyperlanes", confirmLabel: "Rebuild" },
+              ).then((ok) => {
+                if (!ok) return;
                 resetHyperlanesToAuto();
                 setConnectFromId(null);
-              }
+              });
             }}
             disabled={!laneEdits}
             title={
@@ -673,7 +694,9 @@ export function EditGalaxyContentsPanel() {
         {pendingGenerate && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-void/70 px-4">
             <div
-              className="hud-panel max-w-md w-full border border-cyan-400/40 px-4 py-4 shadow-lg shadow-black/50"
+              ref={generatePanel}
+              tabIndex={-1}
+              className="hud-panel max-w-md w-full border border-cyan-400/40 px-4 py-4 shadow-lg shadow-black/50 outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="mass-generate-title"
@@ -758,7 +781,9 @@ export function EditGalaxyContentsPanel() {
         {pendingDeleteIds && pendingDeleteIds.length > 0 && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-void/70 px-4">
             <div
-              className="hud-panel max-w-md w-full border border-rose-400/40 px-4 py-4 shadow-lg shadow-black/50"
+              ref={deletePanel}
+              tabIndex={-1}
+              className="hud-panel max-w-md w-full border border-rose-400/40 px-4 py-4 shadow-lg shadow-black/50 outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="mass-delete-title"
@@ -817,6 +842,7 @@ export function EditGalaxyContentsPanel() {
         selectedSystemId={selectedSystemId}
         selectedPlanetId={selectedPlanetId}
       />
+      {dialog}
     </div>
   );
 }

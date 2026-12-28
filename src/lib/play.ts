@@ -16,6 +16,12 @@ import {
  * another player's fleets/detachments on their turn.
  */
 let playActorIdentity: string | null = null;
+/**
+ * Local/hotseat play leaves this true. Cloud players may control an unseated
+ * faction only when the campaign setting allows it; Owner and Game Master
+ * always may. Spectators never act.
+ */
+let playActorMayControlUnassigned = true;
 
 export function setPlayActorIdentity(identity: string | null): void {
   playActorIdentity = identity?.trim().toLowerCase() || null;
@@ -25,19 +31,36 @@ export function getPlayActorIdentity(): string | null {
   return playActorIdentity;
 }
 
-/** True when a seated turn belongs to `identity` (or the seat is open). */
+export function setPlayActorMayControlUnassigned(allowed: boolean): void {
+  playActorMayControlUnassigned = allowed;
+}
+
+export function getPlayActorMayControlUnassigned(): boolean {
+  return playActorMayControlUnassigned;
+}
+
+/** True when players may act for a faction that has no seat. */
+export function playersMayControlUnassigned(play: CampaignPlay): boolean {
+  return play.unassignedFactionControl === "anyPlayer";
+}
+
+/** True when a seated turn belongs to `identity` (or the seat is open and allowed). */
 export function isUsersPlayTurn(
   campaign: Campaign,
   identity?: string | null,
 ): boolean {
   const play = normalizeCampaignPlay(campaign.play);
   if (!play.active || !play.activeFactionId) return !play.active;
-  const seat =
-    play.playerEmailsByFactionId?.[play.activeFactionId]?.trim().toLowerCase() ||
-    null;
-  if (!seat) return true;
+  const holders = seatHolders(play, play.activeFactionId);
+  if (holders.length === 0) return playActorMayControlUnassigned;
   const actor = (identity ?? playActorIdentity)?.trim().toLowerCase() || null;
-  return Boolean(actor && actor === seat);
+  return Boolean(actor && holders.includes(actor));
+}
+
+/** Seated player plus any co-players of a faction (normalized play). */
+export function seatHolders(play: CampaignPlay, factionId: string): string[] {
+  const primary = play.playerEmailsByFactionId?.[factionId];
+  return primary ? [primary, ...(play.coPlayersByFactionId?.[factionId] ?? [])] : [];
 }
 
 /**
@@ -281,7 +304,7 @@ export function sanitizePlayFederationTurn(
     if (activeFactionId && !turnOrder.includes(activeFactionId)) {
       activeFactionId = turnOrder[0] ?? null;
     }
-  } else if (play.active && turnOrder.length > 0) {
+  } else if (play.active && !play.roundBreak && turnOrder.length > 0) {
     activeFactionId = turnOrder[0]!;
   }
   return {

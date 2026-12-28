@@ -126,7 +126,7 @@ export function structureBuffDetail(
       oreMineLinkedToManufactorum(planet, structure, m),
     );
     return linked
-      ? `${kind} · feeds manufactorum · +${ORE_MINE_BP_BONUS} BP`
+      ? `${kind} · feeds factory · +${ORE_MINE_BP_BONUS} BP`
       : `${kind} · unlinked`;
   }
   if (structure.kind === "trench_line") {

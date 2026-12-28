@@ -409,13 +409,13 @@ function canBuildCityAdjacentDistrict(
   const play = normalizeCampaignPlay(campaign.play);
   const label =
     kind === "manufactorum"
-      ? "manufactorum"
+      ? "factory"
       : kind === "bastion"
         ? "bastion"
         : kind === "spire"
-          ? "hive spire"
+          ? "arcology"
           : kind === "underhive"
-            ? "underhive"
+            ? "undercity"
             : kind === "domed_habitat"
               ? "domed habitat"
               : "district";
@@ -489,7 +489,7 @@ export function canPlaceCityAdjacentDistrictAtTile(
     if (terrainErr) return terrainErr;
   }
   if (!isTileAroundCity(city, tileIndex)) {
-    return `${label}s must be placed within 2 hexes of the city`;
+    return `${label} must be placed within 2 hexes of the city`;
   }
   return null;
 }
@@ -503,7 +503,7 @@ export function canPlaceManufactorumAtTile(
     planet,
     city,
     tileIndex,
-    "Manufactorum",
+    "Factory",
     "manufactorum",
   );
 }

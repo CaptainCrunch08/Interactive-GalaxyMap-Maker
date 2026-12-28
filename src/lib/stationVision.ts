@@ -8,6 +8,7 @@ import { warpGateController } from "./warpGates";
 
 /**
  * Tiles the viewer can see on a warp-gate station.
+ * - Edit Galaxy: full maze, even while a campaign is in play.
  * - Outside campaign play: full maze.
  * - Crown-controlling faction: full maze.
  * - Otherwise: entrance / boarding-lock tiles are always visible, and each of
@@ -22,9 +23,11 @@ export function stationVisibleWalkableTiles(args: {
   /** Active / viewing faction in play mode. */
   viewerFactionId?: string | null;
   armies?: Army[];
+  /** Edit Galaxy shows every corridor to the person editing the map. */
+  revealAll?: boolean;
 }): Set<number> | null {
   const { maze, planet, playActive, viewerFactionId } = args;
-  if (!playActive) return null;
+  if (!playActive || args.revealAll) return null;
 
   const controller = warpGateController(planet);
   if (

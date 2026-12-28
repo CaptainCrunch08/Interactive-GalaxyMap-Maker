@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { FactionSwatch } from "../FactionSwatch";
 import type { FactionPowerRow, PowerAxisId } from "../../lib/strategicOverview";
 import {
   POWER_AXIS_LABELS,
@@ -139,10 +140,7 @@ export function FactionRadarChart({ factions }: FactionRadarChartProps) {
       <ul className="flex flex-wrap justify-center gap-x-4 gap-y-2 px-2">
         {factions.map((f) => (
           <li key={f.factionId} className="flex items-center gap-2 text-xs">
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
-              style={{ background: f.color }}
-            />
+            <FactionSwatch color={f.color} />
             <span className="text-star truncate max-w-[10rem]">{f.name}</span>
           </li>
         ))}

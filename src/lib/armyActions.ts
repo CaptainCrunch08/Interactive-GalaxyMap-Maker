@@ -31,6 +31,27 @@ export function armyTileIndex(planet: Planet, army: Pick<Army, "dir">): number {
   return nearestTileIndex(sphere, asVec3(army.dir));
 }
 
+/** Another detachment already standing on this hex (any faction). */
+export function detachmentOnTile(
+  planet: Planet,
+  tileIndex: number,
+  excludeArmyId?: string | null,
+): Army | undefined {
+  return (planet.armies ?? []).find((a) => {
+    if (excludeArmyId && a.id === excludeArmyId) return false;
+    return armyTileIndex(planet, a) === tileIndex;
+  });
+}
+
+/** True when the hex already holds a detachment (excluding `excludeArmyId`). */
+export function isDetachmentTileBlocked(
+  planet: Planet,
+  tileIndex: number,
+  excludeArmyId?: string | null,
+): boolean {
+  return Boolean(detachmentOnTile(planet, tileIndex, excludeArmyId));
+}
+
 export function armiesAdjacentOnPlanet(
   planet: Planet,
   a: Pick<Army, "dir">,

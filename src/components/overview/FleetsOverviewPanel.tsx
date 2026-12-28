@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Campaign,
   CampaignBattleLogEntry,
@@ -18,6 +19,8 @@ import { fleetPower, fleetPowerCap } from "../../lib/fleetPower";
 import { charactersOnFleet } from "../../lib/characterLocation";
 import { resolveFleetSymbolUrl } from "../../lib/fleetSymbols";
 import { factionsSortedByName, getFactionById } from "../../lib/territory";
+import { FactionFilterSelect } from "./FactionFilterSelect";
+import { matchesFactionFilter, type FactionFilter } from "../../lib/factionFilter";
 import { AutoGrowTextarea } from "../AutoGrowTextarea";
 
 const STATUS_STYLE: Record<
@@ -152,7 +155,7 @@ function FleetCard({
         </button>
         <button
           type="button"
-          className="text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson px-1.5 py-0.5"
+          className="text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger px-1.5 py-0.5"
           onClick={onDelete}
         >
           Delete
@@ -433,12 +436,14 @@ function FleetForm({
 }
 
 export function FleetsOverviewPanel() {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const updateFleet = useCampaignStore((s) => s.updateFleet);
   const deleteFleet = useCampaignStore((s) => s.deleteFleet);
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [factionFilter, setFactionFilter] = useState<FactionFilter>("");
   const [sortMode, setSortMode] = useState<SortMode>("faction_asc");
   const [mode, setMode] = useState<"idle" | "edit">("idle");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -466,8 +471,9 @@ export function FleetsOverviewPanel() {
     const list = fleets.filter((f) => {
       const status = fleetStatus(f);
       if (statusFilter !== "all" && status !== statusFilter) return false;
+      const faction = getFactionById(campaign, f.factionId);
+      if (!matchesFactionFilter(factionFilter, [faction?.id])) return false;
       if (!q) return true;
-      const faction = getFactionById(campaign, f.factionId)?.name ?? "";
       const loc = locationLabel(campaign, f.location);
       const battles = battlesForFleet(campaign.battleLog, f.id);
       const boarded = embarkedDetachmentsOnFleet(f)
@@ -481,7 +487,7 @@ export function FleetsOverviewPanel() {
         f.notes,
         chassisSummary(f),
         loc,
-        faction,
+        faction?.name ?? "",
         STATUS_STYLE[status].label,
         boarded,
         aboard,
@@ -512,7 +518,7 @@ export function FleetsOverviewPanel() {
       });
     }
     return sorted;
-  }, [fleets, campaign, q, statusFilter, sortMode]);
+  }, [fleets, campaign, q, statusFilter, factionFilter, sortMode]);
 
   const editingFleet = editingId
     ? fleets.find((f) => f.id === editingId) ?? null
@@ -541,15 +547,14 @@ export function FleetsOverviewPanel() {
   };
 
   const handleDelete = (fleet: Fleet) => {
-    if (
-      !confirm(
-        `Delete fleet “${fleet.name}” from the encyclopedia? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
-    if (editingId === fleet.id) cancelForm();
-    deleteFleet(fleet.id);
+    void ask(
+      `Delete fleet “${fleet.name}” from the encyclopedia? This cannot be undone.`,
+      { title: "Delete fleet", confirmLabel: "Delete" },
+    ).then((ok) => {
+      if (!ok) return;
+      if (editingId === fleet.id) cancelForm();
+      deleteFleet(fleet.id);
+    });
   };
 
   return (
@@ -614,6 +619,12 @@ export function FleetsOverviewPanel() {
               <option value="dead">Dead</option>
             </select>
           </label>
+          <FactionFilterSelect
+            factions={campaign.factions}
+            value={factionFilter}
+            onChange={setFactionFilter}
+            noneLabel="Unaffiliated"
+          />
         </div>
       </div>
 
@@ -661,6 +672,7 @@ export function FleetsOverviewPanel() {
           })}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

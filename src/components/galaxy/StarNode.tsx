@@ -158,12 +158,15 @@ function StarNodeImpl({
   return (
     <button
       type="button"
+      tabIndex={-1}
       className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 bg-transparent border-0 p-0 cursor-pointer group z-10"
       style={{ left, top }}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       title={`${system.name} · ${starSystemLabel(system)}${editMode ? " · double-click to enter" : ""}`}
+      aria-label={`${system.name}, ${starSystemLabel(system)}${ownerBit}${selected ? ", selected" : ""}`}
+      aria-pressed={selected}
     >
       <span
         className="relative block transition-transform group-hover:scale-110"

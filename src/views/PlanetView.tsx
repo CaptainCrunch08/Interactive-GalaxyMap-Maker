@@ -202,9 +202,18 @@ export function PlanetView() {
           </p>
           <p className="text-[11px] text-muted mt-3">
             {supportsStrategicSurface(planet)
-              ? "Click the planet to open the strategic hex map"
+              ? "Open the strategic hex map from the planet or the button below"
               : "Gas giants have no strategic surface map"}
           </p>
+          {supportsStrategicSurface(planet) && (
+            <button
+              type="button"
+              className="hud-btn hud-btn-active mt-3 pointer-events-auto"
+              onClick={() => enterStrategic(planet.id)}
+            >
+              Open strategic map
+            </button>
+          )}
         </div>
       </div>
     </div>

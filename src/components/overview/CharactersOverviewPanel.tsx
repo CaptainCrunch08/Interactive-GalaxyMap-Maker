@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { useConfirm } from "../../lib/useConfirm";
 import type {
   Campaign,
   CampaignCharacter,
@@ -14,6 +15,8 @@ import {
 } from "../../types/campaign";
 import { compareByLabel, sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName, getFactionById } from "../../lib/territory";
+import { FactionFilterSelect } from "./FactionFilterSelect";
+import { matchesFactionFilter, type FactionFilter } from "../../lib/factionFilter";
 import {
   characterLocationDisplay,
   characterPlacementLabel,
@@ -233,7 +236,7 @@ function CharacterCard({
         </button>
         <button
           type="button"
-          className="text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson px-1.5 py-0.5"
+          className="text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger px-1.5 py-0.5"
           onClick={onDelete}
         >
           Delete
@@ -587,7 +590,7 @@ function CharacterForm({
           <input
             className="hud-input mt-1 w-full"
             value={draft.affiliation}
-            placeholder="Blood Angels, regiment,…"
+            placeholder="Order, regiment, guild…"
             onChange={(e) => onChange({ affiliation: e.target.value })}
           />
         </label>
@@ -783,7 +786,7 @@ function CharacterForm({
                     <input
                       className="hud-input mt-1 w-full"
                       value={feat.title}
-                      placeholder="e.g. Held the Cadia Gate"
+                      placeholder="e.g. Held the Halcyon Gate"
                       onChange={(e) => {
                         const feats = draft.feats.map((f, i) =>
                           i === index ? { ...f, title: e.target.value } : f,
@@ -794,7 +797,7 @@ function CharacterForm({
                   </label>
                   <button
                     type="button"
-                    className="mt-5 shrink-0 text-[10px] uppercase tracking-wider text-crimson/80 hover:text-crimson"
+                    className="mt-5 shrink-0 text-[10px] uppercase tracking-wider text-danger/80 hover:text-danger"
                     onClick={() =>
                       onChange({
                         feats: draft.feats.filter((_, i) => i !== index),
@@ -860,6 +863,7 @@ function payloadFromDraft(campaign: Campaign, draft: Draft) {
 }
 
 export function CharactersOverviewPanel() {
+  const { ask, dialog } = useConfirm();
   const campaign = useCampaignStore((s) => s.campaign);
   const addCharacter = useCampaignStore((s) => s.addCharacter);
   const updateCharacter = useCampaignStore((s) => s.updateCharacter);
@@ -867,6 +871,7 @@ export function CharactersOverviewPanel() {
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [factionFilter, setFactionFilter] = useState<FactionFilter>("");
   const [sortMode, setSortMode] = useState<SortMode>("faction_asc");
   const [mode, setMode] = useState<"idle" | "create" | "edit">("idle");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -889,8 +894,10 @@ export function CharactersOverviewPanel() {
   const filtered = useMemo(() => {
     const list = characters.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      const factionRef = getFactionById(campaign, c.factionId);
+      if (!matchesFactionFilter(factionFilter, [factionRef?.id])) return false;
       if (!q) return true;
-      const faction = getFactionById(campaign, c.factionId)?.name ?? "";
+      const faction = factionRef?.name ?? "";
       const loc = characterLocationDisplay(campaign, c);
       const style = STATUS_STYLE[c.status] ?? STATUS_STYLE.alive;
       const experienceLabel =
@@ -942,7 +949,7 @@ export function CharactersOverviewPanel() {
       });
     }
     return sorted;
-  }, [characters, campaign, q, statusFilter, sortMode]);
+  }, [characters, campaign, q, statusFilter, factionFilter, sortMode]);
 
   const openCreate = () => {
     setMode("create");
@@ -978,15 +985,14 @@ export function CharactersOverviewPanel() {
   };
 
   const handleDelete = (c: CampaignCharacter) => {
-    if (
-      !confirm(
-        `Delete character “${c.name}”? This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
-    if (editingId === c.id) cancelForm();
-    deleteCharacter(c.id);
+    void ask(`Delete character “${c.name}”? This cannot be undone.`, {
+      title: "Delete character",
+      confirmLabel: "Delete",
+    }).then((ok) => {
+      if (!ok) return;
+      if (editingId === c.id) cancelForm();
+      deleteCharacter(c.id);
+    });
   };
 
   return (
@@ -1056,6 +1062,12 @@ export function CharactersOverviewPanel() {
               <option value="lost">Lost</option>
             </select>
           </label>
+          <FactionFilterSelect
+            factions={campaign.factions}
+            value={factionFilter}
+            onChange={setFactionFilter}
+            noneLabel="No faction"
+          />
         </div>
       </div>
 
@@ -1096,6 +1108,7 @@ export function CharactersOverviewPanel() {
           })}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

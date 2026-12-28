@@ -14,7 +14,7 @@ import {
 } from "./battleResolve";
 import { fleetPower } from "./fleetPower";
 import { fleetsShareOrbit } from "./fleets";
-import { buildHexSphere } from "./hexSphere";
+import { buildHexSphere, nearestTileIndex } from "./hexSphere";
 import {
   normalizeTerrainKind,
   sampleTerrainAtDirection,
@@ -217,8 +217,12 @@ function landablePlanets(campaign: Campaign, preferSystemId?: string): Planet[] 
 
 function pickCrashTile(planet: Planet): { tileIndex: number; dir: { x: number; y: number; z: number } } | null {
   const sphere = buildHexSphere(SETTLEMENT_HEX_FREQUENCY);
+  const occupied = new Set(
+    (planet.armies ?? []).map((a) => nearestTileIndex(sphere, a.dir)),
+  );
   const candidates: number[] = [];
   for (let i = 0; i < sphere.tiles.length; i++) {
+    if (occupied.has(i)) continue;
     const dir = sphere.tiles[i]!.center;
     const override = normalizeTerrainKind(planet.tileTerrain?.[String(i)]);
     const sample = sampleTerrainAtDirection(
@@ -234,7 +238,9 @@ function pickCrashTile(planet: Planet): { tileIndex: number; dir: { x: number; y
     candidates.push(i);
   }
   if (candidates.length === 0) {
-    for (let i = 0; i < sphere.tiles.length; i++) candidates.push(i);
+    for (let i = 0; i < sphere.tiles.length; i++) {
+      if (!occupied.has(i)) candidates.push(i);
+    }
   }
   if (candidates.length === 0) return null;
   const tileIndex = candidates[Math.floor(Math.random() * candidates.length)]!;

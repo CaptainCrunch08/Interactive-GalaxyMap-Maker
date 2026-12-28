@@ -804,11 +804,11 @@ function preferredTerrainLabels(
   const typeExtra: { kind: TerrainKind; label: string }[] = [];
   switch (type) {
     case "hive":
-      typeExtra.push({ kind: "urban", label: "Hive sprawl" });
+      typeExtra.push({ kind: "urban", label: "Metropolitan sprawl" });
       break;
     case "forge":
       typeExtra.push(
-        { kind: "urban", label: "Manufactorum" },
+        { kind: "urban", label: "Factory" },
         { kind: "wasteland", label: "Slag fields" },
       );
       break;
@@ -836,7 +836,7 @@ function preferredTerrainLabels(
       break;
     case "agri":
       typeExtra.push(
-        { kind: "agri", label: "Agri belts" },
+        { kind: "agri", label: "Agricultural belts" },
         { kind: "savanna", label: "Pasture" },
       );
       break;

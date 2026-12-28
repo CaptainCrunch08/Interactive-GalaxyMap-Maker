@@ -1,4 +1,5 @@
 import type { ArmySymbol, Faction, Fleet } from "../types/campaign";
+import { safeSymbolSrc } from "./symbolUrl";
 
 /** Fleet emblem: explicit pick, else faction primary. */
 function resolveFleetSymbolId(
@@ -15,5 +16,5 @@ export function resolveFleetSymbolUrl(
 ): string | undefined {
   const id = resolveFleetSymbolId(fleet, faction);
   if (!id) return undefined;
-  return symbols?.find((s) => s.id === id)?.imageDataUrl;
+  return safeSymbolSrc(symbols?.find((s) => s.id === id)?.imageDataUrl);
 }
