@@ -72,6 +72,25 @@ vi.mock("../src/lib/cloudMapsApi", async (importOriginal) => {
       server.fullReads++;
       return { ...meta(id, m), campaign: structuredClone(m.campaign) };
     },
+    getCloudMapLive: async (id: string, etag?: string) => {
+      const m = server.maps.get(id);
+      if (!m) throw new actual.CloudApiError("Not found", 404);
+      const role = m.role;
+      const revision = m.rev;
+      const stamp = "test";
+      const next = `"live-${revision}-${role}-${stamp}"`;
+      if (etag === next) return null;
+      const knownRev = etag ? Number(/^"live-(\d+)-/.exec(etag)?.[1]) : null;
+      return {
+        ...meta(id, m),
+        you: m.playerId ?? `pid-${id}`,
+        owner: { playerId: m.playerId ?? `pid-${id}`, displayName: null },
+        members: [],
+        stamp,
+        etag: next,
+        ...(knownRev === revision ? {} : { play: structuredClone(m.campaign.play ?? null) }),
+      };
+    },
     putCloudMap: async (
       id: string,
       args: { campaign: Campaign; expectedRevision: number; saveId: string },
@@ -450,11 +469,11 @@ describe("phase 3 sync reliability", () => {
     }
   });
 
-  it("polls quickly while active, slowly when idle, and backs off on failures", () => {
+  it("polls quickly while the tab is open and backs off on failures", () => {
     const now = 10_000_000;
-    expect(sync.nextPollDelay(now, now - 1_000, 0)).toBe(4_000);
-    expect(sync.nextPollDelay(now, now - 3 * 60_000, 0)).toBe(20_000);
-    expect(sync.nextPollDelay(now, now - 30 * 60_000, 0)).toBe(60_000);
+    expect(sync.nextPollDelay(now, now - 1_000, 0)).toBe(2_000);
+    expect(sync.nextPollDelay(now, now - 3 * 60_000, 0)).toBe(2_000);
+    expect(sync.nextPollDelay(now, now - 30 * 60_000, 0)).toBe(2_000);
     expect(sync.nextPollDelay(now, now, 1)).toBe(2_000);
     expect(sync.nextPollDelay(now, now, 3)).toBe(8_000);
     expect(sync.nextPollDelay(now, now, 20)).toBe(60_000);

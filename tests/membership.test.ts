@@ -3,6 +3,7 @@ import { join as joinPath } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as mapsIndex from "../functions/api/maps/index";
 import * as mapById from "../functions/api/maps/[id]";
+import * as live from "../functions/api/maps/[id]/live";
 import * as members from "../functions/api/maps/[id]/members";
 import * as shareLink from "../functions/api/maps/[id]/share-link";
 import * as transfer from "../functions/api/maps/[id]/transfer";
@@ -364,6 +365,50 @@ describe("synchronization cost", () => {
     const afterRole = await poll(player, '"r2-player"');
     expect(afterRole.status).toBe(200);
     expect(await afterRole.json()).toMatchObject({ role: "viewer" });
+  });
+
+  it("a live poll returns seats without the full campaign and skips storage when nothing changed", async () => {
+    const { env, r2, owner, player } = await campaignWithEveryRole();
+    let reads = 0;
+    const get = r2.get.bind(r2);
+    r2.get = async (key) => {
+      reads++;
+      return get(key);
+    };
+    const first = await call(env, live.onRequestGet, "/api/maps/m1/live", { cookie: player, params });
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as { revision: number; role: string; play?: unknown; stamp: string };
+    expect(body).toMatchObject({ revision: 1, role: "player" });
+    expect(body.play).toBeDefined();
+    expect(reads).toBe(1);
+
+    reads = 0;
+    const etag = first.headers.get("ETag")!;
+    const same = await call(env, live.onRequestGet, "/api/maps/m1/live", {
+      cookie: player,
+      params,
+      headers: { "If-None-Match": etag },
+    });
+    expect(same.status).toBe(304);
+    expect(reads).toBe(0);
+
+    await saver(env)(
+      owner,
+      stubCampaign({ play: { active: true, round: 1, turnOrder: [], activeFactionId: null, movedArmyIds: [], playerEmailsByFactionId: { f1: "seat-1" } } }),
+      1,
+    );
+    reads = 0;
+    const changed = await call(env, live.onRequestGet, "/api/maps/m1/live", {
+      cookie: player,
+      params,
+      headers: { "If-None-Match": etag },
+    });
+    expect(changed.status).toBe(200);
+    const next = (await changed.json()) as { revision: number; play?: { playerEmailsByFactionId?: Record<string, string> }; campaign?: unknown };
+    expect(next.revision).toBe(2);
+    expect(next.play?.playerEmailsByFactionId).toEqual({ f1: "seat-1" });
+    expect(next.campaign).toBeUndefined();
+    expect(reads).toBe(1);
   });
 });
 

@@ -40,6 +40,7 @@ import {
   flushCloudSavesNow,
   focusCloudMap,
   forgetLeftMap,
+  subscribeMapLive,
 } from "../lib/cloudSync";
 
 /** Membership lives in D1, not the campaign revision; refresh while the panel is open. */
@@ -135,11 +136,25 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     }, ROSTER_REFRESH_MS);
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
+    const stopLive = subscribeMapLive((liveMapId, live) => {
+      if (liveMapId !== mapId) return;
+      setData(live);
+      if (canRunCampaign(live.role)) {
+        const order = [live.owner.playerId, ...live.members.map((m) => m.playerId)].filter(Boolean);
+        const names: Record<string, string> = {};
+        if (live.owner.displayName?.trim()) names[live.owner.playerId] = live.owner.displayName.trim();
+        for (const m of live.members) {
+          if (m.displayName?.trim()) names[m.playerId] = m.displayName.trim();
+        }
+        syncPlayerRoster({ playerOrder: order, displayNames: names });
+      }
+    });
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", onFocus);
+      stopLive();
     };
-  }, [refresh]);
+  }, [refresh, mapId, syncPlayerRoster]);
 
   const roster: RosterPlayer[] = useMemo(() => {
     if (!data) return [];
@@ -542,7 +557,10 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                     className="hud-input w-full text-[11px]"
                     value={primary}
                     disabled={!canSeat}
-                    onChange={(e) => setPlayerEmailForFaction(f.id, e.target.value || null)}
+                    onChange={(e) => {
+                      setPlayerEmailForFaction(f.id, e.target.value || null);
+                      void flushCloudSavesNow();
+                    }}
                   >
                     <option value="">Unassigned</option>
                     {seatable.map((p) => (
@@ -566,7 +584,10 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                             type="button"
                             className="ml-1 text-danger"
                             aria-label={`Remove ${labelFor(pid)} from ${f.name}`}
-                            onClick={() => setFactionCoPlayers(f.id, co.filter((x) => x !== pid))}
+                            onClick={() => {
+                              setFactionCoPlayers(f.id, co.filter((x) => x !== pid));
+                              void flushCloudSavesNow();
+                            }}
                           >
                             ×
                           </button>
@@ -579,7 +600,10 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
                         value=""
                         aria-label={`Share ${f.name} with another player`}
                         onChange={(e) => {
-                          if (e.target.value) setFactionCoPlayers(f.id, [...co, e.target.value]);
+                          if (e.target.value) {
+                            setFactionCoPlayers(f.id, [...co, e.target.value]);
+                            void flushCloudSavesNow();
+                          }
                         }}
                       >
                         <option value="">+ add</option>

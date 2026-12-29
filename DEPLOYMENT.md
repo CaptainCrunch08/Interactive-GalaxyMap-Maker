@@ -578,9 +578,11 @@ unsent edits. On load:
 A save rejected as a revision conflict also keeps the local edits as a copy before reloading.
 Saves run one at a time, are retried with backoff after network errors, and carry an
 `X-Save-Id` so a retry of a save that already committed is recognised instead of reported as a
-conflict. The open galaxy is polled with `If-None-Match` (answered 304 from D1 alone) every 4 s
-while the user is active, 20 s after 2 minutes idle, 60 s after 10 minutes, and not at all
-while the tab is hidden.
+conflict. The open galaxy is polled every 2 s while the tab is visible, and not at all while it is
+hidden. The poll asks `/api/maps/:id/live` first: an unchanged roster and revision are
+answered 304 from D1, a roster or role change returns without the campaign, and a new
+revision returns play state so seats and turns update before the full galaxy downloads.
+Campaign downloads may take up to 60 s.
 
 ### Verifying an environment
 

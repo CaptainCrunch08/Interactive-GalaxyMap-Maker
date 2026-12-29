@@ -6,7 +6,10 @@ import {
   deleteCloudMap,
   getCloudMap,
   getCloudMapIfChanged,
+  getCloudMapLive,
   listCloudMaps,
+  type CloudMapLive,
+  type CloudMapMembersResponse,
   postPlayAction,
   putCloudMap,
   type CloudMapMeta,
@@ -26,12 +29,9 @@ import {
 } from "./playActions";
 
 const SAVE_DEBOUNCE_MS = 1_200;
-/** Poll intervals: someone is interacting, recently idle, long idle. */
-const POLL_ACTIVE_MS = 4_000;
-const POLL_IDLE_MS = 20_000;
-const POLL_AWAY_MS = 60_000;
+/** Poll interval while the tab is visible. Hidden tabs do not poll. */
+const POLL_ACTIVE_MS = 2_000;
 const IDLE_AFTER_MS = 2 * 60_000;
-const AWAY_AFTER_MS = 10 * 60_000;
 /** Network retry backoff (saves and polls). */
 const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
@@ -53,6 +53,28 @@ let flushAgain = false;
 let saveFailures = 0;
 let pollFailures = 0;
 let lastActivity = Date.now();
+const liveEtags = new Map<string, string>();
+/** Maps whose play state was applied and still need the full campaign. */
+const catchUpMaps = new Set<string>();
+const liveListeners = new Set<(mapId: string, live: CloudMapMembersResponse) => void>();
+
+export function subscribeMapLive(
+  listener: (mapId: string, live: CloudMapMembersResponse) => void,
+): () => void {
+  liveListeners.add(listener);
+  return () => liveListeners.delete(listener);
+}
+
+function publishLive(mapId: string, live: CloudMapLive) {
+  const members: CloudMapMembersResponse = {
+    you: live.you,
+    role: live.role,
+    owner: live.owner,
+    members: live.members,
+    ...(live.blocked ? { blocked: live.blocked } : {}),
+  };
+  for (const listener of liveListeners) listener(mapId, members);
+}
 
 /**
  * One id per save attempt, reused while retrying the same content against the
@@ -246,6 +268,8 @@ export function setCloudUserId(id: string | null) {
   revisions = new Map();
   roles = new Map();
   playerIds = new Map();
+  liveEtags.clear();
+  catchUpMaps.clear();
   pendingSaves.clear();
   pendingPublishIds.clear();
   saveFailures = 0;
@@ -288,6 +312,8 @@ function forgetMap(mapId: string) {
   revisions.delete(mapId);
   roles.delete(mapId);
   playerIds.delete(mapId);
+  liveEtags.delete(mapId);
+  catchUpMaps.delete(mapId);
   pendingSaves.delete(mapId);
   delete records[mapId];
   saveRecords();
@@ -791,6 +817,8 @@ async function flushOnce(): Promise<void> {
     }
     const role = roles.get(id) ?? "owner";
     if (role === "viewer" || role === "player" || records[id]?.localOnly) continue;
+    // Play was applied from the live poll; wait for the full campaign before saving.
+    if (catchUpMaps.has(id)) continue;
     const serialized = serializeCampaign(c);
     if (lastSerialized.get(id) === serialized) {
       const record = records[id];
@@ -867,10 +895,7 @@ export async function pollActiveMapFromCloud(): Promise<void> {
   if (!activeMapId || !revisions.has(activeMapId)) return;
   const localRev = revisions.get(activeMapId) ?? 1;
   try {
-    const detail = await getCloudMapIfChanged(activeMapId, {
-      revision: localRev,
-      role: roles.get(activeMapId) ?? "owner",
-    });
+    const live = await getCloudMapLive(activeMapId, liveEtags.get(activeMapId));
     if (pollFailures > 0) {
       pollFailures = 0;
       if (status === "offline" || status === "reconnecting") {
@@ -879,33 +904,65 @@ export async function pollActiveMapFromCloud(): Promise<void> {
         scheduleCloudSave(0);
       }
     }
-    if (!detail) return;
+    if (live) {
+      liveEtags.set(activeMapId, live.etag);
+      roles.set(activeMapId, live.role);
+      if (live.playerId) playerIds.set(activeMapId, live.playerId);
+      updateActor();
+      publishLive(activeMapId, live);
+      applySyncState({ mapRoles: Object.fromEntries(roles) });
+    }
+
+    const remoteRev = live?.revision ?? localRev;
+    const current = useCampaignStore.getState();
+    if (current.activeMapId !== activeMapId) return;
+    const busy =
+      Boolean(actionQueues[activeMapId]?.items.length) ||
+      ((roles.get(activeMapId) ?? "owner") !== "player" &&
+        (roles.get(activeMapId) ?? "owner") !== "viewer" &&
+        lastSerialized.get(activeMapId) !== serializeCampaign(current.campaign) &&
+        !catchUpMaps.has(activeMapId));
+    if (busy) return;
+
+    if (live?.play !== undefined && remoteRev > localRev) {
+      const play = normalizeCampaignPlay(live.play ?? undefined);
+      const nextCampaign = { ...current.campaign, play };
+      catchUpMaps.add(activeMapId);
+      applySyncState({
+        maps: { ...current.maps, [activeMapId]: nextCampaign },
+        campaign: nextCampaign,
+        mapRoles: Object.fromEntries(roles),
+      });
+    }
+
+    if (remoteRev <= localRev && !catchUpMaps.has(activeMapId)) return;
+
+    const detail = await getCloudMapIfChanged(activeMapId, {
+      revision: localRev,
+      role: roles.get(activeMapId) ?? "owner",
+    });
+    if (!detail) {
+      if (catchUpMaps.has(activeMapId) && remoteRev <= localRev) catchUpMaps.delete(activeMapId);
+      return;
+    }
     if (detail.revision <= localRev) {
       rememberMeta({ ...detail, revision: localRev });
       applySyncState({ mapRoles: Object.fromEntries(roles) });
       return;
     }
-    const current = useCampaignStore.getState();
-    if (current.activeMapId !== activeMapId) return;
-    if (actionQueues[activeMapId]?.items.length) {
-      // Our own actions are on their way; their replies bring the newer campaign.
-      return;
-    }
-    const playerMap = roles.get(activeMapId) === "player" || roles.get(activeMapId) === "viewer";
-    if (!playerMap && lastSerialized.get(activeMapId) !== serializeCampaign(current.campaign)) {
-      // Local edits are pending; the next save reports the conflict and keeps a copy.
-      return;
-    }
+    const latest = useCampaignStore.getState();
+    if (latest.activeMapId !== activeMapId) return;
     rememberMeta(detail);
     markSynced(activeMapId, detail.revision, serializeCampaign(detail.campaign));
+    catchUpMaps.delete(activeMapId);
     applySyncState({
-      maps: { ...current.maps, [activeMapId]: detail.campaign },
+      maps: { ...latest.maps, [activeMapId]: detail.campaign },
       campaign: detail.campaign,
       isDirty: false,
       mapRoles: Object.fromEntries(roles),
       cloudSyncHint:
-        current.cloudSyncHint === "Synced from another device"
-          ? current.cloudSyncHint
+        latest.cloudSyncHint === "Synced from another device"
+          ? latest.cloudSyncHint
           : "Synced from another device",
     });
   } catch (err) {
@@ -925,12 +982,11 @@ export async function pollActiveMapFromCloud(): Promise<void> {
   }
 }
 
-/** Next poll delay: quick while someone is active, slower when idle, backed off on failure. */
+/** Next poll delay: a visible tab stays quick so the other account sees seats and turns. */
 export function nextPollDelay(now: number, lastInput: number, failures: number): number {
   if (failures > 0) return backoff(failures);
-  const idle = now - lastInput;
-  if (idle >= AWAY_AFTER_MS) return POLL_AWAY_MS;
-  if (idle >= IDLE_AFTER_MS) return POLL_IDLE_MS;
+  void now;
+  void lastInput;
   return POLL_ACTIVE_MS;
 }
 

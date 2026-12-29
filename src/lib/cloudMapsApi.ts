@@ -1,4 +1,4 @@
-import type { Campaign } from "../types/campaign";
+import type { Campaign, CampaignPlay } from "../types/campaign";
 import type { PlayAction } from "./playActions";
 
 /** owner > gm (game master) > player > viewer (spectator). */
@@ -126,24 +126,29 @@ export const AUTH_LOST_EVENT = "gmm:auth-lost";
 
 /** Abort hung /api calls (dead pages:dev used to freeze "Checking session…"). */
 const API_TIMEOUT_MS = 8_000;
-/** Large campaign uploads need longer than metadata calls. */
-const UPLOAD_TIMEOUT_MS = 60_000;
+/** Large campaign uploads and downloads need longer than metadata calls. */
+const CAMPAIGN_TIMEOUT_MS = 60_000;
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const timeout = AbortSignal.timeout(init?.body ? UPLOAD_TIMEOUT_MS : API_TIMEOUT_MS);
+type ApiInit = RequestInit & { timeoutMs?: number };
+
+async function api<T>(path: string, init?: ApiInit): Promise<T> {
+  const { timeoutMs, ...requestInit } = init ?? {};
+  const timeout = AbortSignal.timeout(
+    timeoutMs ?? (requestInit.body ? CAMPAIGN_TIMEOUT_MS : API_TIMEOUT_MS),
+  );
   const signals = [timeout, accountRequests.signal];
   if (init?.signal) signals.push(init.signal);
   let res: Response;
   try {
     res = await fetch(path, {
-      ...init,
+      ...requestInit,
       signal: AbortSignal.any(signals),
       credentials: "same-origin",
       headers: {
         Accept: "application/json",
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(requestInit.body ? { "Content-Type": "application/json" } : {}),
         ...(expectedAccountId ? { "X-Account-Id": expectedAccountId } : {}),
-        ...(init?.headers ?? {}),
+        ...(requestInit.headers ?? {}),
       },
     });
   } catch (err) {
@@ -307,9 +312,9 @@ export async function listCloudMaps(): Promise<CloudMapMeta[]> {
 }
 
 export async function getCloudMap(id: string): Promise<CloudMapDetail> {
-  const data = await api<CloudMapDetail>(
-    `/api/maps/${encodeURIComponent(id)}`,
-  );
+  const data = await api<CloudMapDetail>(`/api/maps/${encodeURIComponent(id)}`, {
+    timeoutMs: CAMPAIGN_TIMEOUT_MS,
+  });
   return {
     ...normalizeMeta(data),
     campaign: data.campaign,
@@ -331,6 +336,7 @@ export async function getCloudMapIfChanged(
 ): Promise<CloudMapDetail | null> {
   const data = await api<CloudMapDetail | undefined>(`/api/maps/${encodeURIComponent(id)}`, {
     headers: { "If-None-Match": mapEtag(known.revision, known.role) },
+    timeoutMs: CAMPAIGN_TIMEOUT_MS,
   });
   if (!data) return null;
   return { ...normalizeMeta(data), campaign: data.campaign };
@@ -423,6 +429,33 @@ export async function listMapMembers(
   mapId: string,
 ): Promise<CloudMapMembersResponse> {
   return api(`/api/maps/${encodeURIComponent(mapId)}/members`);
+}
+
+export type CloudMapLive = CloudMapMembersResponse & {
+  revision: number;
+  playerId: string;
+  /** Present when the campaign revision moved, so seats and turns can update before the full galaxy downloads. */
+  play?: CampaignPlay | null;
+  etag: string;
+};
+
+/**
+ * Cheap multiplayer poll: roster, role, and (when the revision moved) play state.
+ * `null` means the caller's copy is still current.
+ */
+export async function getCloudMapLive(
+  id: string,
+  etag?: string,
+): Promise<CloudMapLive | null> {
+  const data = await api<(Omit<CloudMapLive, "etag"> & { stamp: string }) | undefined>(
+    `/api/maps/${encodeURIComponent(id)}/live`,
+    { headers: etag ? { "If-None-Match": etag } : undefined },
+  );
+  if (!data) return null;
+  return {
+    ...data,
+    etag: `"live-${data.revision}-${data.role}-${data.stamp}"`,
+  };
 }
 
 /** Persist the caller's display name into map membership (and campaign via sync). */
