@@ -330,7 +330,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
     }, "Could not save display name");
 
   return (
-    <div className="space-y-3 border-t border-panel-border/60 pt-3 mt-3">
+    <div className="space-y-3">
       <div>
         <p className="text-[10px] font-display uppercase tracking-[0.16em] text-cyan">
           Multiplayer
@@ -475,34 +475,40 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
           <p className="text-[9px] font-display uppercase tracking-wider text-muted">
             Invite link
           </p>
-          <div className="flex gap-1.5">
-            <select
-              className="hud-input flex-1 text-[11px]"
-              value={linkRole}
-              disabled={busy}
-              aria-label="Invite role"
-              onChange={(e) => setLinkRole(e.target.value === "viewer" ? "viewer" : "player")}
-            >
-              <option value="player">
-                {moduleEnabled(campaign, "campaign")
-                  ? "Player (plays turns)"
-                  : "Player (shared access)"}
-              </option>
-              <option value="viewer">Spectator (read-only)</option>
-            </select>
-            <select
-              className="hud-input text-[11px]"
-              value={linkDays}
-              disabled={busy}
-              aria-label="Invite expires after"
-              onChange={(e) => setLinkDays(Number(e.target.value) as InviteExpiryDays)}
-            >
-              {INVITE_EXPIRY_DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d === 1 ? "1 day" : `${d} days`}
+          <div className="settings-invite-row">
+            <label className="settings-field">
+              Invite as
+              <select
+                className="hud-input"
+                value={linkRole}
+                disabled={busy}
+                aria-label="Invite role"
+                onChange={(e) => setLinkRole(e.target.value === "viewer" ? "viewer" : "player")}
+              >
+                <option value="player">
+                  {moduleEnabled(campaign, "campaign")
+                    ? "Player (plays turns)"
+                    : "Player (shared access)"}
                 </option>
-              ))}
-            </select>
+                <option value="viewer">Spectator (read-only)</option>
+              </select>
+            </label>
+            <label className="settings-field">
+              Link expires
+              <select
+                className="hud-input"
+                value={linkDays}
+                disabled={busy}
+                aria-label="Invite expires after"
+                onChange={(e) => setLinkDays(Number(e.target.value) as InviteExpiryDays)}
+              >
+                {INVITE_EXPIRY_DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    {d === 1 ? "1 day" : `${d} days`}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <div className="flex gap-1.5">
             <button

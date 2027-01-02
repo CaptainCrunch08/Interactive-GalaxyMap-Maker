@@ -207,7 +207,7 @@ export function GalaxyLibrary({
           <ul className="library-grid">
             {cards.map((card) => {
               const preset = card.config.legacy
-                ? "Legacy project"
+                ? "Classic full feature set"
                 : PRESET_COPY[card.config.preset].title;
               const status = projectConfigStatusMessage(card.config.status);
               const canDelete =
@@ -258,18 +258,23 @@ export function GalaxyLibrary({
                         Settings
                       </button>
                       {canDelete && canRunCampaign(card.role) && (
-                        <button
-                          type="button"
-                          className="hud-btn"
-                          onClick={() =>
-                            setPendingDelete({
-                              id: card.id,
-                              name: card.campaign.name,
-                            })
-                          }
-                        >
-                          Delete
-                        </button>
+                        <details className="library-card-menu">
+                          <summary className="hud-btn">Manage</summary>
+                          <div className="library-card-menu-panel">
+                            <button
+                              type="button"
+                              className="hud-btn"
+                              onClick={() =>
+                                setPendingDelete({
+                                  id: card.id,
+                                  name: card.campaign.name,
+                                })
+                              }
+                            >
+                              Delete galaxy
+                            </button>
+                          </div>
+                        </details>
                       )}
                     </div>
                   </div>

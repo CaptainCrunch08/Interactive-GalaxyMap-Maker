@@ -392,7 +392,7 @@ export function InspectorPanel() {
   return (
     <>
     <aside
-      className="absolute inset-y-0 right-0 z-20 w-full max-w-80 sm:static sm:w-80 sm:max-w-none shrink-0 border-l hud-side flex flex-col overflow-hidden"
+      className="chart-inspector hud-side flex flex-col overflow-hidden"
       aria-label="Details"
     >
       {selectedFleet ? (
@@ -635,7 +635,7 @@ export function InspectorPanel() {
             <section>
               <p className="text-xs text-muted leading-relaxed">
                 Manage factions and symbols in{" "}
-                <span className="text-cyan">Maps → Edit Galaxy</span>.
+                <span className="text-cyan">Edit galaxy</span>.
               </p>
             </section>
 
@@ -687,7 +687,7 @@ export function InspectorPanel() {
             <section>
               <p className="text-xs text-muted leading-relaxed">
                 Add or arrange systems in{" "}
-                <span className="text-cyan">Maps → Edit Galaxy</span>.
+                <span className="text-cyan">Edit galaxy</span>.
               </p>
             </section>
           </div>

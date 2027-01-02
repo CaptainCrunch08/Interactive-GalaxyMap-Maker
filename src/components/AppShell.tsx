@@ -8,11 +8,10 @@ import { GalacticOverviewOverlay } from "./overview/GalacticOverviewOverlay";
 import { GalaxyMapsSidebar } from "./GalaxyMapsSidebar";
 import { InspectorPanel } from "./InspectorPanel";
 import { PlayTurnHud } from "./PlayTurnHud";
-import { SiteTitle } from "./SiteTitle";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { formatPlayerLabel } from "../lib/guestIdentity";
-import { isUsersPlayTurn } from "../lib/play";
+import { isUsersPlayTurn, playerDisplayName } from "../lib/play";
 import {
   discardHeldPlayActions,
   heldPlayActions,
@@ -25,15 +24,31 @@ import { PlanetView } from "../views/PlanetView";
 import { StrategicView } from "../views/StrategicView";
 import { SystemView } from "../views/SystemView";
 import { TimelineView } from "../views/TimelineView";
-import { MapNavigator } from "./MapNavigator";
 import { moduleEnabled } from "../lib/projectConfig";
 import { settingsPath } from "../lib/appRoutes";
 import { SyncStatusBadge } from "./SyncStatusBadge";
+import { useAccountControls } from "../lib/accountContext";
+import { normalizeCampaignPlay } from "../types/campaign";
+
+const NARROW_QUERY = "(max-width: 799px)";
+
+function useNarrowLayout() {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(NARROW_QUERY).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
 
 export function AppShell({
   onOpenLibrary,
   onOpenSettings,
-  onOpenMap,
 }: {
   onOpenLibrary?: () => void;
   onOpenSettings?: (path: string) => void;
@@ -41,10 +56,12 @@ export function AppShell({
 } = {}) {
   const viewLevel = useCampaignStore((s) => s.viewLevel);
   const goBack = useCampaignStore((s) => s.goBack);
-  const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
   const sideMenuOpen = useCampaignStore((s) => s.sideMenuOpen);
   const inspectorOpen = useCampaignStore((s) => s.inspectorOpen);
-  const toggleInspector = useCampaignStore((s) => s.toggleInspector);
+  const mapFocus = useCampaignStore((s) => s.mapFocus);
+  const setSideMenuOpen = useCampaignStore((s) => s.setSideMenuOpen);
+  const setInspectorOpen = useCampaignStore((s) => s.setInspectorOpen);
+  const toggleMapFocus = useCampaignStore((s) => s.toggleMapFocus);
   const galaxyOverviewOpen = useCampaignStore((s) => s.galaxyOverviewOpen);
   const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
   const playActive = useCampaignStore(
@@ -59,29 +76,32 @@ export function AppShell({
   const cloudUserEmail = useCampaignStore((s) => s.cloudUserEmail);
   const campaign = useCampaignStore((s) => s.campaign);
   const maps = useCampaignStore((s) => s.maps);
+  const isDirty = useCampaignStore((s) => s.isDirty);
+  const account = useAccountControls();
   const [storageQuotaFailed, setStorageQuotaFailed] = useState(false);
-  const [navigatorOpen, setNavigatorOpen] = useState(false);
-  const play = campaign.play;
+  const narrow = useNarrowLayout();
+  const play = normalizeCampaignPlay(campaign.play);
   const seatEmail = (() => {
     if (!play?.active || !play.activeFactionId) return null;
     const email = play.playerEmailsByFactionId?.[play.activeFactionId];
     return email?.trim().toLowerCase() || null;
   })();
   const seatLabel = seatEmail
-    ? formatPlayerLabel(seatEmail, play?.playerDisplayNamesById?.[seatEmail])
+    ? formatPlayerLabel(seatEmail, playerDisplayName(play, seatEmail))
     : null;
   const waitingForOther =
     playActive &&
     Boolean(seatEmail) &&
     Boolean(cloudUserEmail) &&
     !isUsersPlayTurn(campaign, cloudUserEmail);
-  // Full-screen overlays: unmount the map so typing/edits don't re-render WebGL/SVG.
   const pauseMapView = galaxyOverviewOpen || galaxyEditorOpen;
   const turnNotice = playActive
     ? waitingForOther
       ? `Waiting for ${seatLabel}`
       : `Play mode${play?.activeFactionId ? `, ${campaign.factions.find((f) => f.id === play.activeFactionId)?.name ?? "faction"} turn` : ""}`
     : "";
+  const navVisible = sideMenuOpen && !mapFocus;
+  const inspectorVisible = inspectorOpen && !mapFocus;
 
   useEffect(() => {
     const onQuota = (event: Event) => {
@@ -102,75 +122,101 @@ export function AppShell({
     }
   }, [viewLevel, campaign, goBack]);
 
+  useEffect(() => {
+    if (!narrow) return;
+    if (sideMenuOpen && inspectorOpen) setInspectorOpen(false);
+  }, [narrow, sideMenuOpen, inspectorOpen, setInspectorOpen]);
+
+  const toggleNav = () => {
+    if (mapFocus) useCampaignStore.getState().setMapFocus(false);
+    const next = !sideMenuOpen;
+    if (next && narrow) setInspectorOpen(false);
+    setSideMenuOpen(next);
+  };
+
+  const toggleDetails = () => {
+    if (mapFocus) useCampaignStore.getState().setMapFocus(false);
+    const next = !inspectorOpen;
+    if (next && narrow) setSideMenuOpen(false);
+    setInspectorOpen(next);
+  };
+
   return (
-    <div
-      className={`h-full flex flex-col relative transition-[padding] duration-200 ${
-        sideMenuOpen ? "md:pl-64" : ""
-      }`}
-    >
+    <div className={`chart-table ${mapFocus ? "chart-table-focus" : ""}`}>
       <a className="skip-link" href="#main-content">
         Skip to map
       </a>
       <p className="sr-only" aria-live="polite">
         {[turnNotice, playMoveHint, cloudSyncHint].filter(Boolean).join(". ")}
       </p>
-      <GalaxyMapsSidebar onOpenMap={onOpenMap} />
-      <MapNavigator open={navigatorOpen} onClose={() => setNavigatorOpen(false)} />
       <EditGalaxyOverlay />
       <GalacticOverviewOverlay />
       {moduleEnabled(campaign, "warfare") && <BattleResolveModal />}
       {moduleEnabled(campaign, "warfare") && <SpaceBattleResolveModal />}
       <EscortCrashNotices />
-      <header className="shrink-0 hud-topbar flex flex-wrap items-center gap-3 px-3 py-2.5">
+
+      <header className="chart-header">
         {onOpenLibrary && (
           <button type="button" className="hud-btn shrink-0" onClick={onOpenLibrary}>
             Library
           </button>
         )}
-        <button
-          type="button"
-          className={`hud-btn shrink-0 ${sideMenuOpen ? "hud-btn-active" : ""}`}
-          onClick={toggleSideMenu}
-          title="Outliner — galaxy maps"
-          aria-label="Toggle galaxy maps menu"
-          aria-expanded={sideMenuOpen}
-        >
-          ☰ Maps
-        </button>
-        <SiteTitle />
-        <SyncStatusBadge />
-        <span className="text-panel-border/80 hidden sm:inline text-xs">│</span>
+        <p className="chart-galaxy-name" title={campaign.name}>
+          {campaign.name}
+        </p>
         <Breadcrumbs />
-        <div className="flex-1" />
-        <PlayTurnHud />
-        {viewLevel !== "galaxy" && (
+        <div className="chart-map-controls" role="toolbar" aria-label="Map controls">
+          {viewLevel !== "galaxy" && (
+            <button
+              type="button"
+              className="hud-btn"
+              onClick={goBack}
+              title="Back (Escape)"
+            >
+              Back
+            </button>
+          )}
           <button
             type="button"
-            className="hud-btn"
-            onClick={goBack}
-            title="Back (Escape)"
+            className={`hud-btn ${navVisible ? "hud-btn-active" : ""}`}
+            onClick={toggleNav}
+            aria-pressed={navVisible}
+            aria-expanded={navVisible}
           >
-            ← Back
+            Navigate
           </button>
-        )}
-        <button
-          type="button"
-          className="hud-btn shrink-0"
-          onClick={() => setNavigatorOpen(true)}
-          aria-haspopup="dialog"
-        >
-          Navigate
-        </button>
-        <button
-          type="button"
-          className={`hud-btn shrink-0 ${inspectorOpen ? "hud-btn-active" : ""}`}
-          onClick={toggleInspector}
-          title="Toggle details panel"
-          aria-label="Toggle details panel"
-          aria-expanded={inspectorOpen}
-        >
-          Details
-        </button>
+          <button
+            type="button"
+            className={`hud-btn ${inspectorVisible ? "hud-btn-active" : ""}`}
+            onClick={toggleDetails}
+            aria-pressed={inspectorVisible}
+            aria-expanded={inspectorVisible}
+          >
+            Details
+          </button>
+          <button
+            type="button"
+            className={`hud-btn ${mapFocus ? "hud-btn-active" : ""}`}
+            onClick={toggleMapFocus}
+            aria-pressed={mapFocus}
+          >
+            {mapFocus ? "Exit map focus" : "Map focus"}
+          </button>
+        </div>
+        <div className="chart-header-spacer" />
+        <div className="chart-status" role="status">
+          <SyncStatusBadge />
+          {isDirty && <span className="text-brass">Unsaved backup</span>}
+          {playActive && (
+            <span className={waitingForOther ? "text-brass" : ""}>
+              {waitingForOther
+                ? `Waiting for ${seatLabel}`
+                : play?.activeFactionId
+                  ? `${campaign.factions.find((f) => f.id === play.activeFactionId)?.name ?? "Faction"} turn`
+                  : "Play mode"}
+            </span>
+          )}
+        </div>
         {onOpenSettings && (
           <button
             type="button"
@@ -180,26 +226,34 @@ export function AppShell({
             Settings
           </button>
         )}
+        {account?.account ? (
+          <button
+            type="button"
+            className="hud-btn shrink-0"
+            onClick={account.openAccount}
+          >
+            Account
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="hud-btn shrink-0"
+            onClick={() => account?.openSignIn()}
+          >
+            Sign in
+          </button>
+        )}
       </header>
 
       {(playActive || cloudSyncHint || storageQuotaFailed) && (
-        <div
-          className="shrink-0 px-3 py-1 text-[11px] text-muted border-b border-panel-border/60 bg-panel/40 flex items-center gap-3"
-          role="status"
-        >
+        <div className="chart-play-strip" role="status">
           {waitingForOther ? (
             <span className="text-brass">
-              Waiting for {seatLabel} — this map will refresh when they end
+              Waiting for {seatLabel}. This map will refresh when they end
               their turn. You can still look around.
             </span>
-          ) : playActive ? (
-            <span>
-              Play mode — only this faction&apos;s fleets and armies can move
-              (one move each per turn). Select a detachment to see fightable
-              hexes, then click a red hex (or rival there) to battle. Edit
-              Galaxy stays free for GM edits.
-            </span>
           ) : null}
+          <PlayTurnHud />
           {cloudSyncHint && (
             <span className="text-cyan truncate">{cloudSyncHint}</span>
           )}
@@ -254,8 +308,23 @@ export function AppShell({
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0 relative">
-        <main id="main-content" className="flex-1 min-w-0 relative" tabIndex={-1}>
+      {!playActive && moduleEnabled(campaign, "campaign") && (
+        <div className="chart-play-strip chart-play-strip-idle">
+          <PlayTurnHud />
+        </div>
+      )}
+
+      <div className="chart-body">
+        {narrow && navVisible && (
+          <button
+            type="button"
+            className="chart-sheet-backdrop"
+            aria-label="Close navigation"
+            onClick={() => setSideMenuOpen(false)}
+          />
+        )}
+        <GalaxyMapsSidebar />
+        <main id="main-content" className="chart-map" tabIndex={-1}>
           {!pauseMapView && (
             <ViewErrorBoundary
               key={viewLevel}
@@ -282,7 +351,15 @@ export function AppShell({
             </ViewErrorBoundary>
           )}
         </main>
-        {inspectorOpen && <InspectorPanel />}
+        {narrow && inspectorVisible && (
+          <button
+            type="button"
+            className="chart-sheet-backdrop"
+            aria-label="Close details"
+            onClick={() => setInspectorOpen(false)}
+          />
+        )}
+        {inspectorVisible && <InspectorPanel />}
       </div>
     </div>
   );

@@ -18,6 +18,12 @@ export function GalaxyWorkspace({
   const battleResolve = useCampaignStore((s) => s.battleResolve);
   const closeBattleResolve = useCampaignStore((s) => s.closeBattleResolve);
   const undoContentsEdit = useCampaignStore((s) => s.undoContentsEdit);
+  const mapFocus = useCampaignStore((s) => s.mapFocus);
+  const setMapFocus = useCampaignStore((s) => s.setMapFocus);
+  const sideMenuOpen = useCampaignStore((s) => s.sideMenuOpen);
+  const inspectorOpen = useCampaignStore((s) => s.inspectorOpen);
+  const setSideMenuOpen = useCampaignStore((s) => s.setSideMenuOpen);
+  const setInspectorOpen = useCampaignStore((s) => s.setInspectorOpen);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -65,6 +71,16 @@ export function GalaxyWorkspace({
           closeGalaxyOverview();
           return;
         }
+        const narrow = window.matchMedia("(max-width: 799px)").matches;
+        if (narrow && (sideMenuOpen || inspectorOpen) && !mapFocus) {
+          setSideMenuOpen(false);
+          setInspectorOpen(false);
+          return;
+        }
+        if (mapFocus) {
+          setMapFocus(false);
+          return;
+        }
         goBack();
       }
     };
@@ -81,6 +97,12 @@ export function GalaxyWorkspace({
     battleResolve,
     closeBattleResolve,
     undoContentsEdit,
+    mapFocus,
+    setMapFocus,
+    sideMenuOpen,
+    inspectorOpen,
+    setSideMenuOpen,
+    setInspectorOpen,
   ]);
 
   return (

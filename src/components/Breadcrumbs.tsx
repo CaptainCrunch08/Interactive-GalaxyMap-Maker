@@ -15,7 +15,7 @@ export function Breadcrumbs() {
   const planet = campaign.planets.find((p) => p.id === focusedPlanetId);
 
   const crumbClass =
-    "text-cyan-dim hover:text-cyan transition-colors bg-transparent border-0 p-0 cursor-pointer font-display text-[11px] tracking-wide uppercase";
+    "text-cyan-dim hover:text-cyan transition-colors bg-transparent border-0 p-0 cursor-pointer text-[13px]";
 
   return (
     <nav className="flex items-center gap-2 text-sm text-muted font-body">
@@ -70,7 +70,7 @@ export function Breadcrumbs() {
       {viewLevel === "strategic" && (
         <>
           <span className="text-panel-border">/</span>
-          <span className="text-cyan text-[11px] font-display uppercase tracking-wide">
+          <span className="text-cyan text-[13px]">
             Strategic
           </span>
         </>

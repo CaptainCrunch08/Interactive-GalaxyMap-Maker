@@ -86,8 +86,8 @@ export function PlayTurnHud() {
             !runsCampaign
               ? "Only the owner or a game master can start the campaign"
               : hasFactions
-                ? "Start hotseat — turns rotate across players one faction at a time (assign under Maps → Multiplayer)"
-                : "Add factions in Maps → Edit Galaxy first"
+              ? "Start hotseat — turns rotate across players one faction at a time (assign under Settings → Multiplayer)"
+              : "Add factions in Edit galaxy first"
           }
           onClick={() => startPlayCampaign()}
         >
@@ -132,7 +132,7 @@ export function PlayTurnHud() {
                 type="button"
                 className="hud-btn"
                 onClick={() => startNextRound()}
-                title="Faction seats can be changed under Maps → Multiplayer before starting"
+                title="Faction seats can be changed under Settings → Multiplayer before starting"
               >
                 Start round {play.round}
               </button>
@@ -201,7 +201,7 @@ export function PlayTurnHud() {
       )}
       {!play.active && !hasFactions && runsCampaign && (
         <span className="text-[11px] text-brass max-w-[16rem] truncate">
-          Add factions in Maps → Edit Galaxy before starting structured turns.
+          Add factions in Edit galaxy before starting structured turns.
         </span>
       )}
       {cloudSyncHint && (

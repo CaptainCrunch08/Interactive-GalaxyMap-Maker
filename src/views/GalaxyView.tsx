@@ -143,7 +143,7 @@ export function GalaxyView() {
               >
                 <p className="hud-panel px-6 py-4 text-sm">
                   No star systems yet. Add them in{" "}
-                  <strong className="text-cyan">Maps → Edit Galaxy</strong>.
+                  <strong className="text-cyan">Edit galaxy</strong>.
                 </p>
               </div>
             )}

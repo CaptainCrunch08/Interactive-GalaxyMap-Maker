@@ -21,6 +21,7 @@ import {
 import { getMapRevision, reloadMapFromCloud } from "../../lib/cloudSync";
 import { downloadCampaign, readCampaignFile } from "../../lib/io";
 import {
+  PRESET_COPY,
   projectConfigStatusMessage,
   resolveProjectConfig,
 } from "../../lib/projectConfig";
@@ -171,7 +172,7 @@ export function GalaxySettings({
               <p className="settings-help">
                 {config.legacy
                   ? "This galaxy was created before modular projects. It currently keeps the full existing feature set."
-                  : `Project type: ${config.preset}.`}
+                  : `This is a ${PRESET_COPY[config.preset].title.toLowerCase()} project.`}
               </p>
               {!canEdit && (
                 <p className="settings-help">
@@ -264,57 +265,81 @@ export function GalaxySettings({
           {section === "data" && (
             <section className="settings-section">
               <h1>Data management</h1>
+              <p className="settings-help">
+                Browser and cloud copies keep your current work. JSON files are
+                portable backups you can store or share.
+              </p>
               {dataError && (
                 <p className="library-error" role="alert">
                   {dataError}
                 </p>
               )}
-              <div className="settings-actions">
+              <div className="settings-data-action">
                 <button type="button" className="hud-btn" onClick={() => saveGalaxy()}>
                   Download JSON backup
                 </button>
+                <p className="settings-help">
+                  Saves a file of this galaxy to your computer and marks the
+                  current edits as backed up.
+                </p>
+              </div>
+              <div className="settings-data-action">
                 <button
                   type="button"
                   className="hud-btn"
                   onClick={() => downloadCampaign(campaign)}
                 >
-                  Export
+                  Export a copy
                 </button>
-                {canEdit && (
-                  <label className="hud-btn">
-                    Import
-                    <input
-                      type="file"
-                      accept="application/json,.json"
-                      className="sr-only"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!file) return;
-                        void readCampaignFile(file)
-                          .then((data) => importCampaign(data))
-                          .catch(() => setDataError("Invalid campaign file. Check JSON format."));
-                      }}
-                    />
-                  </label>
-                )}
-                {canEdit && (
-                  <button
-                    type="button"
-                    className="hud-btn"
-                    onClick={() => {
-                      void ask("Reset to demo campaign? Unsaved changes are lost.", {
-                        title: "Reset demo",
-                        confirmLabel: "Reset",
-                      }).then((ok) => {
-                        if (ok) resetToDemo();
-                      });
-                    }}
-                  >
-                    Demo data
-                  </button>
-                )}
+                <p className="settings-help">
+                  Downloads the same JSON without changing backup status.
+                </p>
               </div>
+                {canEdit && (
+                  <div className="settings-data-action">
+                    <label className="hud-btn">
+                      Import a JSON file
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          void readCampaignFile(file)
+                            .then((data) => importCampaign(data))
+                            .catch(() => setDataError("Invalid campaign file. Check JSON format."));
+                        }}
+                      />
+                    </label>
+                    <p className="settings-help">
+                      Replaces this galaxy with the contents of a campaign file.
+                    </p>
+                  </div>
+                )}
+                {canEdit && (
+                  <div className="settings-data-action">
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      onClick={() => {
+                        void ask("Replace this galaxy with the demo campaign? Current edits in this galaxy will be lost.", {
+                          title: "Load demo data",
+                          confirmLabel: "Load demo",
+                        }).then((ok) => {
+                          if (ok) resetToDemo();
+                        });
+                      }}
+                    >
+                      Load demo data
+                    </button>
+                    <p className="settings-help">
+                      Replaces this galaxy with the sample campaign used for
+                      exploring the app.
+                    </p>
+                  </div>
+                )}
               {isOwner && signedIn && (
                 <div className="settings-revisions">
                   <h2>Revision history</h2>

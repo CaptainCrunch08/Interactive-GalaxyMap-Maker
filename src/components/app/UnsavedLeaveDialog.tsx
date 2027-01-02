@@ -26,23 +26,24 @@ export function UnsavedLeaveDialog({
       >
         <h2
           id="leave-galaxy-title"
-          className="font-display text-sm text-cyan uppercase tracking-[0.14em]"
+          className="text-base text-star"
         >
-          Unsaved changes
+          Leave {galaxyName}?
         </h2>
         <p className="text-sm text-muted leading-relaxed">
-          Save <span className="text-star">{galaxyName}</span> before leaving
-          this galaxy? A JSON file will download to your computer.
+          Changes stay in this browser. Cloud galaxies also save to your
+          account when you are signed in. Download a JSON backup if you want a
+          file copy before leaving.
         </p>
         <div className="flex flex-col gap-2">
           <button type="button" className="hud-btn w-full hud-btn-active" onClick={onSave}>
-            Save and continue
+            Download backup and leave
           </button>
           <button type="button" className="hud-btn w-full" onClick={onDiscard}>
-            Don&apos;t save
+            Leave
           </button>
           <button type="button" className="hud-btn w-full" onClick={onCancel}>
-            Cancel
+            Stay
           </button>
         </div>
       </div>

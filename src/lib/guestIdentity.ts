@@ -30,9 +30,14 @@ export function formatPlayerLabel(
   displayName?: string | null,
 ): string {
   if (displayName?.trim()) return displayName.trim();
-  if (/^g_[0-9a-f-]{36}@guest\.local$/i.test(identity)) {
-    return `Guest ${identity.slice(2, 10)}`;
+  const key = identity.trim();
+  if (/^g_[0-9a-f-]{36}@guest\.local$/i.test(key)) {
+    return `Guest ${key.slice(2, 10)}`;
   }
-  if (ACCOUNT_ID_RE.test(identity)) return `Player ${identity.slice(0, 4)}`;
-  return identity;
+  if (ACCOUNT_ID_RE.test(key)) return `Player ${key.slice(0, 4)}`;
+  if (key.includes("@")) {
+    const local = key.split("@")[0]?.trim();
+    return local || key;
+  }
+  return key;
 }

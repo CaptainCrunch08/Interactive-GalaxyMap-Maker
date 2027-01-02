@@ -483,12 +483,13 @@ function withCampaign(
   // dictionary — persist + map-switch paths re-sync from `campaign`.
   const coalescing =
     key != null && key === state.contentsUndoCoalesceKey;
+  const dirty = options?.dirty ?? true;
   const base = {
     campaign,
     maps: coalescing
       ? state.maps
       : { ...state.maps, [state.activeMapId]: campaign },
-    isDirty: options?.dirty ?? true,
+    isDirty: dirty,
   };
 
   const trackUndo =
@@ -618,6 +619,7 @@ export interface CampaignState {
   activeMapId: string;
   sideMenuOpen: boolean;
   inspectorOpen: boolean;
+  mapFocus: boolean;
   viewLevel: ViewLevel;
   focusedSystemId: string | null;
   focusedPlanetId: string | null;
@@ -691,6 +693,10 @@ export interface CampaignState {
 
   toggleSideMenu: () => void;
   toggleInspector: () => void;
+  setSideMenuOpen: (open: boolean) => void;
+  setInspectorOpen: (open: boolean) => void;
+  setMapFocus: (on: boolean) => void;
+  toggleMapFocus: () => void;
   createMap: (options?: {
     kind: "empty" | "generated";
     size?: GalaxySize;
@@ -1179,8 +1185,11 @@ type CampaignStateCreator = StateCreator<
 /** All state and actions; shared by the app store and the server's headless store. */
 export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       ...createInitialMaps(),
-      sideMenuOpen: false,
-      inspectorOpen: true,
+      sideMenuOpen:
+        typeof window !== "undefined" ? window.innerWidth >= 800 : false,
+      inspectorOpen:
+        typeof window !== "undefined" ? window.innerWidth >= 800 : true,
+      mapFocus: false,
       viewLevel: "galaxy",
       focusedSystemId: null,
       focusedPlanetId: null,
@@ -1219,6 +1228,10 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       toggleSideMenu: () => set((s) => ({ sideMenuOpen: !s.sideMenuOpen })),
       toggleInspector: () =>
         set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+      setSideMenuOpen: (open) => set({ sideMenuOpen: open }),
+      setInspectorOpen: (open) => set({ inspectorOpen: open }),
+      setMapFocus: (on) => set({ mapFocus: on }),
+      toggleMapFocus: () => set((s) => ({ mapFocus: !s.mapFocus })),
 
       createMap: (options) => {
         const id = crypto.randomUUID();
@@ -6779,7 +6792,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         if (turnOrder.length === 0) {
           set({
             playMoveHint:
-              "Add factions in Maps → Edit Galaxy before starting a campaign",
+              "Add factions in Edit galaxy before starting a campaign",
           });
           return false;
         }
