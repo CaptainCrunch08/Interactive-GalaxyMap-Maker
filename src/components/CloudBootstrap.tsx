@@ -317,6 +317,7 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
       // The display name is stored with the membership; hosts copy it into the campaign roster.
       await focusCloudMap(joined.mapId);
       clearJoinParam();
+      window.history.replaceState({}, "", `/g/${encodeURIComponent(joined.mapId)}`);
       setBusy(false);
       setPhase({ kind: "ready", account: joiner });
     } catch (err) {
@@ -442,12 +443,9 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
 
   return (
     <AccountContext.Provider value={accountControls}>
-      {children}
+      <div className="app-shell">
       {(notice || authLost) && (
-        <div
-          className="fixed top-2 left-1/2 z-[70] -translate-x-1/2 hud-panel px-3 py-2 text-[11px] text-fog flex items-center gap-2 max-w-[90vw]"
-          role="status"
-        >
+        <div className="app-banner" role="status">
           {authLost === "account_changed" ? (
             <>
               <span>You signed in with a different account in another tab. Changes here are paused.</span>
@@ -477,6 +475,8 @@ export function CloudBootstrap({ children }: { children: ReactNode }) {
           )}
         </div>
       )}
+      <div className="app-shell-main">{children}</div>
+      </div>
       {overlay === "signin" && (
         <SignInDialog
           returning={authLost != null}

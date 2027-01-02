@@ -12,13 +12,17 @@ import {
   type ImplementedModuleId,
 } from "../../lib/projectConfig";
 
-export function EditGalaxyProjectPanel() {
+export function EditGalaxyProjectPanel({
+  readOnly = false,
+}: {
+  readOnly?: boolean;
+} = {}) {
   const campaign = useCampaignStore((s) => s.campaign);
   const setProjectConfig = useCampaignStore((s) => s.setProjectConfig);
   const config = resolveProjectConfig(campaign);
   const playActive = normalizeCampaignPlay(campaign.play).active;
   const recovering = config.status === "invalid" || config.status === "unsupported";
-  const locked = playActive;
+  const locked = playActive || readOnly;
   const statusMessage = projectConfigStatusMessage(config.status);
 
   const toggle = (id: ImplementedModuleId, enabled: boolean) => {
@@ -57,7 +61,7 @@ export function EditGalaxyProjectPanel() {
               {statusMessage}
             </p>
           )}
-          {locked && (
+          {playActive && (
             <p className="text-sm text-brass mt-2 leading-relaxed" role="status">
               {recovering
                 ? "Project systems stay locked while a campaign is active. End the campaign, then repair the configuration. Extra tools remain off until a valid configuration is saved. Saved data stays in the project."

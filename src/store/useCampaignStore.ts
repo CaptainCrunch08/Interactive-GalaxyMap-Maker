@@ -33,7 +33,7 @@ import {
   shufflePlanetSettlements,
 } from "../lib/settlements";
 import { generateWorldTileTerrain } from "../lib/terrainGenerate";
-import { normalizeStructureKind } from "../lib/structureMeshes";
+import { normalizeStructureKind } from "../lib/structureKind";
 import {
   campaignWithHyperlaneAdded,
   campaignWithHyperlaneRemoved,

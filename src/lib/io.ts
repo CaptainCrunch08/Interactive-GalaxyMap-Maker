@@ -9,7 +9,7 @@ import { enforceUniqueSymbolOwnership } from "./factionSymbols";
 import { armyStrength, pruneDestroyedArmies } from "./battleResolve";
 import { ensureCampaignBattleLog } from "./battleLog";
 import { normalizeShip } from "./fleets";
-import { normalizeStructureKind } from "./structureMeshes";
+import { normalizeStructureKind } from "./structureKind";
 import { normalizeTerrainKind } from "./planetTerrain";
 import { reportPersistSize, utf8ByteLength } from "./perfDebug";
 import { sanitizePlayFederationTurn } from "./play";

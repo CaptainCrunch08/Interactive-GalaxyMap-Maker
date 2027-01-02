@@ -27,8 +27,18 @@ import { SystemView } from "../views/SystemView";
 import { TimelineView } from "../views/TimelineView";
 import { MapNavigator } from "./MapNavigator";
 import { moduleEnabled } from "../lib/projectConfig";
+import { settingsPath } from "../lib/appRoutes";
+import { SyncStatusBadge } from "./SyncStatusBadge";
 
-export function AppShell() {
+export function AppShell({
+  onOpenLibrary,
+  onOpenSettings,
+  onOpenMap,
+}: {
+  onOpenLibrary?: () => void;
+  onOpenSettings?: (path: string) => void;
+  onOpenMap?: (mapId: string) => void;
+} = {}) {
   const viewLevel = useCampaignStore((s) => s.viewLevel);
   const goBack = useCampaignStore((s) => s.goBack);
   const toggleSideMenu = useCampaignStore((s) => s.toggleSideMenu);
@@ -104,7 +114,7 @@ export function AppShell() {
       <p className="sr-only" aria-live="polite">
         {[turnNotice, playMoveHint, cloudSyncHint].filter(Boolean).join(". ")}
       </p>
-      <GalaxyMapsSidebar />
+      <GalaxyMapsSidebar onOpenMap={onOpenMap} />
       <MapNavigator open={navigatorOpen} onClose={() => setNavigatorOpen(false)} />
       <EditGalaxyOverlay />
       <GalacticOverviewOverlay />
@@ -112,6 +122,11 @@ export function AppShell() {
       {moduleEnabled(campaign, "warfare") && <SpaceBattleResolveModal />}
       <EscortCrashNotices />
       <header className="shrink-0 hud-topbar flex flex-wrap items-center gap-3 px-3 py-2.5">
+        {onOpenLibrary && (
+          <button type="button" className="hud-btn shrink-0" onClick={onOpenLibrary}>
+            Library
+          </button>
+        )}
         <button
           type="button"
           className={`hud-btn shrink-0 ${sideMenuOpen ? "hud-btn-active" : ""}`}
@@ -123,6 +138,7 @@ export function AppShell() {
           ☰ Maps
         </button>
         <SiteTitle />
+        <SyncStatusBadge />
         <span className="text-panel-border/80 hidden sm:inline text-xs">│</span>
         <Breadcrumbs />
         <div className="flex-1" />
@@ -155,6 +171,15 @@ export function AppShell() {
         >
           Details
         </button>
+        {onOpenSettings && (
+          <button
+            type="button"
+            className="hud-btn shrink-0"
+            onClick={() => onOpenSettings(settingsPath(activeMapId))}
+          >
+            Settings
+          </button>
+        )}
       </header>
 
       {(playActive || cloudSyncHint || storageQuotaFailed) && (

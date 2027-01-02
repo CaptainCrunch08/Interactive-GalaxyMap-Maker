@@ -29,6 +29,7 @@ import {
 import { isBlackHoleBomb, normalizeStarClass, starAppearance, starSystemLabel } from "../lib/stars";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { moduleEnabled } from "../lib/projectConfig";
+import { readViewPreferences } from "../lib/viewPreferences";
 
 const INITIAL_SCALE = 0.85;
 
@@ -428,7 +429,7 @@ export function SystemView() {
             <span className="text-cyan">
               Click the star or a planet to relocate {movingFleet?.name}
             </span>
-          ) : (
+          ) : readViewPreferences().showKeyboardHints ? (
             <>
               <span>
                 <kbd className="hud-kbd">WASD</kbd> pan
@@ -440,6 +441,8 @@ export function SystemView() {
                 <kbd className="hud-kbd">Click</kbd> enter planet
               </span>
             </>
+          ) : (
+            <span>Drag, scroll, or click a planet to look closer</span>
           )}
         </div>
       </div>

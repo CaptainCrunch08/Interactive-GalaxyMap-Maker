@@ -1094,6 +1094,268 @@ body {
   }
 }
 
+.app-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-shell-main {
+  flex: 1;
+  min-height: 0;
+}
+
+.app-banner {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  color: var(--color-text);
+  font-size: 0.75rem;
+}
+
+.app-frame {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-void);
+  color: var(--color-text);
+}
+
+.app-frame-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+}
+
+.app-brand {
+  border: 0;
+  background: transparent;
+  color: var(--color-cyan);
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0;
+}
+
+.app-frame-title {
+  margin: 0;
+  color: var(--color-star);
+  font-size: 0.95rem;
+}
+
+.app-frame-spacer {
+  flex: 1;
+}
+
+.app-account {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.app-account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.app-frame-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.library-page,
+.settings-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.1rem 2rem;
+}
+
+.library-intro h1,
+.settings-section h1,
+.library-empty h2 {
+  margin: 0 0 0.4rem;
+  font-family: var(--font-body);
+  font-size: 1.6rem;
+  color: var(--color-star);
+}
+
+.library-intro p,
+.settings-help,
+.library-empty p,
+.library-meta {
+  margin: 0;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin: 1.2rem 0;
+  align-items: center;
+}
+
+.library-search {
+  flex: 1 1 14rem;
+}
+
+.library-filters,
+.library-card-actions,
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.library-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+}
+
+@media (min-width: 720px) {
+  .library-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 1100px) {
+  .library-grid {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+}
+
+.library-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  min-width: 0;
+}
+
+.library-thumb {
+  width: 100%;
+  height: 9.5rem;
+  object-fit: cover;
+  background: #081018;
+  display: block;
+}
+
+.library-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.9rem 1rem;
+}
+
+.library-card-body h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--color-star);
+}
+
+.library-empty,
+.library-error,
+.library-warning {
+  padding: 1rem 0;
+}
+
+.library-error,
+.library-warning {
+  color: var(--color-brass);
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 100%;
+}
+
+@media (min-width: 800px) {
+  .settings-layout {
+    grid-template-columns: 14rem 1fr;
+  }
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem;
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+@media (min-width: 800px) {
+  .settings-nav {
+    border-bottom: 0;
+    border-right: 1px solid var(--color-panel-border);
+  }
+}
+
+.settings-kicker {
+  margin: 0 0 0.8rem;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  max-width: 40rem;
+}
+
+.settings-section h2 {
+  margin: 0.6rem 0 0;
+  font-size: 1rem;
+  color: var(--color-star);
+}
+
+.settings-field,
+.settings-check {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.settings-check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.settings-revisions ul {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

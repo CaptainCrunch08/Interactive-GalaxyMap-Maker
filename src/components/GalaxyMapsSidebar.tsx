@@ -29,7 +29,11 @@ type LeaveAction =
   | { kind: "create"; options: NewGalaxyOptions }
   | { kind: "delete"; mapId: string; name: string };
 
-export function GalaxyMapsSidebar() {
+export function GalaxyMapsSidebar({
+  onOpenMap,
+}: {
+  onOpenMap?: (mapId: string) => void;
+} = {}) {
   const sideMenuOpen = useCampaignStore((s) => s.sideMenuOpen);
   const mapOrder = useCampaignStore((s) => s.mapOrder);
   const maps = useCampaignStore((s) => s.maps);
@@ -74,6 +78,7 @@ export function GalaxyMapsSidebar() {
   const runLeaveAction = (action: LeaveAction) => {
     if (action.kind === "switch") {
       switchMap(action.mapId);
+      onOpenMap?.(action.mapId);
       return;
     }
     setBusy(true);
@@ -82,6 +87,10 @@ export function GalaxyMapsSidebar() {
         ? createMapOnCloud(action.options)
         : deleteMapOnCloud(action.mapId);
     void run
+      .then(() => {
+        const id = useCampaignStore.getState().activeMapId;
+        if (id) onOpenMap?.(id);
+      })
       .catch((err) => {
         console.warn("[maps] cloud action failed", err);
         window.alert(

@@ -23,6 +23,7 @@ import { getSystemOwnership } from "../lib/territory";
 import { campaignMapSize } from "../types/campaign";
 import { galaxyFleetRingRadius } from "../lib/systemLayout";
 import { moduleEnabled } from "../lib/projectConfig";
+import { readViewPreferences } from "../lib/viewPreferences";
 
 export function GalaxyView() {
   const transformRef = useRef<ReactZoomPanPinchRef>(null);
@@ -248,7 +249,7 @@ export function GalaxyView() {
                 {movingFleet?.name ?? "fleet"} (
                 {movingFleet ? shipCount(movingFleet) : 0} ships)
               </span>
-            ) : (
+            ) : readViewPreferences().showKeyboardHints ? (
               <>
                 <span>
                   <kbd className="hud-kbd">WASD</kbd> pan
@@ -260,6 +261,8 @@ export function GalaxyView() {
                   <kbd className="hud-kbd">Drag</kbd> move
                 </span>
               </>
+            ) : (
+              <span>Drag, scroll, or use WASD to move the map</span>
             )}
           </span>
         </div>
