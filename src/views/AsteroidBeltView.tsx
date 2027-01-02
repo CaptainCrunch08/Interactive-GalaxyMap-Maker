@@ -10,6 +10,7 @@ import { SystemStar } from "../components/system/SystemStar";
 import { fleetsInOrbit, shipCount } from "../lib/fleets";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { AutoGrowTextarea } from "../components/AutoGrowTextarea";
+import { moduleEnabled } from "../lib/projectConfig";
 
 function hash(seed: string): number {
   let h = 2166136261;
@@ -86,9 +87,9 @@ export function AsteroidBeltView() {
   );
 
   const beltFleets = useMemo(() => {
-    if (!planet || !system) return [];
+    if (!planet || !system || !moduleEnabled(campaign, "military")) return [];
     return fleetsInOrbit(campaign.fleets ?? [], system.id, planet.id);
-  }, [campaign.fleets, planet, system]);
+  }, [campaign, planet, system]);
 
   if (!planet || planet.type !== "asteroid_belt" || !system) {
     return (

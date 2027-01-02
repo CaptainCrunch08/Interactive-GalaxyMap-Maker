@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { moduleEnabled } from "../../lib/projectConfig";
 import {
   computeStrategicOverview,
   type FactionPowerRow,
@@ -120,12 +121,14 @@ function FactionCard({
   leader,
   epithet,
   symbolUrl,
+  showLore,
   onOpen,
 }: {
   row: FactionPowerRow;
   leader: string;
   epithet?: string;
   symbolUrl?: string;
+  showLore: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -147,14 +150,16 @@ function FactionCard({
           >
             {row.name}
           </h4>
-          {epithet?.trim() ? (
+          {showLore && epithet?.trim() ? (
             <p className="mt-0.5 text-[12px] text-star/80 truncate italic">
               {epithet.trim()}
             </p>
           ) : null}
+          {showLore && (
           <p className="mt-0.5 text-[11px] font-display uppercase tracking-[0.12em] text-muted truncate">
             Leader: {leader}
           </p>
+          )}
         </div>
       </div>
 
@@ -226,6 +231,8 @@ function FactionDossier({
   onBack: () => void;
 }) {
   const updateFaction = useCampaignStore((s) => s.updateFaction);
+  const campaign = useCampaignStore((s) => s.campaign);
+  const loreOn = moduleEnabled(campaign, "worldbuilding");
   const enterPlanet = useCampaignStore((s) => s.enterPlanet);
   const closeGalaxyOverview = useCampaignStore((s) => s.closeGalaxyOverview);
 
@@ -281,6 +288,8 @@ function FactionDossier({
             >
               {faction.name}
             </h3>
+            {loreOn && (
+              <>
             <label className="block">
               <span className="text-[10px] font-display uppercase tracking-[0.14em] text-muted">
                 Epithet
@@ -307,6 +316,8 @@ function FactionDossier({
                 onBlur={onBlurFlush}
               />
             </label>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -343,6 +354,7 @@ function FactionDossier({
         )}
       </section>
 
+      {loreOn && (
       <section className="space-y-4">
         <h4 className="font-display text-sm text-brass uppercase tracking-[0.14em]">
           Lore
@@ -384,6 +396,7 @@ function FactionDossier({
           />
         </label>
       </section>
+      )}
     </div>
   );
 }
@@ -422,6 +435,7 @@ function FactionsList({
   onOpen: (factionId: string) => void;
 }) {
   const campaign = useCampaignStore((s) => s.campaign);
+  const loreOn = moduleEnabled(campaign, "worldbuilding");
   const [query, setQuery] = useState("");
 
   const overview = useMemo(
@@ -439,8 +453,12 @@ function FactionsList({
         const symbolUrl = primarySymbolUrl(campaign, row.factionId);
         return { row, leader, epithet, symbolUrl };
       })
-      .filter((x) => matchesQuery(x.row.name, x.leader, x.epithet, q));
-  }, [overview.factions, campaign, q]);
+      .filter((x) =>
+        loreOn
+          ? matchesQuery(x.row.name, x.leader, x.epithet, q)
+          : x.row.name.toLowerCase().includes(q),
+      );
+  }, [overview.factions, campaign, q, loreOn]);
 
   return (
     <div className="flex-1 overflow-y-auto p-5 md:p-7 space-y-6">
@@ -469,7 +487,7 @@ function FactionsList({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search factions, leaders…"
+          placeholder={loreOn ? "Search factions, leaders…" : "Search factions"}
           className="hud-input w-full pl-9"
         />
       </label>
@@ -489,6 +507,7 @@ function FactionsList({
               leader={leader}
               epithet={epithet}
               symbolUrl={symbolUrl}
+              showLore={loreOn}
               onOpen={() => onOpen(row.factionId)}
             />
           ))}

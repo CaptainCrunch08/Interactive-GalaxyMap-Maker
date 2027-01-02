@@ -199,7 +199,7 @@ export function GalaxyView() {
                 />
               );
             })}
-            {(campaign.fleets ?? []).map((fleet) => {
+            {fleets.map((fleet) => {
               const system = campaign.systems.find(
                 (s) => s.id === fleet.location.systemId,
               );
@@ -242,7 +242,7 @@ export function GalaxyView() {
           <span className="flex items-center gap-3 text-[11px] text-muted px-1">
             {playMoveHint ? (
               <span className="text-brass">{playMoveHint}</span>
-            ) : fleetMoveModeId ? (
+            ) : militaryOn && fleetMoveModeId ? (
               <span className="text-cyan">
                 Click a hyperlane-adjacent star to move{" "}
                 {movingFleet?.name ?? "fleet"} (
@@ -265,7 +265,7 @@ export function GalaxyView() {
         </div>
       </div>
 
-      {fleetMoveModeId && (
+      {militaryOn && fleetMoveModeId && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 hud-panel px-3 py-1.5 text-xs text-cyan">
           Fleet move — click an adjacent system
         </div>

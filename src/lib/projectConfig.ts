@@ -34,9 +34,12 @@ export interface ProjectConfig {
   modules: ProjectModules;
 }
 
+export type ProjectConfigStatus = "legacy" | "valid" | "invalid" | "unsupported";
+
 export interface ResolvedProjectConfig extends ProjectConfig {
   /** True when the campaign predates modular configuration. */
   legacy: boolean;
+  status: ProjectConfigStatus;
 }
 
 /**
@@ -76,7 +79,21 @@ export const MODULE_SUMMARIES: Record<ImplementedModuleId, string> = {
   chronicle: "Recorded map history and galactic events.",
 };
 
-/** Cartography is foundational. Other modules list the systems they need. */
+/**
+ * Cartography is foundational. Other modules list the systems they currently need.
+ *
+ * Implementation couplings, not product goals:
+ * - Campaign management currently requires Military because structured turns,
+ *   seats, and movement allowances are built around fleets and detachments.
+ * - Economy currently requires Campaign and Military because building-point
+ *   income, recruiting, and construction are paid through the turn loop.
+ * - Warfare currently requires Military because battles resolve unit combat.
+ * - Diplomacy is identified only; it is not implemented or exposed.
+ *
+ * Long-term goals such as civilian economies, nonmilitary campaigns, and
+ * independent worldbuilding will need those couplings loosened in the
+ * gameplay engine. Until then the dependencies stay explicit.
+ */
 export const MODULE_DEPENDENCIES: Record<ProjectModuleId, readonly ProjectModuleId[]> =
   {
     cartography: [],
@@ -160,6 +177,16 @@ export const LEGACY_PROJECT_CONFIG: ProjectConfig = {
   configVersion: PROJECT_CONFIG_VERSION,
   preset: "strategic",
   modules: PRESET_MODULES.strategic,
+};
+
+/**
+ * Unreadable configurations must not inherit legacy full features.
+ * Cartography stays available so the galaxy can still be opened and repaired.
+ */
+export const FAIL_CLOSED_PROJECT_CONFIG: ProjectConfig = {
+  configVersion: PROJECT_CONFIG_VERSION,
+  preset: "custom",
+  modules: { ...ALL_OFF },
 };
 
 const ACTION_MODULES: Partial<Record<PlayActionType, ImplementedModuleId>> = {
@@ -273,6 +300,16 @@ export function customProjectConfig(
   };
 }
 
+export function classifyProjectConfig(value: unknown): ProjectConfigStatus {
+  if (value === undefined) return "legacy";
+  if (!value || typeof value !== "object") return "invalid";
+  const version = (value as { configVersion?: unknown }).configVersion;
+  if (typeof version === "number" && version !== PROJECT_CONFIG_VERSION) {
+    return "unsupported";
+  }
+  return normalizeProjectConfig(value) ? "valid" : "invalid";
+}
+
 export function normalizeProjectConfig(value: unknown): ProjectConfig | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as {
@@ -306,11 +343,47 @@ export function normalizeProjectConfig(value: unknown): ProjectConfig | null {
 export function resolveProjectConfig(
   campaign: Pick<Campaign, "project"> | null | undefined,
 ): ResolvedProjectConfig {
-  const normalized = normalizeProjectConfig(campaign?.project);
-  if (!normalized) {
-    return { ...LEGACY_PROJECT_CONFIG, modules: { ...LEGACY_PROJECT_CONFIG.modules }, legacy: true };
+  const status = classifyProjectConfig(campaign?.project);
+  if (status === "legacy") {
+    return {
+      ...LEGACY_PROJECT_CONFIG,
+      modules: { ...LEGACY_PROJECT_CONFIG.modules },
+      legacy: true,
+      status,
+    };
   }
-  return { ...normalized, modules: { ...normalized.modules }, legacy: false };
+  if (status !== "valid") {
+    return {
+      ...FAIL_CLOSED_PROJECT_CONFIG,
+      modules: { ...FAIL_CLOSED_PROJECT_CONFIG.modules },
+      legacy: false,
+      status,
+    };
+  }
+  const normalized = normalizeProjectConfig(campaign?.project)!;
+  return { ...normalized, modules: { ...normalized.modules }, legacy: false, status };
+}
+
+export function projectConfigsEqual(
+  left: unknown,
+  right: unknown,
+): boolean {
+  const a = normalizeProjectConfig(left);
+  const b = normalizeProjectConfig(right);
+  if (!a || !b) return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function projectConfigStatusMessage(
+  status: ProjectConfigStatus,
+): string | null {
+  if (status === "invalid") {
+    return "This project's configuration is unreadable. Extra tools stay off until an Owner or Game Master saves a valid configuration. Campaign data is unchanged.";
+  }
+  if (status === "unsupported") {
+    return "This project's configuration version is not supported. Extra tools stay off until an Owner or Game Master saves a current configuration. Campaign data is unchanged.";
+  }
+  return null;
 }
 
 export function moduleEnabled(

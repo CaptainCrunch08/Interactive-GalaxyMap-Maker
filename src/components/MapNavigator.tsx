@@ -6,6 +6,7 @@ import { sortedByName } from "../lib/sortOptions";
 import { HexTileNavigator } from "./strategic/HexTileNavigator";
 import { StationMazeNavigator } from "./strategic/StationMazeNavigator";
 import { trapTabKey } from "../lib/focusTrap";
+import { moduleEnabled } from "../lib/projectConfig";
 import { useEffect, useRef } from "react";
 
 export function MapNavigator({
@@ -55,9 +56,12 @@ export function MapNavigator({
   const planets = sortedByName(
     campaign.planets.filter((p) => p.systemId === focusedSystemId),
   );
-  const fleets = focusedSystemId
-    ? fleetsInSystem(campaign.fleets ?? [], focusedSystemId)
-    : (campaign.fleets ?? []);
+  const militaryOn = moduleEnabled(campaign, "military");
+  const fleets = !militaryOn
+    ? []
+    : focusedSystemId
+      ? fleetsInSystem(campaign.fleets ?? [], focusedSystemId)
+      : (campaign.fleets ?? []);
 
   if (!open) return null;
 
@@ -83,8 +87,9 @@ export function MapNavigator({
           </button>
         </div>
         <p className="text-[11px] text-muted">
-          Search and select systems, worlds, fleets, and hexes. Actions use the
-          same campaign rules as the visual maps.
+          Search and select systems, worlds
+          {militaryOn ? ", fleets," : ""} and hexes. Actions use the same
+          campaign rules as the visual maps.
         </p>
         {viewLevel !== "strategic" && (
           <label className="block">
@@ -94,7 +99,11 @@ export function MapNavigator({
               className="hud-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search systems, worlds, or fleets"
+              placeholder={
+                militaryOn
+                  ? "Search systems, worlds, or fleets"
+                  : "Search systems or worlds"
+              }
             />
           </label>
         )}
@@ -156,7 +165,7 @@ export function MapNavigator({
           </section>
         )}
 
-        {viewLevel !== "strategic" && (
+        {militaryOn && viewLevel !== "strategic" && (
           <section className="space-y-2">
             <h3 className="text-xs uppercase tracking-wide text-muted">Fleets</h3>
             <ul className="space-y-1">

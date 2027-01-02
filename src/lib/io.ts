@@ -13,7 +13,7 @@ import { normalizeStructureKind } from "./structureMeshes";
 import { normalizeTerrainKind } from "./planetTerrain";
 import { reportPersistSize, utf8ByteLength } from "./perfDebug";
 import { sanitizePlayFederationTurn } from "./play";
-import { normalizeProjectConfig } from "./projectConfig";
+import { classifyProjectConfig, normalizeProjectConfig } from "./projectConfig";
 
 const modelCategoryIdSchema = z.enum([
   "swarm",
@@ -538,8 +538,8 @@ const campaignSchema = z.looseObject({
     .optional(),
   play: campaignPlaySchema.optional(),
   /**
-   * Optional modular project configuration. Invalid values are ignored on
-   * load so older and hand-edited files still open.
+   * Optional modular project configuration. Unreadable values stay on the
+   * campaign so they can be repaired; they do not grant extra tools.
    */
   project: z.unknown().optional(),
 });
@@ -594,7 +594,12 @@ export function parseCampaignJson(json: string): Campaign {
     battleLog: ensureCampaignBattleLog(campaign),
     mapSize: campaign.mapSize,
     territoryMode: campaign.territoryMode,
-    project: normalizeProjectConfig(campaign.project) ?? undefined,
+    project:
+      campaign.project === undefined
+        ? undefined
+        : classifyProjectConfig(campaign.project) === "valid"
+          ? normalizeProjectConfig(campaign.project)
+          : campaign.project,
     play: (() => {
       const play = normalizeCampaignPlay(campaign.play);
       if (!play.active) return play;

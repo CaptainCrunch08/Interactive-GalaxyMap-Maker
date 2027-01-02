@@ -382,7 +382,40 @@ describe("unassigned factions, planet preparation and player customization", () 
   });
 
   it("rejects a fleet move when the stored project has military turned off", async () => {
-    const { env, owner, alice, fleet, destinations } = await fixture();
+    const ctx = setup();
+    const owner = await signedIn(ctx.db, ctx.env, "owner");
+    const demo = createDemoCampaign();
+    await createMap(ctx.env, owner, "m1", demo);
+    const fleet = (demo.fleets ?? [])[0]!;
+    const dest = demo.systems.find((s) => s.id !== fleet.location.systemId)!.id;
+    const seeded = await call(ctx.env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params,
+      body: {
+        campaign: { ...demo, project: presetProjectConfig("universe") },
+        expectedRevision: 1,
+      },
+    });
+    expect(seeded.status).toBe(200);
+    const blocked = await act(ctx.env, owner, moveFleet(fleet.id, dest), 2);
+    expect(blocked).toMatchObject({ status: 422, body: { code: "action_rejected" } });
+    expect(String(blocked.body.error ?? blocked.body.reason ?? "")).toMatch(/Military/);
+  });
+
+  it("rejects a fleet move when the stored project is unreadable", async () => {
+    const { env, db, r2, alice, fleet, destinations } = await fixture();
+    const key = db.rows(`SELECT r2_key FROM maps WHERE id = 'm1'`)[0] as { r2_key: string };
+    const body = JSON.parse(r2.objects.get(key.r2_key)!);
+    body.project = { configVersion: 99, preset: "strategic" };
+    r2.objects.set(key.r2_key, JSON.stringify(body));
+    const blocked = await act(env, alice, moveFleet(fleet.id, destinations[0]!), 2);
+    expect(blocked).toMatchObject({ status: 422, body: { code: "action_rejected" } });
+    expect(String(blocked.body.error ?? blocked.body.reason ?? "")).toMatch(/Military/);
+  });
+
+  it("rejects a project reconfiguration during an active campaign", async () => {
+    const { env, owner } = await fixture();
     const current = await stored(env, owner);
     const saved = await call(env, mapById.onRequestPut, "/api/maps/m1", {
       method: "PUT",
@@ -393,10 +426,24 @@ describe("unassigned factions, planet preparation and player customization", () 
         expectedRevision: current.revision,
       },
     });
-    expect(saved.status).toBe(200);
-    const blocked = await act(env, alice, moveFleet(fleet.id, destinations[0]!), current.revision + 1);
-    expect(blocked).toMatchObject({ status: 422, body: { code: "action_rejected" } });
-    expect(String(blocked.body.error ?? blocked.body.reason ?? "")).toMatch(/Military/);
+    expect(saved.status).toBe(409);
+    expect(await saved.json()).toMatchObject({ code: "project_config_locked" });
+  });
+
+  it("does not let a player save a project configuration", async () => {
+    const { env, alice } = await fixture();
+    const current = await stored(env, alice);
+    const saved = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: alice,
+      params,
+      body: {
+        campaign: { ...current.campaign, project: presetProjectConfig("universe") },
+        expectedRevision: current.revision,
+      },
+    });
+    expect(saved.status).toBe(403);
+    expect(await saved.json()).toMatchObject({ code: "use_play_actions" });
   });
 
   it("the seated player can rename a fleet they command", async () => {

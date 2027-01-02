@@ -1,4 +1,3 @@
-import type { ProjectConfig } from "../lib/projectConfig";
 
 export type ViewLevel = "galaxy" | "system" | "planet" | "strategic" | "timeline";
 
@@ -777,8 +776,9 @@ export interface Campaign {
   /**
    * Versioned project modules. Missing on older campaigns, which keep the
    * full current feature set until the owner reconfigures the project.
+   * Unreadable values are preserved on load and do not grant extra tools.
    */
-  project?: ProjectConfig;
+  project?: unknown;
 }
 
 /** Galaxy territory rendering mode. */

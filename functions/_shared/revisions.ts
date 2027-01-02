@@ -1,6 +1,10 @@
 import type { Env, MapMeta } from "../types";
 import { ApiError } from "./http";
 import { MAP_COLUMNS, WRITER_MEMBER_ROLES, newPlayerId, type MapRow } from "./mapsDb";
+import {
+  establishedPriorProject,
+  type PriorProjectEstablishment,
+} from "../../src/lib/campaignWriteGuard";
 
 /** Newest revisions kept per map, including the active one. */
 export const KEEP_REVISIONS = 5;
@@ -415,6 +419,27 @@ export async function listMapRevisions(
     createdAt: r.created_at,
     current: r.revision === (active?.revision ?? 0),
   }));
+}
+
+/** Most recent readable project from revisions older than `beforeRevision`. */
+export async function readPriorProjectEstablishment(
+  env: Env,
+  mapId: string,
+  beforeRevision: number,
+): Promise<PriorProjectEstablishment> {
+  const listed = await listMapRevisions(env, mapId);
+  const older: unknown[] = [];
+  for (const item of listed) {
+    if (item.revision >= beforeRevision) continue;
+    const stored = await readStoredRevision(env, mapId, item.revision);
+    if (!stored) continue;
+    try {
+      older.push(JSON.parse(stored.body));
+    } catch {
+      // Skip an unreadable revision body; keep looking further back.
+    }
+  }
+  return establishedPriorProject(older);
 }
 
 /** Load one stored revision body. Does not change the active revision. */

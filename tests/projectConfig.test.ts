@@ -97,13 +97,14 @@ describe("project configuration", () => {
     expect(moduleEnabled(parsed, "military")).toBe(false);
   });
 
-  it("ignores a malformed project block instead of refusing the campaign", () => {
+  it("keeps a malformed project block and fails closed instead of treating it as legacy", () => {
     const empty = createEmptyCampaign();
-    const parsed = parseCampaignJson(
-      JSON.stringify({ ...empty, project: { configVersion: 99, preset: "nope" } }),
-    );
-    expect(parsed.project).toBeUndefined();
-    expect(resolveProjectConfig(parsed).legacy).toBe(true);
+    const blob = { configVersion: 99, preset: "nope" };
+    const parsed = parseCampaignJson(JSON.stringify({ ...empty, project: blob }));
+    expect(parsed.project).toEqual(blob);
+    expect(resolveProjectConfig(parsed).legacy).toBe(false);
+    expect(resolveProjectConfig(parsed).status).toBe("unsupported");
+    expect(moduleEnabled(parsed, "military")).toBe(false);
   });
 
   it("blocks play actions whose module is turned off", () => {

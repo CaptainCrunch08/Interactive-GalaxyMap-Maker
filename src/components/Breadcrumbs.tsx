@@ -1,4 +1,5 @@
 import { useCampaignStore } from "../store/useCampaignStore";
+import { moduleEnabled } from "../lib/projectConfig";
 
 export function Breadcrumbs() {
   const campaign = useCampaignStore((s) => s.campaign);
@@ -25,7 +26,7 @@ export function Breadcrumbs() {
       >
         Galaxy
       </button>
-      {viewLevel === "timeline" && (
+      {viewLevel === "timeline" && moduleEnabled(campaign, "chronicle") && (
         <>
           <span className="text-panel-border">/</span>
           <button

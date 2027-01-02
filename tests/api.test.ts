@@ -606,3 +606,174 @@ describe("map access", () => {
   });
 });
 
+describe("project configuration writes", () => {
+  it("creates a legacy campaign without a project block", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    expect((await createMap(env, owner, "m1")).status).toBe(201);
+    const got = await call(env, mapById.onRequestGet, "/api/maps/m1", {
+      cookie: owner,
+      params: { id: "m1" },
+    });
+    const body = (await got.json()) as { campaign: { project?: unknown } };
+    expect(body.campaign.project).toBeUndefined();
+  });
+
+  it("rejects create with a malformed or unsupported project block", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const malformed = await createMap(env, owner, "bad1", {
+      ...stubCampaign(),
+      project: { configVersion: 1, preset: "nope" },
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ code: "invalid_project_config" });
+
+    const unsupported = await createMap(env, owner, "bad2", {
+      ...stubCampaign(),
+      project: { configVersion: 99, preset: "custom", modules: {} },
+    });
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({ code: "invalid_project_config" });
+  });
+
+  it("rejects a whole-campaign save that writes a malformed project", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    await createMap(env, owner, "m1");
+    const put = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: stubCampaign({ project: { configVersion: 1, preset: "nope" } }),
+        expectedRevision: 1,
+      },
+    });
+    expect(put.status).toBe(422);
+    expect(await put.json()).toMatchObject({ code: "invalid_project_config" });
+  });
+
+  it("keeps fleets when military is turned off and restores them after re-enable", async () => {
+    const { env, db } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const { createDemoCampaign } = await import("../src/lib/seed");
+    const { presetProjectConfig, customProjectConfig } = await import("../src/lib/projectConfig");
+    const demo = createDemoCampaign();
+    const fleets = demo.fleets?.length ?? 0;
+    await createMap(env, owner, "m1", demo);
+    const disabled = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: {
+          ...demo,
+          project: customProjectConfig({ cartography: true, worldbuilding: true }),
+        },
+        expectedRevision: 1,
+      },
+    });
+    expect(disabled.status).toBe(200);
+    const afterDisable = await call(env, mapById.onRequestGet, "/api/maps/m1", {
+      cookie: owner,
+      params: { id: "m1" },
+    });
+    const disabledBody = (await afterDisable.json()) as {
+      revision: number;
+      campaign: { fleets?: unknown[] };
+    };
+    expect(disabledBody.campaign.fleets?.length).toBe(fleets);
+
+    const moved = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: {
+          ...disabledBody.campaign,
+          fleets: (disabledBody.campaign.fleets ?? []).map((fleet, i) =>
+            i === 0 ? { ...(fleet as object), name: "Hidden move" } : fleet,
+          ),
+        },
+        expectedRevision: disabledBody.revision,
+      },
+    });
+    expect(moved.status).toBe(422);
+    expect(await moved.json()).toMatchObject({ code: "module_disabled" });
+
+    const restored = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: {
+          ...disabledBody.campaign,
+          project: presetProjectConfig("strategic"),
+        },
+        expectedRevision: disabledBody.revision,
+      },
+    });
+    expect(restored.status).toBe(200);
+    const afterRestore = await call(env, mapById.onRequestGet, "/api/maps/m1", {
+      cookie: owner,
+      params: { id: "m1" },
+    });
+    const restoredBody = (await afterRestore.json()) as {
+      campaign: { fleets?: unknown[] };
+    };
+    expect(restoredBody.campaign.fleets?.length).toBe(fleets);
+  });
+
+  it("restores only the last known valid configuration during active play", async () => {
+    const { env, db, r2 } = setup();
+    const owner = await signedIn(db, env, "owner");
+    const { createDemoCampaign } = await import("../src/lib/seed");
+    const { withPlay } = await import("../src/lib/play");
+    const { presetProjectConfig } = await import("../src/lib/projectConfig");
+    const demo = {
+      ...createDemoCampaign(),
+      project: presetProjectConfig("strategic"),
+    };
+    await createMap(env, owner, "m1", demo);
+    const active = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: withPlay(demo, { active: true, round: 1 }),
+        expectedRevision: 1,
+      },
+    });
+    expect(active.status).toBe(200);
+
+    const key = db.rows<{ r2_key: string }>(`SELECT r2_key FROM maps WHERE id = 'm1'`)[0]!.r2_key;
+    const stored = JSON.parse(r2.objects.get(key)!);
+    stored.project = { configVersion: 99, preset: "custom" };
+    r2.objects.set(key, JSON.stringify(stored));
+
+    const mismatch = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: { ...stored, project: presetProjectConfig("universe") },
+        expectedRevision: 2,
+      },
+    });
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toMatchObject({ code: "project_config_locked" });
+
+    const restored = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params: { id: "m1" },
+      body: {
+        campaign: { ...stored, project: presetProjectConfig("strategic") },
+        expectedRevision: 2,
+      },
+    });
+    expect(restored.status).toBe(200);
+  });
+});
+

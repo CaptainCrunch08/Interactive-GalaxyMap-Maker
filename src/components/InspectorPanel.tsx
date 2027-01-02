@@ -2231,7 +2231,7 @@ export function InspectorPanel() {
                             ×
                           </button>
                         </div>
-                        {aboard.length > 0 && (
+                        {moduleEnabled(campaign, "worldbuilding") && aboard.length > 0 && (
                           <p className="text-[10px] text-muted leading-snug pl-0.5">
                             Characters:{" "}
                             {aboard.map((c, i) => {

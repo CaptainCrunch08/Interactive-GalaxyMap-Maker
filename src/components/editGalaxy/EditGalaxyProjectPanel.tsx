@@ -1,4 +1,5 @@
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { normalizeCampaignPlay } from "../../types/campaign";
 import {
   IMPLEMENTED_MODULE_IDS,
   MODULE_DEPENDENCIES,
@@ -6,6 +7,7 @@ import {
   MODULE_SUMMARIES,
   applyModuleDependencies,
   customProjectConfig,
+  projectConfigStatusMessage,
   resolveProjectConfig,
   type ImplementedModuleId,
 } from "../../lib/projectConfig";
@@ -14,9 +16,13 @@ export function EditGalaxyProjectPanel() {
   const campaign = useCampaignStore((s) => s.campaign);
   const setProjectConfig = useCampaignStore((s) => s.setProjectConfig);
   const config = resolveProjectConfig(campaign);
+  const playActive = normalizeCampaignPlay(campaign.play).active;
+  const recovering = config.status === "invalid" || config.status === "unsupported";
+  const locked = playActive;
+  const statusMessage = projectConfigStatusMessage(config.status);
 
   const toggle = (id: ImplementedModuleId, enabled: boolean) => {
-    if (id === "cartography") return;
+    if (id === "cartography" || locked) return;
     const next = { ...config.modules, [id]: enabled };
     if (!enabled) {
       for (const other of IMPLEMENTED_MODULE_IDS) {
@@ -46,10 +52,22 @@ export function EditGalaxyProjectPanel() {
               writes a project configuration without deleting campaign data.
             </p>
           )}
+          {statusMessage && (
+            <p className="text-sm text-brass mt-2 leading-relaxed" role="status">
+              {statusMessage}
+            </p>
+          )}
+          {locked && (
+            <p className="text-sm text-brass mt-2 leading-relaxed" role="status">
+              {recovering
+                ? "Project systems stay locked while a campaign is active. End the campaign, then repair the configuration. Extra tools remain off until a valid configuration is saved. Saved data stays in the project."
+                : "Project systems are locked while a campaign is active. End the campaign before changing them. Saved data stays in the project."}
+            </p>
+          )}
         </div>
         <ul className="space-y-2">
           {IMPLEMENTED_MODULE_IDS.map((id) => {
-            const locked = id === "cartography";
+            const alwaysOn = id === "cartography";
             return (
               <li key={id} className="hud-panel p-3">
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -57,13 +75,13 @@ export function EditGalaxyProjectPanel() {
                     type="checkbox"
                     className="mt-1"
                     checked={config.modules[id]}
-                    disabled={locked}
+                    disabled={alwaysOn || locked}
                     onChange={(e) => toggle(id, e.target.checked)}
                   />
                   <span>
                     <span className="block text-sm text-star">
                       {MODULE_LABELS[id]}
-                      {locked ? " · always on" : ""}
+                      {alwaysOn ? " · always on" : ""}
                     </span>
                     <span className="block text-xs text-muted mt-1 leading-relaxed">
                       {MODULE_SUMMARIES[id]}

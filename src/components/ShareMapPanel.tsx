@@ -483,7 +483,11 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
               aria-label="Invite role"
               onChange={(e) => setLinkRole(e.target.value === "viewer" ? "viewer" : "player")}
             >
-              <option value="player">Player (plays turns)</option>
+              <option value="player">
+                {moduleEnabled(campaign, "campaign")
+                  ? "Player (plays turns)"
+                  : "Player (shared access)"}
+              </option>
               <option value="viewer">Spectator (read-only)</option>
             </select>
             <select

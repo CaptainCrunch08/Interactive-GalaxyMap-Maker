@@ -2,6 +2,7 @@ import { create, type StateCreator } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 import { createDemoCampaign, createEmptyCampaign } from "../lib/seed";
 import {
+  classifyProjectConfig,
   moduleEnabled,
   normalizeProjectConfig,
   type ProjectConfig,
@@ -1464,7 +1465,11 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         });
       },
 
-      enterTimeline: () =>
+      enterTimeline: () => {
+        if (!moduleEnabled(get().campaign, "chronicle")) {
+          set({ viewLevel: "galaxy" });
+          return;
+        }
         set({
           viewLevel: "timeline",
           focusedSystemId: null,
@@ -1474,7 +1479,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
           selectedFleetId: null,
           fleetMoveModeId: null,
           inspectorOpen: true,
-        }),
+        });
+      },
 
       goBack: () => {
         const { viewLevel } = get();
@@ -4845,6 +4851,10 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       },
 
       addFleet: (systemId, factionId) => {
+        if (!moduleEnabled(get().campaign, "military")) {
+          set({ playMoveHint: "Military is turned off for this project" });
+          return "";
+        }
         if (normalizeCampaignPlay(get().campaign.play).active) {
           set({
             playMoveHint:
@@ -6150,6 +6160,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
       },
 
       captureTimelineFrame: (label) => {
+        if (!moduleEnabled(get().campaign, "chronicle")) return "";
         set((s) =>
           withCampaign(
             s,
@@ -6163,7 +6174,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         return frames[frames.length - 1]?.id ?? "";
       },
 
-      clearTimelineFrames: () =>
+      clearTimelineFrames: () => {
+        if (!moduleEnabled(get().campaign, "chronicle")) return;
         set((s) =>
           withCampaign(s, {
             ...s.campaign,
@@ -6172,9 +6184,11 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
               events: s.campaign.timeline?.events ?? [],
             },
           }),
-        ),
+        );
+      },
 
       addTimelineEvent: (givenId) => {
+        if (!moduleEnabled(get().campaign, "chronicle")) return "";
         const id = givenId?.trim() || crypto.randomUUID();
         const events = get().campaign.timeline?.events ?? [];
         const frames = get().campaign.timeline?.frames ?? [];
@@ -6207,7 +6221,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         return id;
       },
 
-      updateTimelineEvent: (eventId, patch) =>
+      updateTimelineEvent: (eventId, patch) => {
+        if (!moduleEnabled(get().campaign, "chronicle")) return;
         set((s) =>
           withCampaign(s, {
             ...s.campaign,
@@ -6218,9 +6233,11 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
                 .sort((a, b) => a.timeSec - b.timeSec),
             },
           }),
-        ),
+        );
+      },
 
-      deleteTimelineEvent: (eventId) =>
+      deleteTimelineEvent: (eventId) => {
+        if (!moduleEnabled(get().campaign, "chronicle")) return;
         set((s) =>
           withCampaign(s, {
             ...s.campaign,
@@ -6231,7 +6248,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
               ),
             },
           }),
-        ),
+        );
+      },
 
       deletePlanet: (id) =>
         set((s) => {
@@ -6440,6 +6458,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         }),
 
       addCharacter: (seed) => {
+        if (!moduleEnabled(get().campaign, "worldbuilding")) return "";
         const id = seed?.id?.trim() || crypto.randomUUID();
         const character: CampaignCharacter = {
           id,
@@ -6465,7 +6484,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         return id;
       },
 
-      updateCharacter: (id, patch) =>
+      updateCharacter: (id, patch) => {
+        if (!moduleEnabled(get().campaign, "worldbuilding")) return;
         set((s) =>
           withCampaign(
             s,
@@ -6477,17 +6497,21 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
             },
             { coalesceKey: `character:${id}` },
           ),
-        ),
+        );
+      },
 
-      deleteCharacter: (id) =>
+      deleteCharacter: (id) => {
+        if (!moduleEnabled(get().campaign, "worldbuilding")) return;
         set((s) =>
           withCampaign(s, {
             ...s.campaign,
             characters: (s.campaign.characters ?? []).filter((c) => c.id !== id),
           }),
-        ),
+        );
+      },
 
       addBattle: (planetId) => {
+        if (!moduleEnabled(get().campaign, "warfare")) return "";
         const battleId = crypto.randomUUID();
         const entry: BattleEntry = {
           id: battleId,
@@ -6562,6 +6586,7 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         ),
 
       addBattleLogEntry: (theater, seed) => {
+        if (!moduleEnabled(get().campaign, "warfare")) return "";
         const id = seed?.id?.trim() || crypto.randomUUID();
         set((s) => {
           let locationLabel = seed?.locationLabel?.trim() ?? "";
@@ -6619,7 +6644,8 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
         return id;
       },
 
-      updateBattleLogEntry: (battleId, patch) =>
+      updateBattleLogEntry: (battleId, patch) => {
+        if (!moduleEnabled(get().campaign, "warfare")) return;
         set((s) => {
           let nextPatch = { ...patch };
           if (nextPatch.characterOutcomes) {
@@ -6674,9 +6700,11 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
             planets,
             characters,
           });
-        }),
+        });
+      },
 
-      deleteBattleLogEntry: (battleId) =>
+      deleteBattleLogEntry: (battleId) => {
+        if (!moduleEnabled(get().campaign, "warfare")) return;
         set((s) =>
           withCampaign(s, {
             ...s.campaign,
@@ -6686,16 +6714,31 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
               battles: (p.battles ?? []).filter((b) => b.id !== battleId),
             })),
           }),
-        ),
+        );
+      },
 
       setProjectConfig: (project) => {
         const normalized = normalizeProjectConfig(project);
         if (!normalized) return;
+        const current = get().campaign;
+        const status = classifyProjectConfig(current.project);
+        const play = normalizeCampaignPlay(current.play);
+        const recovering = status === "invalid" || status === "unsupported";
+        if (play.active) {
+          set({
+            playMoveHint: recovering
+              ? "Project systems cannot change during an active campaign. End the campaign first, then repair the configuration."
+              : "Project systems cannot change during an active campaign. End the campaign first.",
+          });
+          return;
+        }
         set((s) => {
-          const play = normalizeCampaignPlay(s.campaign.play);
+          const nextPlayState = normalizeCampaignPlay(s.campaign.play);
           const campaignOn = normalized.modules.campaign;
           const nextPlay =
-            play.active && !campaignOn ? { ...play, active: false } : play;
+            nextPlayState.active && !campaignOn
+              ? { ...nextPlayState, active: false }
+              : nextPlayState;
           return withCampaign(s, {
             ...s.campaign,
             project: normalized,

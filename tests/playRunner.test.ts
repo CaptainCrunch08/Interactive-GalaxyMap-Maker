@@ -110,6 +110,13 @@ describe("server play runner", () => {
     if (!out.ok) expect(out.reason).toMatch(/Military/);
   });
 
+  it("rejects fleet movement when the stored project is unreadable", () => {
+    const campaign = { ...base, project: { configVersion: 99, preset: "strategic" } };
+    const out = runner.applyPlayAction(campaign, move(destinations[0]!), "p1");
+    expect(out).toMatchObject({ ok: false });
+    if (!out.ok) expect(out.reason).toMatch(/Military/);
+  });
+
   it("prepares an unopened planet surface of an older save once", () => {
     const planet = { ...base.planets.find((p) => p.type !== "asteroid_belt")!, surfaceReady: false };
     const legacy = { ...base, planets: base.planets.map((p) => (p.id === planet.id ? planet : p)) };

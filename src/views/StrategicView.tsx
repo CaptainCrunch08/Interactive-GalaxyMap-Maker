@@ -242,7 +242,9 @@ export function StrategicView() {
   const armies = moduleEnabled(campaign, "military")
     ? (planet.armies ?? [])
     : [];
-  const famousBattleSites = planet.famousBattleSites ?? [];
+  const famousBattleSites = moduleEnabled(campaign, "warfare")
+    ? (planet.famousBattleSites ?? [])
+    : [];
   const selectedFamousBattle =
     famousBattleSites.find((s) => s.id === selectedFamousBattleId) ?? null;
   const engageArmyId = (() => {

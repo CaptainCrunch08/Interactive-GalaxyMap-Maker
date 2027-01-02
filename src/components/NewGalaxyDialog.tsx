@@ -356,6 +356,15 @@ export function NewGalaxyDialog({
             )}
           </div>
 
+          {(kind === "generated" &&
+            (project.modules.campaign || project.modules.military)) && (
+            <p className="gmm-help">
+              Generated maps start with stars and worlds, not factions. Add
+              factions in Edit Galaxy before structured turns or fleets can
+              begin.
+            </p>
+          )}
+
           {error && (
             <p className="gmm-error" role="alert">
               {error}

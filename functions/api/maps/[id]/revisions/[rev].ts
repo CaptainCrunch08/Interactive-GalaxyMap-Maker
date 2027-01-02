@@ -11,9 +11,12 @@ import { getAccessibleMap, requirePermission } from "../../../../_shared/mapsDb"
 import {
   commitRevision,
   maintainRevisions,
+  readActiveRevision,
+  readPriorProjectEstablishment,
   readStoredRevision,
 } from "../../../../_shared/revisions";
 import { validateCampaignJson } from "../../../../../src/lib/io";
+import { campaignWriteBlockReason } from "../../../../../src/lib/campaignWriteGuard";
 import { requireCloudWriteAccess } from "../../../../_shared/cloudAccess";
 
 function revisionParam(value: string | string[] | undefined): number | null {
@@ -87,6 +90,23 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       validateCampaignJson(stored.body);
     } catch {
       throw new ApiError("That revision cannot be restored", 422, { code: "invalid_campaign" });
+    }
+    const current = await readActiveRevision(context.env, mapId);
+    if (!current || current.body == null) return json({ error: "Map data missing" }, 404);
+    const priorProject = await readPriorProjectEstablishment(
+      context.env,
+      mapId,
+      current.row.revision ?? expected,
+    );
+    const blocked = campaignWriteBlockReason(
+      JSON.parse(current.body),
+      JSON.parse(stored.body),
+      { freezeModules: false, priorProject },
+    );
+    if (blocked) {
+      throw new ApiError(blocked.message, blocked.code === "project_config_locked" ? 409 : 422, {
+        code: blocked.code,
+      });
     }
 
     const sizeBytes = utf8Bytes(stored.body);

@@ -11,6 +11,7 @@ import {
 import { listMapsForUser } from "../../_shared/mapsDb";
 import { createMapWithRevision } from "../../_shared/revisions";
 import { validateCampaign } from "../../../src/lib/io";
+import { incomingProjectBlockReason } from "../../../src/lib/campaignWriteGuard";
 import { assertSafeCampaignImages } from "../../../src/lib/symbolUrl";
 import { requireCloudWriteAccess } from "../../_shared/cloudAccess";
 import { limitCampaignReads } from "../../_shared/readLimit";
@@ -63,6 +64,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       assertSafeCampaignImages(campaign);
     } catch {
       throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
+    }
+    const projectBlock = incomingProjectBlockReason(campaign);
+    if (projectBlock) {
+      throw new ApiError(projectBlock.message, 400, { code: projectBlock.code });
     }
     const serialized = JSON.stringify(campaign);
     const sizeBytes = utf8Bytes(serialized);

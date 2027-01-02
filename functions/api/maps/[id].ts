@@ -26,9 +26,11 @@ import {
   deleteMapWithRevisions,
   maintainRevisions,
   readActiveRevision,
+  readPriorProjectEstablishment,
   sweepGarbage,
 } from "../../_shared/revisions";
 import { validateCampaign } from "../../../src/lib/io";
+import { campaignWriteBlockReason } from "../../../src/lib/campaignWriteGuard";
 import { assertSafeCampaignImages } from "../../../src/lib/symbolUrl";
 import { requireCloudWriteAccess } from "../../_shared/cloudAccess";
 import { limitCampaignReads } from "../../_shared/readLimit";
@@ -139,6 +141,23 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       assertSafeCampaignImages(body.campaign);
     } catch {
       throw new ApiError("Campaign JSON is not valid", 400, { code: "invalid_campaign" });
+    }
+    const current = await readActiveRevision(context.env, mapId);
+    if (!current || current.row.owner_user_id == null) return json({ error: "Not found" }, 404);
+    if (current.body == null) return json({ error: "Map data missing" }, 404);
+    const storedCampaign = JSON.parse(current.body);
+    const priorProject = await readPriorProjectEstablishment(
+      context.env,
+      mapId,
+      current.row.revision ?? 1,
+    );
+    const blocked = campaignWriteBlockReason(storedCampaign, body.campaign, {
+      priorProject,
+    });
+    if (blocked) {
+      throw new ApiError(blocked.message, blocked.code === "project_config_locked" ? 409 : 422, {
+        code: blocked.code,
+      });
     }
 
     const saveIdHeader = context.request.headers.get("X-Save-Id")?.trim() ?? "";

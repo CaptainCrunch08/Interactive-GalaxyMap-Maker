@@ -13,6 +13,7 @@ import {
 } from "../../lib/strategicOverview";
 import { getFactionById } from "../../lib/territory";
 import { FactionRadarChart } from "./FactionRadarChart";
+import { moduleEnabled } from "../../lib/projectConfig";
 
 type StatCardProps = {
   label: string;
@@ -80,6 +81,7 @@ const RIGHT_AXES: PowerAxisId[] = ["territory", "growth", "momentum"];
 
 export function StrategicOverviewPanel() {
   const campaign = useCampaignStore((s) => s.campaign);
+  const warfareOn = moduleEnabled(campaign, "warfare");
   const overview = useMemo(
     () => computeStrategicOverview(campaign),
     [campaign],
@@ -87,8 +89,8 @@ export function StrategicOverviewPanel() {
 
   const { stats, factions } = overview;
   const casualtyRows = useMemo(
-    () => aggregateFactionLoreCasualties(campaign),
-    [campaign],
+    () => (warfareOn ? aggregateFactionLoreCasualties(campaign) : []),
+    [campaign, warfareOn],
   );
 
   return (
@@ -98,28 +100,33 @@ export function StrategicOverviewPanel() {
           Strategic Overview
         </h3>
         <p className="text-xs text-muted mt-1 max-w-2xl">
-          Live read of galactic power from fleets, armies, ownership, industry,
-          and battle records. Axis scores are comparative (leading faction ≈
-          100 on each factor). KIA sums recorded lore deaths from battles.
+          Live read of galactic power from fleets, armies, ownership, industry
+          {warfareOn ? ", and battle records" : ""}. Axis scores are comparative
+          (leading faction ≈ 100 on each factor)
+          {warfareOn ? ". KIA sums recorded lore deaths from battles." : "."}
         </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className={`grid gap-3 ${warfareOn ? "grid-cols-3" : "grid-cols-1"}`}>
+        {warfareOn && (
         <StatCard
           label="Battles Logged"
           value={stats.battlesLogged}
           accent="#e8c547"
         />
+        )}
         <StatCard
           label="Worlds Tracked"
           value={stats.worldsTracked}
           accent="#4fd2ff"
         />
+        {warfareOn && (
         <StatCard
           label="Lore KIA"
           value={stats.kia}
           accent="#b48cff"
         />
+        )}
       </div>
 
       {casualtyRows.length > 0 && (

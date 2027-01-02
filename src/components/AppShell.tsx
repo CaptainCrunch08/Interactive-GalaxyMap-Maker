@@ -86,6 +86,12 @@ export function AppShell() {
     return () => window.removeEventListener("gmm-storage-quota", onQuota);
   }, []);
 
+  useEffect(() => {
+    if (viewLevel === "timeline" && !moduleEnabled(campaign, "chronicle")) {
+      goBack();
+    }
+  }, [viewLevel, campaign, goBack]);
+
   return (
     <div
       className={`h-full flex flex-col relative transition-[padding] duration-200 ${
@@ -102,8 +108,8 @@ export function AppShell() {
       <MapNavigator open={navigatorOpen} onClose={() => setNavigatorOpen(false)} />
       <EditGalaxyOverlay />
       <GalacticOverviewOverlay />
-      <BattleResolveModal />
-      <SpaceBattleResolveModal />
+      {moduleEnabled(campaign, "warfare") && <BattleResolveModal />}
+      {moduleEnabled(campaign, "warfare") && <SpaceBattleResolveModal />}
       <EscortCrashNotices />
       <header className="shrink-0 hud-topbar flex flex-wrap items-center gap-3 px-3 py-2.5">
         <button
@@ -243,7 +249,8 @@ export function AppShell() {
               }
             >
               {viewLevel === "galaxy" && <GalaxyView />}
-              {viewLevel === "timeline" && <TimelineView />}
+              {viewLevel === "timeline" &&
+                moduleEnabled(campaign, "chronicle") && <TimelineView />}
               {viewLevel === "system" && <SystemView />}
               {viewLevel === "planet" && <PlanetView />}
               {viewLevel === "strategic" && <StrategicView />}

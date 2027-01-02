@@ -18,6 +18,7 @@ import { sortedByName } from "../../lib/sortOptions";
 import { factionsSortedByName } from "../../lib/territory";
 import { safeSymbolSrc } from "../../lib/symbolUrl";
 import { useCampaignStore } from "../../store/useCampaignStore";
+import { moduleEnabled } from "../../lib/projectConfig";
 import { useConfirm } from "../../lib/useConfirm";
 import type {
   Faction,
@@ -117,9 +118,12 @@ export function EditGalaxyFactionsPanel() {
             Factions
           </h3>
           <p className="text-xs text-muted mt-1">
-            Create factions, set colors, leaders, and symbols. Nest subfactions
+            Create factions, set colors, and symbols. Nest subfactions
             under a banner (e.g. a knightly order under the Solar Concord) — territory and
-            cities share the banner color; fleets and detachments keep their own.
+            cities share the banner color
+            {moduleEnabled(campaign, "military")
+              ? "; fleets and detachments keep their own."
+              : "."}
           </p>
         </div>
         <button
@@ -132,7 +136,13 @@ export function EditGalaxyFactionsPanel() {
       </div>
 
       {campaign.factions.length === 0 ? (
-        <p className="text-sm text-muted">No factions yet.</p>
+        <p className="text-sm text-muted">
+          No factions yet. Add at least one faction before assigning territory
+          {moduleEnabled(campaign, "campaign")
+            ? " or starting structured turns"
+            : ""}
+          {moduleEnabled(campaign, "military") ? " or fleets" : ""}.
+        </p>
       ) : (
         <ul className="space-y-4 max-w-3xl">
           {factionsSortedByName(campaign.factions).map((f) => {
@@ -233,6 +243,7 @@ export function EditGalaxyFactionsPanel() {
                   ) : null}
                 </label>
 
+                {moduleEnabled(campaign, "worldbuilding") && (
                 <label className="block text-[10px] uppercase tracking-wider text-muted">
                   Leader
                   <input
@@ -244,7 +255,9 @@ export function EditGalaxyFactionsPanel() {
                     }
                   />
                 </label>
+                )}
 
+                {moduleEnabled(campaign, "warfare") && (
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-muted mb-1">
                     Battle casualty categories
@@ -310,6 +323,7 @@ export function EditGalaxyFactionsPanel() {
                     })}
                   </ul>
                 </div>
+                )}
 
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-muted mb-2">

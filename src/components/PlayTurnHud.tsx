@@ -199,6 +199,11 @@ export function PlayTurnHud() {
           )}
         </>
       )}
+      {!play.active && !hasFactions && runsCampaign && (
+        <span className="text-[11px] text-brass max-w-[16rem] truncate">
+          Add factions in Maps → Edit Galaxy before starting structured turns.
+        </span>
+      )}
       {cloudSyncHint && (
         <span
           className="hidden md:inline text-[11px] text-cyan max-w-[14rem] truncate"
