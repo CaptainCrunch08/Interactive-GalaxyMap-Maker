@@ -2,10 +2,13 @@ import { useCampaignStore } from "../../store/useCampaignStore";
 import { EditGalaxyFactionsPanel } from "./EditGalaxyFactionsPanel";
 import { EditGalaxyContentsPanel } from "./EditGalaxyContentsPanel";
 import { EditGalaxyEventsPanel } from "./EditGalaxyEventsPanel";
+import { EditGalaxyProjectPanel } from "./EditGalaxyProjectPanel";
+import { moduleEnabled } from "../../lib/projectConfig";
 import { trapTabKey } from "../../lib/focusTrap";
 import { useEffect, useRef } from "react";
 
 const TABS = [
+  { id: "project" as const, label: "Project" },
   { id: "factions" as const, label: "Factions" },
   { id: "contents" as const, label: "Galaxy Contents" },
   { id: "events" as const, label: "Galactic Events" },
@@ -14,7 +17,11 @@ const TABS = [
 export function EditGalaxyOverlay() {
   const open = useCampaignStore((s) => s.galaxyEditorOpen);
   const tab = useCampaignStore((s) => s.galaxyEditorTab);
-  const campaignName = useCampaignStore((s) => s.campaign.name);
+  const campaign = useCampaignStore((s) => s.campaign);
+  const campaignName = campaign.name;
+  const tabs = TABS.filter(
+    (t) => t.id !== "events" || moduleEnabled(campaign, "chronicle"),
+  );
   const setGalaxyEditorTab = useCampaignStore((s) => s.setGalaxyEditorTab);
   const closeGalaxyEditor = useCampaignStore((s) => s.closeGalaxyEditor);
   const panel = useRef<HTMLDivElement>(null);
@@ -57,7 +64,7 @@ export function EditGalaxyOverlay() {
           </p>
         </div>
         <nav className="flex-1 p-2 space-y-0.5">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -82,9 +89,12 @@ export function EditGalaxyOverlay() {
       </aside>
 
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {tab === "project" && <EditGalaxyProjectPanel />}
         {tab === "factions" && <EditGalaxyFactionsPanel />}
         {tab === "contents" && <EditGalaxyContentsPanel />}
-        {tab === "events" && <EditGalaxyEventsPanel />}
+        {tab === "events" && moduleEnabled(campaign, "chronicle") && (
+          <EditGalaxyEventsPanel />
+        )}
       </div>
     </div>
   );

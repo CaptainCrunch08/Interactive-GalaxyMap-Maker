@@ -28,6 +28,7 @@ import {
 } from "../lib/fleets";
 import { isBlackHoleBomb, normalizeStarClass, starAppearance, starSystemLabel } from "../lib/stars";
 import { useCampaignStore } from "../store/useCampaignStore";
+import { moduleEnabled } from "../lib/projectConfig";
 
 const INITIAL_SCALE = 0.85;
 
@@ -56,7 +57,9 @@ export function SystemView() {
   const planets = campaign.planets
     .filter((p) => p.systemId === focusedSystemId)
     .sort((a, b) => a.orbitIndex - b.orbitIndex);
-  const fleets = campaign.fleets ?? [];
+  const fleets = moduleEnabled(campaign, "military")
+    ? (campaign.fleets ?? [])
+    : [];
   const movingFleet = fleets.find((f) => f.id === fleetMoveModeId);
   const canIntraMove =
     Boolean(movingFleet) && movingFleet!.location.systemId === focusedSystemId;

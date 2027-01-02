@@ -9,6 +9,7 @@ import {
   playerDisplayName,
   seatedPlayerIds,
 } from "../lib/play";
+import { moduleEnabled } from "../lib/projectConfig";
 
 function activeTurnEmail(
   play: ReturnType<typeof normalizeCampaignPlay>,
@@ -33,6 +34,7 @@ export function PlayTurnHud() {
   const [confirmEnd, setConfirmEnd] = useState(false);
 
   const play = normalizeCampaignPlay(campaign.play);
+  const campaignModuleOn = moduleEnabled(campaign, "campaign");
   const hasFactions = campaign.factions.length > 0;
   const activeFaction = play.activeFactionId
     ? campaign.factions.find((f) => f.id === play.activeFactionId)
@@ -70,6 +72,8 @@ export function PlayTurnHud() {
   useEffect(() => {
     if (!play.active) setConfirmEnd(false);
   }, [play.active]);
+
+  if (!campaignModuleOn) return null;
 
   return (
     <div className="flex items-center gap-2 shrink-0">

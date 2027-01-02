@@ -11,6 +11,7 @@ import {
 } from "../lib/play";
 import type { PlayAction } from "../lib/playActions";
 import { ensurePlanetSurface } from "../lib/settlements";
+import { projectActionBlockReason } from "../lib/projectConfig";
 import { campaignStateCreator, type CampaignState } from "./useCampaignStore";
 
 /**
@@ -127,6 +128,8 @@ export function applyPlayAction(
   actor: string | null,
   opts?: { runsCampaign?: boolean },
 ): PlayOutcome {
+  const moduleBlock = projectActionBlockReason(campaign, action.type);
+  if (moduleBlock) return { ok: false, reason: moduleBlock };
   if (action.type === "preparePlanet") {
     const prepared = preparePlanetSurface(campaign, action.args[0]);
     if (!prepared) return { ok: true, campaign, hint: null, unchanged: true };

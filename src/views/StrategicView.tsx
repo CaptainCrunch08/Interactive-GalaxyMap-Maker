@@ -38,6 +38,7 @@ import { settlementTileSet } from "../lib/settlements";
 import { HexTileNavigator } from "../components/strategic/HexTileNavigator";
 import { CollapsibleHudPanel } from "../components/strategic/CollapsibleHudPanel";
 import { terrainPercentsOnPlanet } from "../lib/terrainGenerate";
+import { moduleEnabled } from "../lib/projectConfig";
 import { planetControllerContribution } from "../lib/districtBuffs";
 import {
   STRATEGIC_HINT_ID,
@@ -238,7 +239,9 @@ export function StrategicView() {
       ? planetControllerContribution(campaign, planet, turnFactionId)
       : null;
   const tileClaims = planet.tileClaims ?? {};
-  const armies = planet.armies ?? [];
+  const armies = moduleEnabled(campaign, "military")
+    ? (planet.armies ?? [])
+    : [];
   const famousBattleSites = planet.famousBattleSites ?? [];
   const selectedFamousBattle =
     famousBattleSites.find((s) => s.id === selectedFamousBattleId) ?? null;

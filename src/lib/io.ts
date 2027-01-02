@@ -13,6 +13,7 @@ import { normalizeStructureKind } from "./structureMeshes";
 import { normalizeTerrainKind } from "./planetTerrain";
 import { reportPersistSize, utf8ByteLength } from "./perfDebug";
 import { sanitizePlayFederationTurn } from "./play";
+import { normalizeProjectConfig } from "./projectConfig";
 
 const modelCategoryIdSchema = z.enum([
   "swarm",
@@ -536,6 +537,11 @@ const campaignSchema = z.looseObject({
     .enum(["soi", "metaball", "voronoi", "voronoi_soft", "voronoi_shaky"])
     .optional(),
   play: campaignPlaySchema.optional(),
+  /**
+   * Optional modular project configuration. Invalid values are ignored on
+   * load so older and hand-edited files still open.
+   */
+  project: z.unknown().optional(),
 });
 
 function normalizeTileTerrain(
@@ -588,6 +594,7 @@ export function parseCampaignJson(json: string): Campaign {
     battleLog: ensureCampaignBattleLog(campaign),
     mapSize: campaign.mapSize,
     territoryMode: campaign.territoryMode,
+    project: normalizeProjectConfig(campaign.project) ?? undefined,
     play: (() => {
       const play = normalizeCampaignPlay(campaign.play);
       if (!play.active) return play;

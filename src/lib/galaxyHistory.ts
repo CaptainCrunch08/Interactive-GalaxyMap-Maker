@@ -5,6 +5,7 @@ import type {
   GalaxyHistoryFrame,
 } from "../types/campaign";
 import { getSystemOwnership } from "./territory";
+import { moduleEnabled } from "./projectConfig";
 
 function nextFrameTimeSec(frames: GalaxyHistoryFrame[]): number {
   if (frames.length === 0) return 0;
@@ -177,6 +178,12 @@ export function withHistoryCapture(
 ): Campaign {
   const existingFrames = campaign.timeline?.frames ?? [];
   const events = campaign.timeline?.events ?? [];
+  if (!opts?.force && !moduleEnabled(campaign, "chronicle")) {
+    return {
+      ...campaign,
+      timeline: { frames: existingFrames, events },
+    };
+  }
   const snap = snapshotGalaxyFrame(campaign, {
     timeSec: nextFrameTimeSec(existingFrames),
     label: opts?.label,

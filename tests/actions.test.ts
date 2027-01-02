@@ -6,6 +6,7 @@ import { areFederated, bannerFactionId, federationTurnOrder } from "../src/lib/f
 import { isValidFleetMove } from "../src/lib/fleets";
 import { withPlay } from "../src/lib/play";
 import { createDemoCampaign } from "../src/lib/seed";
+import { presetProjectConfig } from "../src/lib/projectConfig";
 import type { Campaign, Fleet } from "../src/types/campaign";
 import { normalizeCampaignPlay } from "../src/types/campaign";
 import { call, createMap, grant, playerIdOf, setup, signedIn } from "./apiHarness";
@@ -378,6 +379,24 @@ describe("unassigned factions, planet preparation and player customization", () 
     expect(await act(env, spectator, prep, 2)).toMatchObject({ status: 403, body: { code: "viewer_readonly" } });
     expect(await act(env, bob, prep, 2)).toMatchObject({ status: 403, body: { code: "not_your_turn" } });
     expect((await act(env, alice, prep, 2)).status).toBe(200);
+  });
+
+  it("rejects a fleet move when the stored project has military turned off", async () => {
+    const { env, owner, alice, fleet, destinations } = await fixture();
+    const current = await stored(env, owner);
+    const saved = await call(env, mapById.onRequestPut, "/api/maps/m1", {
+      method: "PUT",
+      cookie: owner,
+      params,
+      body: {
+        campaign: { ...current.campaign, project: presetProjectConfig("universe") },
+        expectedRevision: current.revision,
+      },
+    });
+    expect(saved.status).toBe(200);
+    const blocked = await act(env, alice, moveFleet(fleet.id, destinations[0]!), current.revision + 1);
+    expect(blocked).toMatchObject({ status: 422, body: { code: "action_rejected" } });
+    expect(String(blocked.body.error ?? blocked.body.reason ?? "")).toMatch(/Military/);
   });
 
   it("the seated player can rename a fleet they command", async () => {

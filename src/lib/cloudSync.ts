@@ -20,6 +20,7 @@ import { useCampaignStore, type CampaignState } from "../store/useCampaignStore"
 import { playersMayControlUnassigned, setPlayActorMayControlUnassigned } from "./play";
 import { normalizeCampaignPlay } from "../types/campaign";
 import { createDemoCampaign } from "./seed";
+import type { ProjectConfig } from "./projectConfig";
 import {
   PLAY_ACTION_LABELS,
   PLAY_ACTION_TYPES,
@@ -1072,6 +1073,8 @@ export async function createMapOnCloud(options?: {
   kind: "empty" | "generated";
   size?: GalaxySize;
   territoryMode?: TerritoryMode;
+  name?: string;
+  project?: ProjectConfig;
 }): Promise<void> {
   useCampaignStore.getState().createMap(options);
   if (!syncEnabled) return;

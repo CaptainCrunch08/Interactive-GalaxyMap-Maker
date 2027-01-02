@@ -22,6 +22,7 @@ import {
 } from "../lib/cloudMapsApi";
 import { getMapRevision, reloadMapFromCloud } from "../lib/cloudSync";
 import { SyncStatusBadge } from "./SyncStatusBadge";
+import { moduleEnabled } from "../lib/projectConfig";
 
 type LeaveAction =
   | { kind: "switch"; mapId: string }
@@ -227,7 +228,11 @@ export function GalaxyMapsSidebar() {
           <button
             type="button"
             className="hud-btn w-full"
-            onClick={() => openGalaxyOverview("strategic")}
+            onClick={() =>
+              openGalaxyOverview(
+                moduleEnabled(campaign, "military") ? "strategic" : "systems",
+              )
+            }
           >
             Galactic Overview
           </button>
@@ -284,7 +289,7 @@ export function GalaxyMapsSidebar() {
             disabled={busy}
             onClick={() => setNewGalaxyOpen(true)}
           >
-            + New galaxy map
+            + New project
           </button>
           <label className="block text-[10px] font-display uppercase tracking-wider text-muted">
             Rename active
@@ -340,6 +345,7 @@ export function GalaxyMapsSidebar() {
       <NewGalaxyDialog
         open={newGalaxyOpen}
         onCancel={() => setNewGalaxyOpen(false)}
+        busy={busy}
         onConfirm={(options) => {
           setNewGalaxyOpen(false);
           requestLeave({ kind: "create", options });

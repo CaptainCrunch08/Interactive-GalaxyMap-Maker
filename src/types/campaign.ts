@@ -1,3 +1,5 @@
+import type { ProjectConfig } from "../lib/projectConfig";
+
 export type ViewLevel = "galaxy" | "system" | "planet" | "strategic" | "timeline";
 
 export type PlanetType =
@@ -772,6 +774,11 @@ export interface Campaign {
   territoryMode?: TerritoryMode;
   /** Hotseat turns; missing or inactive means free Edit. */
   play?: CampaignPlay;
+  /**
+   * Versioned project modules. Missing on older campaigns, which keep the
+   * full current feature set until the owner reconfigures the project.
+   */
+  project?: ProjectConfig;
 }
 
 /** Galaxy territory rendering mode. */

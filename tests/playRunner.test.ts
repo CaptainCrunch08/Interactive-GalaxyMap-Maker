@@ -102,6 +102,14 @@ describe("server play runner", () => {
     expect(parsePlayAction(move("s1"))).toMatchObject({ ok: true });
   });
 
+  it("rejects fleet movement when the military module is turned off", async () => {
+    const { presetProjectConfig } = await import("../src/lib/projectConfig");
+    const campaign = { ...base, project: presetProjectConfig("universe") };
+    const out = runner.applyPlayAction(campaign, move(destinations[0]!), "p1");
+    expect(out).toMatchObject({ ok: false });
+    if (!out.ok) expect(out.reason).toMatch(/Military/);
+  });
+
   it("prepares an unopened planet surface of an older save once", () => {
     const planet = { ...base.planets.find((p) => p.type !== "asteroid_belt")!, surfaceReady: false };
     const legacy = { ...base, planets: base.planets.map((p) => (p.id === planet.id ? planet : p)) };

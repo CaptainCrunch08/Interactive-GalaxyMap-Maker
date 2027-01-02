@@ -2,6 +2,11 @@ import { create, type StateCreator } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 import { createDemoCampaign, createEmptyCampaign } from "../lib/seed";
 import {
+  moduleEnabled,
+  normalizeProjectConfig,
+  type ProjectConfig,
+} from "../lib/projectConfig";
+import {
   generateGalaxyCampaign,
   type GalaxySize,
 } from "../lib/generateGalaxy";
@@ -665,7 +670,7 @@ export interface CampaignState {
   clearEscortCrashNotices: () => void;
   /** Full-screen Edit Galaxy overlay. */
   galaxyEditorOpen: boolean;
-  galaxyEditorTab: "factions" | "contents" | "events";
+  galaxyEditorTab: "factions" | "contents" | "events" | "project";
   /** Full-screen Galactic Overview overlay. */
   galaxyOverviewOpen: boolean;
   galaxyOverviewTab: GalaxyOverviewTab;
@@ -689,7 +694,10 @@ export interface CampaignState {
     kind: "empty" | "generated";
     size?: GalaxySize;
     territoryMode?: TerritoryMode;
+    name?: string;
+    project?: ProjectConfig;
   }) => void;
+  setProjectConfig: (project: ProjectConfig) => void;
   switchMap: (mapId: string) => void;
   deleteMap: (mapId: string) => void;
   /** Download active galaxy JSON and clear dirty flag. */
@@ -709,9 +717,9 @@ export interface CampaignState {
   goBack: () => void;
   setEditMode: (edit: boolean) => void;
   toggleEditMode: () => void;
-  openGalaxyEditor: (tab?: "factions" | "contents" | "events") => void;
+  openGalaxyEditor: (tab?: "factions" | "contents" | "events" | "project") => void;
   closeGalaxyEditor: () => void;
-  setGalaxyEditorTab: (tab: "factions" | "contents" | "events") => void;
+  setGalaxyEditorTab: (tab: "factions" | "contents" | "events" | "project") => void;
   openGalaxyOverview: (tab?: GalaxyOverviewTab) => void;
   closeGalaxyOverview: () => void;
   setGalaxyOverviewTab: (tab: GalaxyOverviewTab) => void;
@@ -1213,20 +1221,26 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
 
       createMap: (options) => {
         const id = crypto.randomUUID();
-        const name = `Galaxy ${get().mapOrder.length + 1}`;
+        const fallbackName = `Galaxy ${get().mapOrder.length + 1}`;
+        const name = options?.name?.trim() || fallbackName;
         const mode = options?.territoryMode;
+        const project = normalizeProjectConfig(options?.project) ?? undefined;
         const campaign =
           options?.kind === "generated"
-            ? generateGalaxyCampaign(
-                options.size ?? "medium",
-                name,
-                Date.now(),
-                mode,
-              )
+            ? {
+                ...generateGalaxyCampaign(
+                  options.size ?? "medium",
+                  name,
+                  Date.now(),
+                  mode,
+                ),
+                ...(project ? { project } : {}),
+              }
             : {
                 ...createEmptyCampaign(),
                 name,
                 ...(mode ? { territoryMode: mode } : {}),
+                ...(project ? { project } : {}),
               };
         set((s) => ({
           maps: { ...withCampaign(s, s.campaign, { dirty: false, skipUndo: true }).maps, [id]: campaign },
@@ -4288,6 +4302,12 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
 
       openBattleResolve: (planetId, attackerArmyId, defenderArmyId) => {
         const state = get();
+        if (!moduleEnabled(state.campaign, "warfare")) {
+          set({
+            playMoveHint: "Warfare is turned off for this project",
+          });
+          return;
+        }
         if (!normalizeCampaignPlay(state.campaign.play).active) {
           set({
             playMoveHint: "Start Play mode to resolve tabletop battles",
@@ -5943,6 +5963,10 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
 
       openSpaceBattleResolve: (attackerFleetId, defenderFleetId) => {
         const state = get();
+        if (!moduleEnabled(state.campaign, "warfare")) {
+          set({ playMoveHint: "Warfare is turned off for this project" });
+          return;
+        }
         const attacker = (state.campaign.fleets ?? []).find(
           (f) => f.id === attackerFleetId && isActiveFleet(f),
         );
@@ -6664,8 +6688,31 @@ export const campaignStateCreator: CampaignStateCreator = (set, get) => ({
           }),
         ),
 
+      setProjectConfig: (project) => {
+        const normalized = normalizeProjectConfig(project);
+        if (!normalized) return;
+        set((s) => {
+          const play = normalizeCampaignPlay(s.campaign.play);
+          const campaignOn = normalized.modules.campaign;
+          const nextPlay =
+            play.active && !campaignOn ? { ...play, active: false } : play;
+          return withCampaign(s, {
+            ...s.campaign,
+            project: normalized,
+            play: nextPlay,
+          });
+        });
+      },
+
       startPlayCampaign: (order, playerEmailsByFactionId) => {
         const campaign = get().campaign;
+        if (!moduleEnabled(campaign, "campaign")) {
+          set({
+            playMoveHint:
+              "Structured turns are turned off for this project. Enable Campaign management in Edit Galaxy → Project.",
+          });
+          return false;
+        }
         const playNorm = normalizeCampaignPlay(campaign.play);
         const emails: Record<string, string> = {
           ...(playNorm.playerEmailsByFactionId ?? {}),

@@ -38,6 +38,7 @@ import { armyTileIndex } from "./armyActions";
 import { activePlayerControlsFaction } from "./play";
 import { bannerFactionId, federationMemberIds } from "./federation";
 import { hiveSpireHabitatBlockReason } from "./planetClass";
+import { moduleEnabled } from "./projectConfig";
 import {
   isManufactorumOperational,
   manufactorumTerrainBlockReason,
@@ -867,6 +868,7 @@ export function grantFederationTurnIncome(
 ): Campaign {
   const play = normalizeCampaignPlay(campaign.play);
   if (!play.active || !controllerFactionId) return campaign;
+  if (!moduleEnabled(campaign, "economy")) return campaign;
   const bannerId =
     bannerFactionId(campaign.factions, controllerFactionId) ??
     controllerFactionId;

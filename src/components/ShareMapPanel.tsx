@@ -30,6 +30,7 @@ import {
 import { useCampaignStore } from "../store/useCampaignStore";
 import { useConfirm } from "../lib/useConfirm";
 import { normalizeCampaignPlay } from "../types/campaign";
+import { moduleEnabled } from "../lib/projectConfig";
 import {
   interleavedPlayerTurnOrder,
   playerDisplayName,
@@ -339,10 +340,14 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
           <span className="text-star">{ROLE_LABELS[role].toLowerCase()}</span>
           {myFactions.length > 0 ? ` · your factions: ${factionNames(myFactions)}` : ""}.{" "}
           {role === "player"
-            ? "You play your factions on their turns."
+            ? moduleEnabled(campaign, "campaign")
+              ? "You play your factions on their turns."
+              : "You can view this shared project. Editing stays with the Owner and Game Masters."
             : role === "viewer"
               ? "You can watch but not change this galaxy."
-              : "Turns rotate one faction per player until everyone is out."}
+              : moduleEnabled(campaign, "campaign")
+                ? "Turns rotate one faction per player until everyone is out."
+                : "Invite others to view or collaborate. Structured turns are off for this project."}
         </p>
       </div>
 
@@ -537,7 +542,7 @@ export function ShareMapPanel({ mapId }: { mapId: string }) {
         </div>
       )}
 
-      {heads.length > 0 && (
+      {heads.length > 0 && moduleEnabled(campaign, "campaign") && (
         <div className="space-y-1.5">
           <p className="text-[9px] font-display uppercase tracking-wider text-muted">
             Faction seats

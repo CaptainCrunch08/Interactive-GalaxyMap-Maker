@@ -22,6 +22,7 @@ import { getCampaignHyperlanes } from "../lib/hyperlanes";
 import { getSystemOwnership } from "../lib/territory";
 import { campaignMapSize } from "../types/campaign";
 import { galaxyFleetRingRadius } from "../lib/systemLayout";
+import { moduleEnabled } from "../lib/projectConfig";
 
 export function GalaxyView() {
   const transformRef = useRef<ReactZoomPanPinchRef>(null);
@@ -38,7 +39,8 @@ export function GalaxyView() {
   const moveFleet = useCampaignStore((s) => s.moveFleet);
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
   const mapSize = campaignMapSize(campaign);
-  const fleets = campaign.fleets ?? [];
+  const militaryOn = moduleEnabled(campaign, "military");
+  const fleets = militaryOn ? (campaign.fleets ?? []) : [];
 
   const { minScale, maxScale, syncTargetScale } = useMapCamera(
     transformRef,

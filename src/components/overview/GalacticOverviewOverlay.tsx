@@ -9,6 +9,7 @@ import { BattlesOverviewPanel } from "./BattlesOverviewPanel";
 import { SystemsOverviewPanel } from "./SystemsOverviewPanel";
 import { trapTabKey } from "../../lib/focusTrap";
 import { useEffect, useRef } from "react";
+import { moduleEnabled } from "../../lib/projectConfig";
 
 const TABS: { id: GalaxyOverviewTab; label: string }[] = [
   { id: "strategic", label: "Strategic Overview" },
@@ -24,6 +25,14 @@ export function GalacticOverviewOverlay() {
   const open = useCampaignStore((s) => s.galaxyOverviewOpen);
   const tab = useCampaignStore((s) => s.galaxyOverviewTab);
   const campaign = useCampaignStore((s) => s.campaign);
+  const tabs = TABS.filter((t) => {
+    if (t.id === "characters") return moduleEnabled(campaign, "worldbuilding");
+    if (t.id === "fleets" || t.id === "strategic")
+      return moduleEnabled(campaign, "military");
+    if (t.id === "battles") return moduleEnabled(campaign, "warfare");
+    return true;
+  });
+  const visibleTab = tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "systems");
   const setGalaxyOverviewTab = useCampaignStore((s) => s.setGalaxyOverviewTab);
   const closeGalaxyOverview = useCampaignStore((s) => s.closeGalaxyOverview);
   const panel = useRef<HTMLDivElement>(null);
@@ -69,14 +78,14 @@ export function GalacticOverviewOverlay() {
           </p>
         </div>
         <nav className="flex-1 p-2 space-y-0.5" aria-label="Overview sections">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               className={`outliner-item w-full text-left ${
-                tab === t.id ? "outliner-item-active" : ""
+                visibleTab === t.id ? "outliner-item-active" : ""
               }`}
-              aria-current={tab === t.id ? "page" : undefined}
+              aria-current={visibleTab === t.id ? "page" : undefined}
               onClick={() => setGalaxyOverviewTab(t.id)}
             >
               {t.label}
@@ -95,13 +104,13 @@ export function GalacticOverviewOverlay() {
       </aside>
 
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        {tab === "strategic" && <StrategicOverviewPanel />}
-        {tab === "systems" && <SystemsOverviewPanel />}
-        {tab === "factions" && <FactionsOverviewPanel />}
-        {tab === "planets" && <PlanetsOverviewPanel />}
-        {tab === "characters" && <CharactersOverviewPanel />}
-        {tab === "fleets" && <FleetsOverviewPanel />}
-        {tab === "battles" && <BattlesOverviewPanel />}
+        {visibleTab === "strategic" && <StrategicOverviewPanel />}
+        {visibleTab === "systems" && <SystemsOverviewPanel />}
+        {visibleTab === "factions" && <FactionsOverviewPanel />}
+        {visibleTab === "planets" && <PlanetsOverviewPanel />}
+        {visibleTab === "characters" && <CharactersOverviewPanel />}
+        {visibleTab === "fleets" && <FleetsOverviewPanel />}
+        {visibleTab === "battles" && <BattlesOverviewPanel />}
       </div>
     </div>
   );

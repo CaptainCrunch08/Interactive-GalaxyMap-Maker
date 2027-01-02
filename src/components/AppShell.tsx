@@ -26,6 +26,7 @@ import { StrategicView } from "../views/StrategicView";
 import { SystemView } from "../views/SystemView";
 import { TimelineView } from "../views/TimelineView";
 import { MapNavigator } from "./MapNavigator";
+import { moduleEnabled } from "../lib/projectConfig";
 
 export function AppShell() {
   const viewLevel = useCampaignStore((s) => s.viewLevel);
@@ -37,7 +38,8 @@ export function AppShell() {
   const galaxyOverviewOpen = useCampaignStore((s) => s.galaxyOverviewOpen);
   const galaxyEditorOpen = useCampaignStore((s) => s.galaxyEditorOpen);
   const playActive = useCampaignStore(
-    (s) => Boolean(s.campaign.play?.active),
+    (s) =>
+      Boolean(s.campaign.play?.active) && moduleEnabled(s.campaign, "campaign"),
   );
   const playMoveHint = useCampaignStore((s) => s.playMoveHint);
   const cloudSyncHint = useCampaignStore((s) => s.cloudSyncHint);

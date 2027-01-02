@@ -17,6 +17,7 @@ import { safeSymbolSrc } from "../lib/symbolUrl";
 import { useCampaignStore } from "../store/useCampaignStore";
 import { promptCustomLabel } from "../lib/customLabel";
 import { downloadCampaign } from "../lib/io";
+import { moduleEnabled } from "../lib/projectConfig";
 import { megastructureName } from "../lib/stars";
 import { supportsStrategicSurface } from "../lib/planetClass";
 import { keysSortedByLabel, sortedByName } from "../lib/sortOptions";
@@ -293,9 +294,10 @@ export function InspectorPanel() {
     () => setPendingArmyDelete(null),
   );
 
-  const selectedFleet = selectedFleetId
-    ? (campaign.fleets ?? []).find((f) => f.id === selectedFleetId)
-    : undefined;
+  const selectedFleet =
+    selectedFleetId && moduleEnabled(campaign, "military")
+      ? (campaign.fleets ?? []).find((f) => f.id === selectedFleetId)
+      : undefined;
 
   const systemId =
     viewLevel === "galaxy"
@@ -328,7 +330,9 @@ export function InspectorPanel() {
     (viewLevel === "galaxy" || viewLevel === "timeline") && !system;
   const showPlanetDetails =
     (viewLevel === "planet" || viewLevel === "strategic") && !!planet;
-  const showTimelineEditor = viewLevel === "timeline" || showGalaxyOverview;
+  const showTimelineEditor =
+    moduleEnabled(campaign, "chronicle") &&
+    (viewLevel === "timeline" || showGalaxyOverview);
 
   const planetScrollRef = useRef<HTMLDivElement>(null);
 
@@ -469,6 +473,7 @@ export function InspectorPanel() {
               >
                 Demo data
               </button>
+              {moduleEnabled(campaign, "chronicle") && (
               <button
                 type="button"
                 className={`hud-btn ${viewLevel === "timeline" ? "hud-btn-active" : ""}`}
@@ -477,6 +482,7 @@ export function InspectorPanel() {
               >
                 Timeline
               </button>
+              )}
             </div>
           </div>
 
@@ -674,7 +680,9 @@ export function InspectorPanel() {
               )}
             </section>
 
-            <FleetListSection title="Fleets" />
+            {moduleEnabled(campaign, "military") && (
+              <FleetListSection title="Fleets" />
+            )}
 
             <section>
               <p className="text-xs text-muted leading-relaxed">
@@ -1547,6 +1555,7 @@ export function InspectorPanel() {
             {(() => {
               const play = normalizeCampaignPlay(campaign.play);
               if (!play.active || !play.activeFactionId || !planet) return null;
+              if (!moduleEnabled(campaign, "economy")) return null;
               const factionId = play.activeFactionId;
               const memberIds = federationMemberIds(
                 campaign.factions,
@@ -2088,6 +2097,7 @@ export function InspectorPanel() {
               );
             })()}
 
+            {moduleEnabled(campaign, "military") && (
             <PlanetDisclosure
               id="planet-armies"
               title="Armies"
@@ -2434,9 +2444,11 @@ export function InspectorPanel() {
                 </ul>
               )}
             </PlanetDisclosure>
+            )}
             </>
             )}
 
+            {moduleEnabled(campaign, "warfare") && (
             <section>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs uppercase text-muted tracking-wide">
@@ -2528,6 +2540,7 @@ export function InspectorPanel() {
                 </ul>
               )}
             </section>
+            )}
 
             <section>
               <button
@@ -2757,7 +2770,9 @@ export function InspectorPanel() {
               )}
             </section>
 
-            <FleetListSection systemId={system.id} title="Fleets" />
+            {moduleEnabled(campaign, "military") && (
+              <FleetListSection systemId={system.id} title="Fleets" />
+            )}
 
             <section>
               <button
